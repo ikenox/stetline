@@ -1,0 +1,7 @@
+node_modules
+coverage
+
+# local private test or debugging purpose
+*.local.test.ts
+
+.claude/settings.local.json

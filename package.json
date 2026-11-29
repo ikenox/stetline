@@ -1,0 +1,26 @@
+{
+  "private": true,
+  "license": "MIT",
+  "author": "Naoto Ikeno",
+  "type": "module",
+  "scripts": {
+    "test": "vitest run --coverage",
+    "test:watch": "vitest",
+    "check": "pnpm run \"/check:.*/\"",
+    "check:lint": "oxlint",
+    "check:fmt": "oxfmt --check .",
+    "fix": "pnpm run \"/fix:.*/\"",
+    "fix:lint": "oxlint --fix",
+    "fix:fmt": "oxfmt --write ."
+  },
+  "devDependencies": {
+    "@vitest/coverage-v8": "catalog:",
+    "oxfmt": "catalog:",
+    "oxlint": "catalog:",
+    "oxlint-tsgolint": "catalog:",
+    "typescript": "catalog:",
+    "vite": "catalog:",
+    "vitest": "catalog:"
+  },
+  "packageManager": "pnpm@10.30.0"
+}
