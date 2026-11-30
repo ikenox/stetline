@@ -4,16 +4,17 @@ Kaiko は、diff を行単位でレビュー済みにしながら少しずつ消
 
 ## 構成
 
-| ファイル                                           | 内容                                           | ID     |
-| -------------------------------------------------- | ---------------------------------------------- | ------ |
-| [principles.md](principles.md)                     | 設計とテストの原則。すべての判断に優先する     | なし   |
-| [glossary.md](glossary.md)                         | 用語                                           | なし   |
-| [requirements.md](requirements.md)                 | 機能要件（何を作るか）                         | `REQ-` |
-| [design/line-identity.md](design/line-identity.md) | 行の同一性とレビューキー（コアのアルゴリズム） | `LID-` |
-| [design/data-sources.md](design/data-sources.md)   | データ取得と保存                               | なし   |
-| [design/mod.md](design/mod.md)                     | mod の UI・技術スタック・配布                  | なし   |
-| [adr/](adr/)                                       | 設計判断の記録（なぜそうしたか）               | 連番   |
-| [research/](research/)                             | 調査メモ                                       | なし   |
+| ファイル                                           | 内容                                            | ID     |
+| -------------------------------------------------- | ----------------------------------------------- | ------ |
+| [principles.md](principles.md)                     | 設計とテストの原則。すべての判断に優先する      | なし   |
+| [glossary.md](glossary.md)                         | 用語                                            | なし   |
+| [requirements.md](requirements.md)                 | 機能要件（何を作るか）                          | `REQ-` |
+| [design/architecture.md](design/architecture.md)   | 層の分け方・ディレクトリ構成・依存の向き        | なし   |
+| [design/line-identity.md](design/line-identity.md) | 行の同一性とレビューキー（コアのアルゴリズム）  | `LID-` |
+| [design/data-sources.md](design/data-sources.md)   | データ取得と保存                                | なし   |
+| [design/mod.md](design/mod.md)                     | mod の UI・技術スタック・プラグインの構成・配布 | なし   |
+| [adr/](adr/)                                       | 設計判断の記録（なぜそうしたか）                | 連番   |
+| [research/](research/)                             | 調査メモ                                        | なし   |
 
 ## ID の規則
 

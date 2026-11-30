@@ -28,9 +28,70 @@
         "typescript/no-floating-promises": "off"
       }
     },
+    { "files": ["vitest.config.ts"], "rules": { "import/no-default-export": "off" } },
     {
-      "files": ["**/vitest.config.ts", "vitest.shared.ts"],
-      "rules": { "import/no-default-export": "off" }
+      "files": ["src/domain/**"],
+      "rules": {
+        "eslint/no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["**/application/**", "**/adapters/**", "**/claude-mod/**"],
+                "message": "層の依存の向きに反する（docs/design/architecture.md）"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["src/application/**"],
+      "rules": {
+        "eslint/no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["**/adapters/**", "**/claude-mod/**"],
+                "message": "層の依存の向きに反する（docs/design/architecture.md）"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["src/adapters/github/**"],
+      "rules": {
+        "eslint/no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["**/git/**", "**/claude-mod/**"],
+                "message": "層の依存の向きに反する（docs/design/architecture.md）"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["src/adapters/git/**"],
+      "rules": {
+        "eslint/no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["**/github/**", "**/claude-mod/**"],
+                "message": "層の依存の向きに反する（docs/design/architecture.md）"
+              }
+            ]
+          }
+        ]
+      }
     }
   ]
 }

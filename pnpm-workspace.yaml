@@ -1,5 +1,5 @@
 packages:
-  - packages/*
+  - .
 
 catalog:
   oxlint: ^1.74.0

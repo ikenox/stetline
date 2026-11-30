@@ -12,7 +12,7 @@
 
 - **REQ-FORM-MOD**: Claude desktop の mod として作り、Claude desktop のペインに diff を表示してレビューする（[ADR 0005](adr/0005-claude-desktop-mod.md)）。
 - **REQ-FORM-OWN-DIFF**: diff は GitHub の画面から読み取らず、git / GitHub API から取得して自前で描画する。GitHub の画面改修の影響を受けない。
-- **REQ-FORM-CORE**: 追跡グラフとレビューキーの計算（[design/line-identity.md](design/line-identity.md)）は、UI にも実行環境にも依存しないコアライブラリとして分離する。
+- **REQ-FORM-CORE**: UI にも実行環境にも依存しない部分（行の同一性の計算、レビュー状態の操作、コメントの位置と Outdated の判定、本家 Viewed との連動の判定、フィードバック用メッセージの組み立てなど）は、コアとして分離する。将来 Claude desktop 以外の環境でも同じ仕組みを動かせるようにするため（[design/architecture.md](design/architecture.md)、[ADR 0011](adr/0011-ports-and-adapters.md)）。
 
 ## レビュー対象
 

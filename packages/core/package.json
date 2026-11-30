@@ -1,8 +1,0 @@
-{
-  "name": "@kaiko/core",
-  "private": true,
-  "type": "module",
-  "exports": {
-    ".": "./src/index.ts"
-  }
-}
