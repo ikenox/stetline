@@ -2,15 +2,15 @@ import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
   test: {
-    include: ['**/*.spec.ts'],
-    exclude: ['**/node_modules/**', '.claude/**'],
+    // Each package is a project; a package needs its own vitest.config.ts only when its
+    // environment differs (e.g. the browser for web).
+    projects: ['packages/*'],
     passWithNoTests: true,
-    hookTimeout: 5000,
-    testTimeout: 5000,
     coverage: {
       provider: 'v8',
       reporter: ['text'],
-      exclude: ['**/vitest.*.ts', '**/*.local.spec.ts', '**/*.spec.ts', '**/test-support/**'],
+      include: ['packages/*/src/**'],
+      exclude: ['**/*.spec.ts', '**/*.local.spec.ts'],
     },
   },
 });

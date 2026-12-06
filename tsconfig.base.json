@@ -1,5 +1,6 @@
 {
   "compilerOptions": {
+    "rootDir": "${configDir}",
     "target": "ES2022",
     "lib": ["ESNext"],
     "types": [],
@@ -19,5 +20,6 @@
     "noImplicitOverride": true,
     "noImplicitReturns": true,
     "noEmit": true
-  }
+  },
+  "include": ["${configDir}/src", "${configDir}/test-support"]
 }
