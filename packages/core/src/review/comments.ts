@@ -15,7 +15,7 @@ export type CommentOrigin = {
 export type Comment = {
   readonly id: string;
   /**
-   * Anchors of the rows of the range (REQ-COMMENT-ANCHOR). `null` stands for an untrackable row,
+   * Anchors of the rows of the range (REQ-CORE-COMMENT-ANCHOR). `null` stands for an untrackable row,
    * which can never be located again.
    */
   readonly anchors: readonly (string | null)[];
@@ -37,7 +37,7 @@ export class InvalidRangeError extends Error {
   override readonly name = 'InvalidRangeError';
 }
 
-/** Builds a comment on rows `first ..= last` of a file (REQ-COMMENT-RANGE). */
+/** Builds a comment on rows `first ..= last` of a file (REQ-CORE-COMMENT-RANGE). */
 export const createComment = (params: {
   readonly id: string;
   readonly file: DisplayedFile;
@@ -75,7 +75,7 @@ const lineSpan = (lines: readonly (number | null)[]): readonly [number, number] 
 
 /**
  * Finds a comment in the displayed files. It is current while every row of its range is still
- * displayed, consecutively, in one file; otherwise it is outdated (REQ-COMMENT-OUTDATED).
+ * displayed, consecutively, in one file; otherwise it is outdated (REQ-CORE-COMMENT-OUTDATED).
  */
 export const locateComment = (
   comment: Comment,

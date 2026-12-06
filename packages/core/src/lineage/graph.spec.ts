@@ -90,7 +90,7 @@ describe('buildGraph', () => {
     expect(fetched).toEqual(['F->C1']);
   });
 
-  test('REQ-LINE-UNTRACKABLE: fails when base nodes are not on one line of history', async () => {
+  test('REQ-CORE-UNTRACKABLE: fails when base nodes are not on one line of history', async () => {
     const graph = await buildGraph(
       input({ commits: [{ sha: 'M', parents: ['F', 'X'] }], ancestry: linear(['F']) }),
     );
@@ -173,7 +173,7 @@ describe('orderByAncestry', () => {
     expect(await orderByAncestry(['A', 'B'], identical)).toEqual({ kind: 'ok', order: ['A'] });
   });
 
-  test('REQ-LINE-UNTRACKABLE: fails for diverged commits', async () => {
+  test('REQ-CORE-UNTRACKABLE: fails for diverged commits', async () => {
     const result = await orderByAncestry(['F', 'X'], linear(['F']));
     expect(result.kind).toBe('failed');
   });

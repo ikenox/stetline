@@ -21,7 +21,7 @@ import { DiffCache } from './diff-cache';
 import { asRecord } from './json';
 import type { Clock, FeedbackSink, LocalRepository, Storage } from './ports';
 
-/** What to review (REQ-TARGET-LOCAL-HEAD, REQ-TARGET-LOCAL-MAINLINE, REQ-TARGET-COMMITS). */
+/** What to review (REQ-CORE-TARGET-LOCAL-HEAD, REQ-CORE-TARGET-LOCAL-MAINLINE, REQ-CORE-TARGET-COMMITS). */
 export type TargetSpec =
   /** The working tree against HEAD, or the branch and the working tree against the mainline. */
   | { readonly kind: 'local'; readonly mode: 'head' | 'mainline' }
@@ -33,7 +33,7 @@ export type Dependencies = {
   readonly feedback: FeedbackSink;
   readonly clock: Clock;
   readonly local: LocalRepository;
-  /** Caches edge diffs between sessions (docs/design/data-sources.md). */
+  /** Caches edge diffs between sessions. */
   readonly diffCache?: DiffCache;
 };
 
@@ -43,7 +43,7 @@ export class TargetUnavailableError extends Error {
   override readonly name = 'TargetUnavailableError';
 }
 
-/** Data are kept for 90 days after a target was last opened (REQ-DATA-RETENTION). */
+/** Data are kept for 90 days after a target was last opened (REQ-CORE-RETENTION). */
 export const RETENTION_MS = 90 * 24 * 60 * 60 * 1000;
 
 const REVIEWED_KEY = 'reviewed';
@@ -181,7 +181,7 @@ export class ReviewSession {
   }
 
   /**
-   * A click on a change line (REQ-RANGE-ANCHOR, REQ-RANGE-SHIFT). Without `shift`, toggles the line
+   * A click on a change line (REQ-CORE-RANGE-ANCHOR, REQ-CORE-RANGE-SHIFT). Without `shift`, toggles the line
    * and makes it the anchor. With `shift` and an anchor in the same file, applies the range.
    */
   async clickRow(
@@ -198,19 +198,19 @@ export class ReviewSession {
     }
   }
 
-  /** REQ-HUNK-TOGGLE. */
+  /** REQ-CORE-HUNK-TOGGLE. */
   async toggleHunk(fileIndex: number, hunkIndex: number): Promise<void> {
     await this.#setReviewed(toggleHunk(this.#reviewed, this.#file(fileIndex), hunkIndex));
   }
 
-  /** REQ-RESET: clears the review state of every change line of the target. */
+  /** REQ-CORE-RESET: clears the review state of every change line of the target. */
   async reset(): Promise<void> {
     const keys = this.#loaded.files.flatMap((file) => checkableKeys(file.rows));
     await this.#setReviewed(setKeys(this.#reviewed, keys, false));
     this.#anchor = undefined;
   }
 
-  /** REQ-COMMENT-RANGE: adds a draft comment on rows `first ..= last` of a file. */
+  /** REQ-CORE-COMMENT-RANGE: adds a draft comment on rows `first ..= last` of a file. */
   async addComment(fileIndex: number, first: number, last: number, body: string): Promise<string> {
     const now = await this.#deps.clock.now();
     const id = `${now.toString(36)}-${(this.#nextCommentId++).toString(36)}`;
@@ -233,9 +233,9 @@ export class ReviewSession {
   }
 
   /**
-   * Sends every draft comment as one message (REQ-COMMENT-BATCH) to the prompt box
-   * (REQ-COMMENT-FILL) or as a prompt (REQ-COMMENT-SUBMIT), then marks them sent
-   * (REQ-COMMENT-SENT). Returns the number of comments sent.
+   * Sends every draft comment as one message (REQ-CORE-COMMENT-BATCH) to the prompt box
+   * (REQ-CORE-COMMENT-SEND-MODE) or as a prompt (REQ-CORE-COMMENT-SEND-MODE), then marks them sent
+   * (REQ-CORE-COMMENT-SENT). Returns the number of comments sent.
    */
   async submitComments(mode: 'fill' | 'submit'): Promise<number> {
     const drafts = this.#comments.filter((comment) => comment.state === 'draft');
@@ -251,7 +251,7 @@ export class ReviewSession {
     return drafts.length;
   }
 
-  /** REQ-COMMENT-SENT: sends a comment again. */
+  /** REQ-CORE-COMMENT-SENT: sends a comment again. */
   async resendComment(id: string, mode: 'fill' | 'submit'): Promise<void> {
     const comment = this.#comments.find((candidate) => candidate.id === id);
     if (comment !== undefined) {
@@ -323,7 +323,7 @@ const readArray = async (storage: Storage, key: string): Promise<unknown[]> => {
   return Array.isArray(value) ? value : [];
 };
 
-/** Deletes data of targets, reviewed lines and snapshots unused for 90 days (REQ-DATA-RETENTION). */
+/** Deletes data of targets, reviewed lines and snapshots unused for 90 days (REQ-CORE-RETENTION). */
 export const prune = async (deps: Dependencies, now: number): Promise<void> => {
   const limit = now - RETENTION_MS;
   const targets = asNumberRecord(await deps.storage.get(TARGETS_KEY));
@@ -361,7 +361,7 @@ export const prune = async (deps: Dependencies, now: number): Promise<void> => {
 /**
  * Loads a target. Every target of a repository shares one tracking graph: the commits of the
  * current branch since the mainline, so that the review state is shared between the views
- * (REQ-SHARE-RANGE).
+ * (REQ-CORE-SHARE-RANGE).
  */
 const load = async (deps: Dependencies, spec: TargetSpec, now: number): Promise<Loaded> => {
   const { local } = deps;

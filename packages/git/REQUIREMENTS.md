@@ -1,0 +1,8 @@
+# git の要件
+
+手元の git リポジトリを、レビューの取得元にする。ID の規則は [docs/README.md](../../docs/README.md)。
+
+- **REQ-GIT-DIFF**: diff は手元の git が計算したものを使う。利用者の git の設定（接頭辞、色、外部ツール、リネーム検出など）には左右されない。表示する diff と、行の同一性を決めるための diff は、同じ設定で計算する。
+- **REQ-GIT-MAINLINE**: mainline は、git の設定 `kaiko.mainline` があればそれ、なければリモートの既定のブランチ（`refs/remotes/origin/HEAD`）とする。どちらもなければ推測せず、設定方法を示してエラーにする。
+- **REQ-GIT-UNTRACKED**: 作業ツリーの状態には、追跡されていないファイル（`.gitignore` されていないもの）も含める。
+- **REQ-GIT-READ-ONLY**: 利用者の index・ブランチ・タグ・作業ツリーを変更しない。リポジトリに書き込むのは、作業ツリーの状態を残すための `refs/kaiko/` の ref と、一時的な index（`.git/kaiko-index`）だけ。

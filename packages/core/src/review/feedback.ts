@@ -17,7 +17,7 @@ const describeState = (state: string): string =>
   state.startsWith('snapshot:') ? 'the working tree (uncommitted changes)' : `commit ${state}`;
 
 /**
- * Formats review comments as one feedback message (REQ-COMMENT-BATCH, REQ-COMMENT-FORMAT): for
+ * Formats review comments as one feedback message (REQ-CORE-COMMENT-BATCH, REQ-CORE-COMMENT-FORMAT): for
  * each comment, the file, the line ranges on both sides, the sign of the lines, an excerpt, the
  * reviewed state and the comment itself.
  */

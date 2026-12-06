@@ -8,7 +8,7 @@ export const reviewKey = (sign: '+' | '-', birth: Birth): string =>
   JSON.stringify([sign, birth.state, birth.path, birth.line]);
 
 /**
- * The anchor of any displayed line, used to place comments (REQ-COMMENT-ANCHOR). Change lines use
+ * The anchor of any displayed line, used to place comments (REQ-CORE-COMMENT-ANCHOR). Change lines use
  * their review key; context lines use the birth of their new-side line.
  */
 export const anchorOf = (sign: Sign, birth: Birth): string =>
