@@ -6,28 +6,37 @@ Kaiko は、diff を行単位でレビュー済みにしながら少しずつ消
 
 ## 構成
 
-| ファイル                                           | 内容                                                        | ID     |
-| -------------------------------------------------- | ----------------------------------------------------------- | ------ |
-| [vision.md](vision.md)                             | 展望。入口・diff の取得元・コメントの送り先をどう広げたいか | なし   |
-| [principles.md](principles.md)                     | 設計とテストの原則。すべての判断に優先する                  | なし   |
-| [glossary.md](glossary.md)                         | 用語                                                        | なし   |
-| [requirements.md](requirements.md)                 | 機能要件（何を作るか）                                      | `REQ-` |
-| [design/architecture.md](design/architecture.md)   | 全体の構成・パッケージ構成・依存の向き                      | なし   |
-| [design/line-identity.md](design/line-identity.md) | 行の同一性とレビューキー（コアのアルゴリズム）              | なし   |
-| [design/data-sources.md](design/data-sources.md)   | データ取得と保存                                            | なし   |
-| [design/hosts.md](design/hosts.md)                 | 入口（CLI・MCP・mod）と Web UI の構成、開発と配布           | なし   |
-| [research/](research/)                             | 調査メモ                                                    | なし   |
+| 場所                               | 内容                                                                                                                             |
+| ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| [vision.md](vision.md)             | 展望。入口・diff の取得元・コメントの送り先をどう広げたいか                                                                      |
+| [principles.md](principles.md)     | 設計とテストの原則。すべての判断に優先する                                                                                       |
+| [glossary.md](glossary.md)         | 用語                                                                                                                             |
+| [architecture.md](architecture.md) | 全体像と、それを成り立たせる制約                                                                                                 |
+| [requirements.md](requirements.md) | 全体の要件（`REQ-SYSTEM-`）。コンポーネントを組み合わせて初めて成り立つもの                                                      |
+| `packages/<名前>/REQUIREMENTS.md`  | そのコンポーネントの要件                                                                                                         |
+| `packages/<名前>/docs/`            | そのコンポーネントの、コードから読み取れない理論（今は core の [line-identity.md](../packages/core/docs/line-identity.md) だけ） |
 
 ## ID の規則
 
-ID は、機能要件（[requirements.md](requirements.md)）にだけ振る。利用者から見える約束で、実装を変えても変わらないものだけが ID を持つ。設計の内部の規則（[design/line-identity.md](design/line-identity.md) など）には振らず、名前で参照する。設計は見直しで分かれたりまとまったりするので、固定した ID が重荷になるため。
+ID は要件にだけ振る。要件には、利用者（人と、Kaiko を使うエージェント）から見える結果だけを書く。それを実現する仕組み（コンポーネントの間のやりとり、時間の設定など）は要件にせず、コードと、判断の理由はコミットや PR に残す。
 
-- 書式は `<接頭辞>-<意味を表す大文字の英単語をハイフンでつないだもの>`。例: `REQ-RANGE-SHIFT`。
+- 書式は `REQ-<コンポーネント>-<意味を表す大文字の英単語をハイフンでつないだもの>`。例: `REQ-CORE-RANGE-SHIFT`。
+- コンポーネントの部分は、要件を書いた場所で決まる。
+
+  | コンポーネント | 場所                                     |
+  | -------------- | ---------------------------------------- |
+  | `SYSTEM`       | [requirements.md](requirements.md)       |
+  | `CORE`         | `packages/core/REQUIREMENTS.md`          |
+  | `GIT`          | `packages/git/REQUIREMENTS.md`           |
+  | `SERVER`       | `packages/server/REQUIREMENTS.md`        |
+  | `WEB`          | `packages/web/REQUIREMENTS.md`           |
+  | `CLI`、`MCP`   | `packages/kaiko/REQUIREMENTS.md`         |
+  | `PLUGIN`       | `packages/claude-plugin/REQUIREMENTS.md` |
+
+- 要件は、`- **REQ-...**:` で始まる行か、表の先頭の列に書く。
 - ID は一度振ったら変えない。章の並びや番号に依存させない。
 - 要件を廃止したときは、ID を再利用しない。
-- ドキュメント内でほかの項目を参照するときは、章番号ではなく ID で参照する。
-- テストは、検証する ID をテスト名に含める。例: `test('REQ-RANGE-SHIFT: shift+click sets every line from the anchor', ...)`。これにより、`grep` で ID からテストを辿れる。テストの置き場所と実行方法は [design/architecture.md](design/architecture.md) のテストの節。
-  - `REQ-` は e2e テストで検証する（パターン数が多い要件は、主要なケース以外をユニットテストで補ってよい。[テストの原則](principles.md#テストの原則)）。
+- テストは、検証する ID をテスト名の先頭に含める。例: `test('REQ-CORE-RANGE-SHIFT: sets every line from the anchor to the new state', ...)`。テストの分担は [テストの原則](principles.md#テストの原則)。
 
 ## 書き方の規則
 
@@ -36,7 +45,7 @@ ID は、機能要件（[requirements.md](requirements.md)）にだけ振る。�
 | 置き場所                       | 書くもの                                                                                                                                                                               |
 | ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 設計ドキュメント               | 今の状態のうち、コードとテストから読み取れないことだけ: 全体像（コンポーネントの役割と関係）、今も成り立つ制約とその理由（「X でなければならない。Y のため」）、正しさの根拠となる理論 |
-| 要件                           | 仕様（「〜したら〜になる」）。テストで検証する                                                                                                                                         |
+| 要件                           | 利用者（人と、Kaiko を使うエージェント）から見える結果（「〜したら〜になる」）。テストで検証する。実現する仕組み（コンポーネントの間のやりとり、待ち方、時間の設定など）は書かない     |
 | コードのコメント               | コードでは表せない、今も成り立つ理由と警告だけ                                                                                                                                         |
 | コミットメッセージと PR の説明 | 判断の理由と、検討して採らなかった案。リンク先を見なくても読めるように、それだけで完結させる                                                                                           |
 | GitHub の issue                | 残っている課題（未決定の事項、今は対応しないと決めたこと、後でやる作業）                                                                                                               |

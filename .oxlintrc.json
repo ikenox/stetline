@@ -39,7 +39,7 @@
             "patterns": [
               {
                 "group": ["**/review/**", "**/application/**"],
-                "message": "層の依存の向きに反する（docs/design/architecture.md）"
+                "message": "層の依存の向きに反する（docs/architecture.md）"
               }
             ]
           }
@@ -55,7 +55,7 @@
             "patterns": [
               {
                 "group": ["**/application/**"],
-                "message": "層の依存の向きに反する（docs/design/architecture.md）"
+                "message": "層の依存の向きに反する（docs/architecture.md）"
               }
             ]
           }
@@ -71,7 +71,7 @@
             "patterns": [
               {
                 "group": ["**/review/**"],
-                "message": "層の依存の向きに反する（docs/design/architecture.md）"
+                "message": "層の依存の向きに反する（docs/architecture.md）"
               }
             ]
           }

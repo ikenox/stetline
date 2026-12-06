@@ -8,7 +8,7 @@ export type Progress = {
   readonly reviewed: number;
   /** Trackable change lines. */
   readonly total: number;
-  /** Change lines that cannot be tracked (REQ-LINE-UNTRACKABLE). */
+  /** Change lines that cannot be tracked (REQ-CORE-UNTRACKABLE). */
   readonly untrackable: number;
 };
 
@@ -46,7 +46,7 @@ const rowAt = (file: DisplayedFile, index: number): Row => {
   return row;
 };
 
-/** Toggles one change line (REQ-LINE-TOGGLE). Context and untrackable lines are left as they are. */
+/** Toggles one change line (REQ-CORE-LINE-TOGGLE). Context and untrackable lines are left as they are. */
 export const toggleRow = (reviewed: Reviewed, file: DisplayedFile, index: number): Reviewed => {
   const row = rowAt(file, index);
   if (!isCheckable(row)) {
@@ -57,8 +57,8 @@ export const toggleRow = (reviewed: Reviewed, file: DisplayedFile, index: number
 
 /**
  * Sets every change line between `anchor` and `target` (inclusive, in either order, within the
- * file) to the new state of the target line: the opposite of its current state (REQ-RANGE-SHIFT,
- * REQ-RANGE-FILE-SCOPE).
+ * file) to the new state of the target line: the opposite of its current state (REQ-CORE-RANGE-SHIFT,
+ * REQ-CORE-RANGE-FILE-SCOPE).
  */
 export const applyRange = (
   reviewed: Reviewed,
@@ -75,7 +75,7 @@ export const applyRange = (
 };
 
 /**
- * Toggles a whole hunk (REQ-HUNK-TOGGLE): clears it when every change line in it is reviewed,
+ * Toggles a whole hunk (REQ-CORE-HUNK-TOGGLE): clears it when every change line in it is reviewed,
  * otherwise marks every change line reviewed.
  */
 export const toggleHunk = (
@@ -96,7 +96,7 @@ export const toggleHunk = (
 export const checkableKeys = (rows: readonly Row[]): string[] =>
   rows.filter(isCheckable).map((row) => row.key);
 
-/** Progress of a file (REQ-FILE-PROGRESS). */
+/** Progress of a file (REQ-CORE-FILE-PROGRESS). */
 export const fileProgress = (reviewed: Reviewed, file: DisplayedFile): Progress => {
   let done = 0;
   let total = 0;

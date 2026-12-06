@@ -23,13 +23,13 @@ describe('GitRepository', () => {
     expect(await git.root()).toBe(repo.git('rev-parse', '--show-toplevel'));
   });
 
-  test('mainline is the remote default branch', async () => {
+  test('REQ-GIT-MAINLINE: mainline is the remote default branch', async () => {
     const sha = repo.commit('one', { 'a.ts': ['a'] });
     repo.setMainline(sha);
     expect(await git.mainline()).toBe(sha);
   });
 
-  test('mainline prefers kaiko.mainline from the configuration', async () => {
+  test('REQ-GIT-MAINLINE: mainline prefers kaiko.mainline from the configuration', async () => {
     const first = repo.commit('one', { 'a.ts': ['a'] });
     repo.setMainline(repo.commit('two', { 'a.ts': ['b'] }));
     repo.git('branch', 'trunk', first);
@@ -37,7 +37,7 @@ describe('GitRepository', () => {
     expect(await git.mainline()).toBe(first);
   });
 
-  test('mainline is never guessed when unknown', async () => {
+  test('REQ-GIT-MAINLINE: mainline is never guessed when unknown', async () => {
     repo.commit('one', { 'a.ts': ['a'] });
     await expect(git.mainline()).rejects.toThrow(MainlineUnknownError);
   });
@@ -53,7 +53,7 @@ describe('GitRepository', () => {
     expect(await git.commits(two, two)).toEqual([]);
   });
 
-  test('diff parses git output regardless of the user configuration', async () => {
+  test('REQ-GIT-DIFF: diff parses git output regardless of the user configuration', async () => {
     const one = repo.commit('one', { 'a.ts': lines('a', 3) });
     repo.git('config', 'diff.noprefix', 'true');
     repo.git('config', 'diff.mnemonicPrefix', 'true');
@@ -102,7 +102,7 @@ describe('GitRepository', () => {
     expect(await git.hasCommit('1111111111111111111111111111111111111111')).toBe(false);
   });
 
-  test('REQ-TARGET-LOCAL-READ-ONLY: writes the working tree with untracked files and leaves the index alone', async () => {
+  test('REQ-GIT-READ-ONLY: writes the working tree with untracked files and leaves the index alone', async () => {
     repo.commit('one', { 'a.ts': ['a'] });
     repo.write({ 'a.ts': ['changed'], 'untracked.ts': ['u'] });
     const statusBefore = repo.git('status', '--porcelain');
@@ -112,7 +112,7 @@ describe('GitRepository', () => {
     expect(repo.git('status', '--porcelain')).toBe(statusBefore);
   });
 
-  test('does not include ignored files', async () => {
+  test('REQ-GIT-UNTRACKED: does not include ignored files', async () => {
     repo.commit('one', { '.gitignore': ['ignored.ts'] });
     repo.write({ 'ignored.ts': ['secret'] });
     const tree = await git.snapshot();
@@ -126,7 +126,7 @@ describe('GitRepository', () => {
     expect(await git.snapshot()).toBe(first);
   });
 
-  test('REQ-TARGET-LOCAL-READ-ONLY: retains and releases a snapshot with a ref outside branches and tags', async () => {
+  test('REQ-GIT-READ-ONLY: retains and releases a snapshot with a ref outside branches and tags', async () => {
     const head = repo.commit('one', { 'a.ts': ['a'] });
     repo.write({ 'a.ts': ['x'] });
     const tree = await git.snapshot();
