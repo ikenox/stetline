@@ -1,35 +1,36 @@
 # データ取得と保存
 
-## PR
+データはすべて手元の git から取る。GitHub とは連携しない（[ADR 0014](../adr/0014-no-github-integration.md)）。
 
-- `gh` コマンド（`$.process.run`）経由で GitHub API を呼ぶ。ユーザーの `gh auth login` の認証をそのまま使うので、トークンの登録は不要。
-  - PR のコミット一覧（親を含む）: `GET /repos/{owner}/{repo}/pulls/{number}/commits`
-  - All commits の O（merge-base）: `GET /repos/{owner}/{repo}/compare/{base}...{head}` の `merge_base_commit`
-  - 表示 diff: `compare/{O}...{T}`
-  - 各辺の diff: `compare/{親}...{子}`。親が子の祖先なので、三点比較は二点比較と一致する。表示と同じ diff エンジンを使うことになる（[設計原則](../principles.md)）。
-  - base 側ノードの祖先関係: compare の `status`（`ahead` / `behind` / `identical` / `diverged`）。`diverged` があれば LID-GRAPH-PRECONDITION を満たさない。
-  - リネーム: compare のファイル情報の `previous_filename` に従う。git はリネームを記録しないので、GitHub の判定に揃える（[設計原則](../principles.md)）。
-  - 本家 Viewed: GraphQL（`gh api graphql`）。
-- LID-OBSERVED-COMMIT-EDGE の辺のように、ローカルにしかない状態との diff は、ローカルの git で計算する。
+## git
 
-## ローカル
-
-- ローカルの git（`$.process.run`）で取得する。
-  - 表示 diff・各辺の diff: `git diff`
-  - スナップショット: LID-SNAPSHOT-CREATE
+- アプリサーバーが、手元の git を実行して取得する。
+  - 対象のコミットとその親: `git rev-list --parents merge-base(mainline, HEAD)..HEAD`
+  - merge-base と祖先関係: `git merge-base`、`git merge-base --is-ancestor`
+  - 表示 diff・各辺の diff: `git diff`。利用者の設定に左右されないよう、`a/` `b/` の接頭辞、色や外部ツールの無効化、リネーム検出、パスの引用符なし表示、リポジトリのルートからのパスを、オプションで毎回指定する（`DIFF_ARGS`）
+  - スナップショット: LID-SNAPSHOT-CREATE。一時的な index は `.git/kaiko-index` に置く
 - diff の設定（リネーム検出・空白の扱いなど）は、表示 diff と辺の diff で必ず同じにする。
+- mainline は、git の設定 `kaiko.mainline` があればそれ、なければ `refs/remotes/origin/HEAD`（リモートの既定のブランチ）とする。どちらもなければ推測せず、設定方法を示してエラーにする。
 
 ## キャッシュ
 
-- 辺の diff は、両端の状態 ID の組で不変なので、永続キャッシュする（`$.store`）。
+- 辺の diff は、両端の SHA の組で不変なので、キャッシュする。アプリサーバーのプロセスが生きている間はメモリに持つ（`DiffCache`、最大 2000 件）。ディスクに永続化するかは、保存先（[architecture.md](architecture.md) の未決定事項 3）と合わせて決める。
+- 求められなかった（unknown の）diff はキャッシュしない。
 - 必要な辺はすべて常に取得する（失敗をきっかけに追加で取りに行く、という分岐はしない。[ADR 0003](../adr/0003-no-ad-hoc-rules.md)）。
 
 ## 保存
 
-- `$.store` に保存する（端末内のみ。同期はしない）。
-- チェック状態: 対象ごとに `{ reviewed: { <レビューキー>: 1 }, touchedAt }`
-  - PR: `pr:<owner>/<repo>/<number>`
-  - ローカル: `local:<リポジトリのパス>`
-- コメント: 対象ごとに、位置（行の誕生の範囲）・本文・状態（下書き / 送信済み）
-- スナップショットの記録: 観測の順序、ID、ref 名
-- 最後に開いてから 90 日を超えた対象のデータは削除する。辺のキャッシュとスナップショットの ref も同じ期間で掃除する（[ADR 0009](../adr/0009-retention-90-days.md)）。
+- アプリサーバーがファイルに保存する（端末内のみ。同期はしない）。保存先と、同じリポジトリの複数のセッションが同時に書き込むときの扱いは未決定（[architecture.md](architecture.md) の未決定事項 3）。
+
+| キー                           | 中身                                                                                          |
+| ------------------------------ | --------------------------------------------------------------------------------------------- |
+| `reviewed`                     | レビュー済みのレビューキーと、それを最後に使った時刻                                          |
+| `targets`                      | 対象（`pr:<owner>/<repo>#<番号>`、`local:<リポジトリのパス>`）と、最後に開いた時刻            |
+| `comments:<対象>`              | 対象のコメント: 位置（行の誕生の列）・本文・状態（下書き / 送信済み）・書いた時点の場所と抜粋 |
+| `snapshots:<リポジトリのパス>` | 観測したスナップショット: tree と HEAD の SHA、観測の順序、最後に観測した時刻                 |
+
+- チェック状態は対象ごとに分けず、1つにまとめる。レビューキーは行の誕生で決まり、どの対象から見ても同じ変更なら同じキーになるため。これにより、未コミットの変更でのレビューがコミット後の表示に引き継がれ（REQ-UPDATE-LOCAL-TO-COMMIT）、表示の種類をまたいでチェック状態を共有できる（REQ-SHARE-RANGE）。
+- 最後に使ってから 90 日を超えたデータは、レビューを開いたときに削除する（[ADR 0009](../adr/0009-retention-90-days.md)）。
+  - 対象: 最後に開いてから 90 日を超えた対象のコメント
+  - チェック状態: 最後に表示またはチェックしてから 90 日を超えたレビューキー
+  - スナップショット: 最後に観測してから 90 日を超えたものの記録と ref

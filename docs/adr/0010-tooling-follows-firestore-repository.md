@@ -11,4 +11,4 @@
 
 - 設定ファイル（`.oxlintrc.json`、`.oxfmtrc.json`、`.npmrc`、エディタ設定など）は同リポジトリから持ってくる。
 - kaiko の実行環境に DOM がないため、`tsconfig.base.json` の `lib` から `DOM` は外す。
-- 詳細は [design/mod.md](../design/mod.md) の技術スタックの節。
+- 詳細は [design/hosts.md](../design/hosts.md) の技術スタックの節。
