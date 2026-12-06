@@ -23,7 +23,7 @@ const nodes: StateNode[] = [
 ];
 
 describe('reviewKey', () => {
-  test('LID-REVIEW-KEY: distinguishes the sign and every part of the birth', () => {
+  test('distinguishes the sign and every part of the birth', () => {
     const birth = { state: 'S', path: 'p', line: 1 };
     const keys = new Set([
       reviewKey('+', birth),
@@ -35,7 +35,7 @@ describe('reviewKey', () => {
     expect(keys.size).toBe(5);
   });
 
-  test('LID-REVIEW-KEY: is stable for equal births', () => {
+  test('is stable for equal births', () => {
     expect(reviewKey('+', { state: 'S', path: 'p', line: 1 })).toBe(
       reviewKey('+', { state: 'S', path: 'p', line: 1 }),
     );
@@ -43,7 +43,7 @@ describe('reviewKey', () => {
 });
 
 describe('buildDisplay', () => {
-  test('LID-LOOKUP-ADD and LID-LOOKUP-DEL: change lines are keyed by position in T and O', () => {
+  test('change lines are keyed by position in T and O', () => {
     const { files, violations } = buildDisplay(edge, new BirthResolver(nodes), {
       old: 'O',
       new: 'T',
@@ -94,7 +94,7 @@ describe('buildDisplay', () => {
     });
   });
 
-  test('LID-DISPLAY-INDEPENDENCE: the displayed diff decides which lines are changes', () => {
+  test('REQ-FORM-OWN-DIFF: the displayed diff decides which lines are changes', () => {
     // The displayed diff shows line 1 as added even though the graph says it came from O.
     const display = parse('diff --git a/a b/a', '--- a/a', '+++ b/a', '@@ -0,0 +1 @@', '+one');
     const { files } = buildDisplay(display, new BirthResolver(nodes), { old: 'O', new: 'T' });
@@ -105,7 +105,7 @@ describe('buildDisplay', () => {
     });
   });
 
-  test('LID-INVARIANT-CONTENT: a line whose born text differs is untrackable and reported', () => {
+  test('REQ-LINE-UNTRACKABLE: a line whose born text differs is untrackable and reported', () => {
     const display = parse(
       'diff --git a/a b/a',
       '--- a/a',
@@ -129,7 +129,7 @@ describe('buildDisplay', () => {
     ]);
   });
 
-  test('LID-UNTRACKABLE: every change line is untrackable when the target is', () => {
+  test('REQ-LINE-UNTRACKABLE: every change line is untrackable when the target is', () => {
     const { files } = buildDisplay(
       edge,
       new BirthResolver(nodes),

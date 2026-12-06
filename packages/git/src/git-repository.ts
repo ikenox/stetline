@@ -33,7 +33,7 @@ export const DIFF_ARGS = [
 
 const SNAPSHOT_REF_PREFIX = 'refs/kaiko/snapshots';
 
-/** The ref that keeps a snapshot reachable (LID-SNAPSHOT-RETAIN). */
+/** The ref that keeps a snapshot reachable. */
 export const snapshotRef = (snapshot: SnapshotRef): string =>
   `${SNAPSHOT_REF_PREFIX}/${snapshot.head}/${snapshot.tree}`;
 
@@ -97,7 +97,7 @@ export class GitRepository implements LocalRepository {
 
   /**
    * Writes the working tree as a tree object through an index of its own, so the person's index,
-   * branches and files stay untouched (LID-SNAPSHOT-CREATE).
+   * branches and files stay untouched.
    */
   async snapshot(): Promise<string> {
     const root = await this.root();

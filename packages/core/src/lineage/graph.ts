@@ -8,15 +8,15 @@ export type Ancestry = 'ancestor' | 'descendant' | 'identical' | 'diverged';
 /** A recorded snapshot: the tree of the working tree and the HEAD it was taken on. */
 export type SnapshotRef = { readonly tree: string; readonly head: string };
 
-/** A snapshot as recorded in observation order (LID-SNAPSHOT-OBSERVE). */
+/** A snapshot as recorded in observation order. */
 export type SnapshotRecord = SnapshotRef & { readonly seq: number; readonly observedAt: number };
 
-/** The state id of a snapshot (LID-SNAPSHOT-ID). */
+/** The state id of a snapshot. */
 export const snapshotId = (snapshot: SnapshotRef): string =>
   `snapshot:${snapshot.tree}:${snapshot.head}`;
 
 export type GraphInput = {
-  /** The commits of the target (PR commits or local commits). */
+  /** The commits of the branch since it left the mainline. */
   readonly commits: readonly Commit[];
   /** The old side of the displayed diff (O). Added as a base node unless it is one of `commits`. */
   readonly displayOld: string;
@@ -38,7 +38,7 @@ export type Graph =
   | { readonly kind: 'precondition-failed'; readonly reason: string };
 
 /**
- * Builds the tracking graph (LID-GRAPH-NODES, LID-GRAPH-EDGES), fetching every edge diff it needs.
+ * Builds the tracking graph, fetching every edge diff it needs.
  */
 export const buildGraph = async (input: GraphInput): Promise<Graph> => {
   const commitIds = new Set(input.commits.map((commit) => commit.sha));
@@ -88,7 +88,7 @@ export const buildGraph = async (input: GraphInput): Promise<Graph> => {
     for (const parent of commit.parents) {
       edges.push({ parent, diff: await input.commitDiff(parent, commit.sha) });
     }
-    // LID-OBSERVED-COMMIT-EDGE: the last snapshot observed on the first parent, after the parents.
+    // The observed-to-commit edge: the last snapshot observed on the first parent, after the parents.
     const firstParent = commit.parents[0];
     const observed = firstParent === undefined ? undefined : lastSnapshotOn(firstParent);
     if (observed !== undefined && (await input.hasLocalCommit(commit.sha))) {
@@ -109,7 +109,7 @@ export const buildGraph = async (input: GraphInput): Promise<Graph> => {
     }
   }
 
-  // LID-SNAPSHOT-PARENTS: HEAD first, then the previous snapshot observed on the same HEAD.
+  // Snapshot parents: HEAD first, then the previous snapshot observed on the same HEAD.
   const pending = [...neededSnapshots.values()];
   const added = new Set<string>();
   const known = new Set([...commitIds, ...ordered.order]);
@@ -144,7 +144,7 @@ export const buildGraph = async (input: GraphInput): Promise<Graph> => {
 
 /**
  * Orders base nodes from the oldest. They must form a single chain of ancestors
- * (LID-GRAPH-PRECONDITION).
+ *.
  */
 export const orderByAncestry = async (
   candidates: readonly string[],

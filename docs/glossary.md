@@ -10,9 +10,9 @@
 | mainline              | ブランチの分岐元になるブランチ。git の設定 `kaiko.mainline`、なければ `refs/remotes/origin/HEAD`                                     |
 | 対象のコミット        | 現在のブランチのコミットのうち、mainline から分かれた後のもの（`merge-base(mainline, HEAD)..HEAD`）                                  |
 | base 側ノード         | 対象のコミット（mainline から分かれた後の、現在のブランチのコミット）の親のうちそれらに含まれないもの、および O。mainline から辿れる |
-| スナップショット      | 作業ツリーのある時点の内容を git の tree オブジェクトにしたもの（LID-SNAPSHOT-CREATE）                                               |
-| 追跡グラフ            | 状態を頂点、「親 → 子」の diff を辺とするグラフ（LID-GRAPH-NODES, LID-GRAPH-EDGES）                                                  |
+| スナップショット      | 作業ツリーのある時点の内容を git の tree オブジェクトにしたもの（[line-identity.md](design/line-identity.md) のスナップショット）    |
+| 追跡グラフ            | 状態を頂点、「親 → 子」の diff を辺とするグラフ（[line-identity.md](design/line-identity.md) の追跡グラフ）                          |
 | 行の誕生              | ある行が追跡グラフ上で最初に現れた状態と、そこでのパス・行番号。行の同一性そのもの                                                   |
-| レビューキー          | チェック状態を保存するキー。`(符号, 行の誕生)`（LID-REVIEW-KEY）                                                                     |
-| 追跡できない行        | 行の誕生を決められない行。チェックできない（LID-UNTRACKABLE）                                                                        |
+| レビューキー          | チェック状態を保存するキー。`(符号, 行の誕生)`（[line-identity.md](design/line-identity.md) のレビューキー）                         |
+| 追跡できない行        | 行の誕生を決められない行。チェックできない（REQ-LINE-UNTRACKABLE）                                                                   |
 | 1番目の親 / 2番目の親 | マージコミットの親。1番目はマージを実行したブランチの先端、2番目は取り込んだブランチの先端                                           |

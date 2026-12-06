@@ -51,9 +51,9 @@ export interface LocalRepository {
   mergeBase(a: string, b: string): Promise<string>;
   /** Commits reachable from `to` but not from `from`, with their parents. */
   commits(from: string, to: string): Promise<readonly Commit[]>;
-  /** Writes the working tree, untracked files included, as a tree object (LID-SNAPSHOT-CREATE). */
+  /** Writes the working tree, untracked files included, as a tree object. */
   snapshot(): Promise<string>;
-  /** Keeps a snapshot reachable (LID-SNAPSHOT-RETAIN). */
+  /** Keeps a snapshot reachable. */
   retain(snapshot: SnapshotRef): Promise<void>;
   release(snapshot: SnapshotRef): Promise<void>;
   /** The diff between two tree-ish objects (commits or trees). */
