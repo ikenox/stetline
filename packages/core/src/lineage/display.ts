@@ -3,7 +3,7 @@ import type { Birth, BirthResolver } from './line-identity';
 
 export type Sign = '+' | '-' | ' ';
 
-/** The review key of a change line (LID-REVIEW-KEY). */
+/** The review key of a change line. */
 export const reviewKey = (sign: '+' | '-', birth: Birth): string =>
   JSON.stringify([sign, birth.state, birth.path, birth.line]);
 
@@ -23,7 +23,7 @@ export type Row = {
   readonly key: string | null;
   /** Anchor for comments; `null` when the line is untrackable. */
   readonly anchor: string | null;
-  /** Whether the line could be tracked (LID-UNTRACKABLE). Context lines are always trackable. */
+  /** Whether the line could be tracked. Context lines are always trackable. */
   readonly trackable: boolean;
 };
 
@@ -60,9 +60,9 @@ export type DisplayEnds = { readonly old: string; readonly new: string };
 
 /**
  * Builds the displayed rows of a diff between `ends.old` (O) and `ends.new` (T) and looks up the
- * review key of every change line by position (LID-LOOKUP-ADD, LID-LOOKUP-DEL). Which lines are
- * changes comes from the displayed diff alone (LID-DISPLAY-INDEPENDENCE). A line whose known born
- * text differs from the displayed text breaks LID-INVARIANT-CONTENT and is made untrackable.
+ * review key of every change line by position. Which lines are
+ * changes comes from the displayed diff alone. A line whose known born
+ * text differs from the displayed text breaks the content invariant and is made untrackable.
  */
 export const buildDisplay = (
   display: readonly FileDiff[],

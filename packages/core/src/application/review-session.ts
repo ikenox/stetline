@@ -151,7 +151,7 @@ export class ReviewSession {
     return this.#reviewed;
   }
 
-  /** Problems to show: why the target is untrackable, and broken invariants (LID-INVARIANT-CONTENT). */
+  /** Problems to show: why the target is untrackable, and broken invariants. */
   get errors(): readonly string[] {
     const errors: string[] = [];
     if (this.#loaded.untrackableReason !== undefined) {
@@ -259,7 +259,7 @@ export class ReviewSession {
     }
   }
 
-  /** Reloads the target, taking a new snapshot for local changes (LID-SNAPSHOT-OBSERVE). */
+  /** Reloads the target, taking a new snapshot for local changes. */
   async refresh(): Promise<void> {
     const now = await this.#deps.clock.now();
     this.#loaded = await load(this.#deps, this.#spec, now);
@@ -429,8 +429,8 @@ const readSnapshots = async (deps: Dependencies): Promise<readonly SnapshotRecor
   (await readArray(deps.storage, snapshotsKey(await deps.local.root()))).filter(isSnapshotRecord);
 
 /**
- * Records a snapshot unless it is the same as the last one observed on the same HEAD
- * (LID-SNAPSHOT-DEDUP), and keeps it reachable (LID-SNAPSHOT-RETAIN).
+ * Records a snapshot unless it is the same as the last one observed on the same HEAD, and keeps
+ * it reachable.
  */
 const recordSnapshot = async (
   storage: Storage,

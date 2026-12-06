@@ -102,7 +102,7 @@ describe('GitRepository', () => {
     expect(await git.hasCommit('1111111111111111111111111111111111111111')).toBe(false);
   });
 
-  test('LID-SNAPSHOT-CREATE: writes the working tree with untracked files and leaves the index alone', async () => {
+  test('REQ-TARGET-LOCAL-READ-ONLY: writes the working tree with untracked files and leaves the index alone', async () => {
     repo.commit('one', { 'a.ts': ['a'] });
     repo.write({ 'a.ts': ['changed'], 'untracked.ts': ['u'] });
     const statusBefore = repo.git('status', '--porcelain');
@@ -112,21 +112,21 @@ describe('GitRepository', () => {
     expect(repo.git('status', '--porcelain')).toBe(statusBefore);
   });
 
-  test('LID-SNAPSHOT-CREATE: does not include ignored files', async () => {
+  test('does not include ignored files', async () => {
     repo.commit('one', { '.gitignore': ['ignored.ts'] });
     repo.write({ 'ignored.ts': ['secret'] });
     const tree = await git.snapshot();
     expect(repo.git('ls-tree', '--name-only', tree)).toBe('.gitignore');
   });
 
-  test('LID-SNAPSHOT-ID: equal contents give the same tree', async () => {
+  test('equal contents give the same tree', async () => {
     repo.commit('one', { 'a.ts': ['a'] });
     repo.write({ 'a.ts': ['x'] });
     const first = await git.snapshot();
     expect(await git.snapshot()).toBe(first);
   });
 
-  test('LID-SNAPSHOT-RETAIN: retains and releases a snapshot with a ref outside branches and tags', async () => {
+  test('REQ-TARGET-LOCAL-READ-ONLY: retains and releases a snapshot with a ref outside branches and tags', async () => {
     const head = repo.commit('one', { 'a.ts': ['a'] });
     repo.write({ 'a.ts': ['x'] });
     const tree = await git.snapshot();

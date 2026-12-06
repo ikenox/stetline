@@ -16,7 +16,7 @@ GitHub と連携しない理由:
   - 対象のコミットとその親: `git rev-list --parents merge-base(mainline, HEAD)..HEAD`
   - merge-base と祖先関係: `git merge-base`、`git merge-base --is-ancestor`
   - 表示 diff・各辺の diff: `git diff`。利用者の設定に左右されないよう、`a/` `b/` の接頭辞、色や外部ツールの無効化、リネーム検出、パスの引用符なし表示、リポジトリのルートからのパスを、オプションで毎回指定する（`DIFF_ARGS`）
-  - スナップショット: LID-SNAPSHOT-CREATE。一時的な index は `.git/kaiko-index` に置く
+  - スナップショット: [line-identity.md](line-identity.md) のスナップショットの「作成」。一時的な index は `.git/kaiko-index` に置く
 - diff の設定（リネーム検出・空白の扱いなど）は、表示 diff と辺の diff で必ず同じにする。
 - mainline は、git の設定 `kaiko.mainline` があればそれ、なければ `refs/remotes/origin/HEAD`（リモートの既定のブランチ）とする。どちらもなければ推測せず、設定方法を示してエラーにする。
 
@@ -38,7 +38,7 @@ GitHub と連携しない理由:
 | `snapshots:<リポジトリのパス>` | 観測したスナップショット: tree と HEAD の SHA、観測の順序、最後に観測した時刻                 |
 
 - チェック状態は対象ごとに分けず、1つにまとめる。レビューキーは行の誕生で決まり、どの対象から見ても同じ変更なら同じキーになるため。これにより、未コミットの変更でのレビューがコミット後の表示に引き継がれ（REQ-UPDATE-LOCAL-TO-COMMIT）、表示の種類をまたいでチェック状態を共有できる（REQ-SHARE-RANGE）。
-- 最後に使ってから 90 日を超えたデータは、レビューを開いたときに削除する。
+- 最後に使ってから 90 日を超えたデータは、レビューを開いたときに削除する（REQ-DATA-RETENTION）。
   - 対象: 最後に開いてから 90 日を超えた対象のコメント
   - チェック状態: 最後に表示またはチェックしてから 90 日を超えたレビューキー
   - スナップショット: 最後に観測してから 90 日を超えたものの記録と ref

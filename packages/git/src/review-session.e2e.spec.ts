@@ -299,6 +299,25 @@ describe('updates of the diff', () => {
     expect(isReviewedAt(session, 'a.ts', 'add', 'top')).toBe(false);
   });
 
+  test('REQ-UPDATE-SAME-CONTENT: a line removed and added again with the same content becomes unreviewed', async () => {
+    env.repo.commit('add', { 'a.ts': [...lines('a', 10), 'x'] });
+    await reviewAll(await open());
+    env.repo.commit('remove', { 'a.ts': lines('a', 10) });
+    env.repo.commit('add again', { 'a.ts': [...lines('a', 10), 'x'] });
+    expect(isReviewedAt(await open(), 'a.ts', 'add', 'x')).toBe(false);
+  });
+
+  test('REQ-UPDATE-SAME-CONTENT: lines with the same content are told apart', async () => {
+    env.repo.commit('add', { 'a.ts': [...lines('a', 10), 'dup', 'dup'] });
+    await click(await open(), 'a.ts', 'add', 'dup');
+    env.repo.commit('insert above', { 'a.ts': ['top', ...lines('a', 10), 'dup', 'dup'] });
+    const session = await open();
+    const keys = session.files[fileIndex(session, 'a.ts')]?.rows
+      .filter((row) => row.kind === 'add' && row.text === 'dup')
+      .map((row) => row.key);
+    expect(keys?.map((key) => key !== null && session.reviewed.has(key))).toEqual([true, false]);
+  });
+
   test('REQ-UPDATE-BASE-MERGE: merging the mainline keeps the branch lines reviewed', async () => {
     env.repo.commit('feature', {
       'a.ts': replace(lines('a', 10), 1, 'A2').filter((line) => line !== 'a5'),
@@ -499,7 +518,7 @@ describe('reset and retention', () => {
     expect(isReviewedAt(await open(), 'a.ts', 'del', 'a2')).toBe(false);
   });
 
-  test('data unused for 90 days is deleted (ADR 0009)', async () => {
+  test('REQ-DATA-RETENTION: data unused for 90 days is deleted', async () => {
     env.repo.write({ 'a.ts': replace(lines('a', 10), 1, 'A2') });
     const session = await open({ kind: 'local', mode: 'head' });
     await reviewAll(session);
@@ -516,7 +535,7 @@ describe('reset and retention', () => {
     expect(isReviewedAt(later, 'a.ts', 'add', 'A2')).toBe(false);
   });
 
-  test('data used within 90 days is kept', async () => {
+  test('REQ-DATA-RETENTION: data used within 90 days is kept', async () => {
     env.repo.write({ 'a.ts': replace(lines('a', 10), 1, 'A2') });
     await reviewAll(await open({ kind: 'local', mode: 'head' }));
     env.deps.clock.advanceDays(60);
@@ -540,7 +559,7 @@ describe('snapshots of the working tree', () => {
       .split('\n')
       .filter((line) => line !== '').length;
 
-  test('LID-SNAPSHOT-OBSERVE: a snapshot is taken when local changes are displayed, and only then', async () => {
+  test('REQ-REFRESH-MANUAL: a snapshot is taken when local changes are displayed, and only then', async () => {
     const head = env.repo.commit('change', { 'b.ts': ['b1'] });
     await open({ kind: 'commits', from: head, to: head });
     expect(await snapshotCount()).toBe(0);
@@ -554,7 +573,7 @@ describe('snapshots of the working tree', () => {
     expect(refCount()).toBe(2);
   });
 
-  test('LID-SNAPSHOT-DEDUP: displaying unchanged contents again records no new snapshot', async () => {
+  test('REQ-REFRESH-MANUAL: displaying unchanged contents again records no new snapshot', async () => {
     env.repo.write({ 'a.ts': replace(lines('a', 10), 0, 'A1') });
     const session = await open({ kind: 'local', mode: 'head' });
     await session.refresh();

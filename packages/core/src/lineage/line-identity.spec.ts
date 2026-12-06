@@ -67,13 +67,13 @@ describe('unchangedRuns', () => {
 });
 
 describe('BirthResolver', () => {
-  test('LID-BIRTH-ROOT: every line of a root is born at the root', () => {
+  test('every line of a root is born at the root', () => {
     const resolver = new BirthResolver([root('R')]);
     expect(resolver.birthOf('R', 'a.ts', 1)).toEqual({ state: 'R', path: 'a.ts', line: 1 });
     expect(resolver.birthOf('R', 'a.ts', 500)).toEqual({ state: 'R', path: 'a.ts', line: 500 });
   });
 
-  test('LID-BIRTH-NEW: lines that no edge maps are born at the state with their own line numbers', () => {
+  test('lines that no edge maps are born at the state with their own line numbers', () => {
     const resolver = new BirthResolver([
       root('R'),
       node('C', ['R', diff(...fileHeader('a'), '@@ -1 +1,2 @@', '-x', '+X', '+Y')]),
@@ -82,7 +82,7 @@ describe('BirthResolver', () => {
     expect(resolver.birthOf('C', 'a', 2)).toEqual({ state: 'C', path: 'a', line: 2 });
   });
 
-  test('LID-BIRTH-INHERIT: unchanged lines keep their birth when their line numbers shift', () => {
+  test('unchanged lines keep their birth when their line numbers shift', () => {
     const resolver = new BirthResolver([
       root('R'),
       node('C1', ['R', diff(...fileHeader('a'), '@@ -0,0 +1,2 @@', '+p', '+q')]),
@@ -95,7 +95,7 @@ describe('BirthResolver', () => {
     expect(resolver.birthOf('C2', 'a', 100)).toEqual({ state: 'R', path: 'a', line: 99 });
   });
 
-  test('LID-BIRTH-INHERIT: files that an edge does not touch inherit unchanged', () => {
+  test('files that an edge does not touch inherit unchanged', () => {
     const resolver = new BirthResolver([root('R'), node('C', ['R', noChange])]);
     expect(resolver.birthOf('C', 'untouched', 7)).toEqual({
       state: 'R',
@@ -104,7 +104,7 @@ describe('BirthResolver', () => {
     });
   });
 
-  test('LID-BIRTH-INHERIT: a merge inherits from the first parent before the second', () => {
+  test('a merge inherits from the first parent before the second', () => {
     // M's line 1 is unchanged from both parents; the first parent wins.
     // M's line 2 is unchanged only from the second parent.
     // M's line 3 is unchanged from neither and is born at M (conflict resolution).
@@ -122,7 +122,7 @@ describe('BirthResolver', () => {
     expect(resolver.birthOf('M', 'a', 3)).toEqual({ state: 'M', path: 'a', line: 3 });
   });
 
-  test('LID-BIRTH-INHERIT: lines inherit through a rename', () => {
+  test('lines inherit through a rename', () => {
     const resolver = new BirthResolver([
       root('R'),
       node('C', [
@@ -143,7 +143,7 @@ describe('BirthResolver', () => {
     expect(resolver.birthOf('C', 'new', 1)).toEqual({ state: 'C', path: 'new', line: 1 });
   });
 
-  test('LID-BIRTH-NEW: every line of an added file is born at the state', () => {
+  test('every line of an added file is born at the state', () => {
     const resolver = new BirthResolver([
       root('R'),
       node('C', [
@@ -161,7 +161,7 @@ describe('BirthResolver', () => {
     expect(resolver.birthOf('C', 'n', 1)).toEqual({ state: 'C', path: 'n', line: 1 });
   });
 
-  test('LID-BIRTH-HUNKS-ONLY: births far beyond the hunks are computed without file contents', () => {
+  test('births far beyond the hunks are computed without file contents', () => {
     const resolver = new BirthResolver([
       root('R'),
       node('C', ['R', diff(...fileHeader('a'), '@@ -1,2 +1 @@', '-x', '-y', '+z')]),
@@ -169,7 +169,7 @@ describe('BirthResolver', () => {
     expect(resolver.birthOf('C', 'a', 10_000)).toEqual({ state: 'R', path: 'a', line: 10_001 });
   });
 
-  test('LID-UNTRACKABLE: an unknown edge makes the lines it would decide untrackable', () => {
+  test('REQ-LINE-UNTRACKABLE: an unknown edge makes the lines it would decide untrackable', () => {
     const resolver = new BirthResolver([
       root('P1'),
       root('P2'),
@@ -183,7 +183,7 @@ describe('BirthResolver', () => {
     expect(resolver.birthOf('M', 'a', 2)).toBe('untrackable');
   });
 
-  test('LID-UNTRACKABLE: untrackable lines stay untrackable in descendants', () => {
+  test('untrackable lines stay untrackable in descendants', () => {
     const resolver = new BirthResolver([
       root('R'),
       node('C', ['R', { kind: 'unknown', reason: 'too large' }]),
@@ -192,7 +192,7 @@ describe('BirthResolver', () => {
     expect(resolver.birthOf('D', 'a', 1)).toBe('untrackable');
   });
 
-  test('LID-UNTRACKABLE: binary files are untrackable', () => {
+  test('REQ-LINE-UNTRACKABLE: binary files are untrackable', () => {
     const resolver = new BirthResolver([
       root('R'),
       node('C', [

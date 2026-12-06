@@ -2,7 +2,7 @@ import type { FileDiff } from './diff';
 
 /**
  * Where a line was born: the state it first appeared in, and its path and line number there
- * (LID-REVIEW-KEY).
+ *.
  */
 export type Birth = { readonly state: string; readonly path: string; readonly line: number };
 
@@ -11,10 +11,10 @@ export type EdgeDiff =
   | { readonly kind: 'known'; readonly files: readonly FileDiff[] }
   | { readonly kind: 'unknown'; readonly reason: string };
 
-/** An edge from a parent state. Edges of a state are ordered as its parents (LID-GRAPH-EDGES). */
+/** An edge from a parent state. Edges of a state are ordered as its parents. */
 export type ParentEdge = { readonly parent: string; readonly diff: EdgeDiff };
 
-/** A state of the tracking graph. A state without edges is a root (LID-BIRTH-ROOT). */
+/** A state of the tracking graph. A state without edges is a root. */
 export type StateNode = { readonly id: string; readonly edges: readonly ParentEdge[] };
 
 /** The resolved origin of a range of lines. */
@@ -84,8 +84,8 @@ export const unchangedRuns = (file: FileDiff): UnchangedRun[] => {
 };
 
 /**
- * Computes births over a tracking graph (LID-BIRTH-ROOT, LID-BIRTH-INHERIT, LID-BIRTH-NEW) using
- * only hunk line numbers (LID-BIRTH-HUNKS-ONLY). Results are memoized per state and path.
+ * Computes births over a tracking graph using
+ * only hunk line numbers. Results are memoized per state and path.
  */
 export class BirthResolver {
   readonly #nodes: ReadonlyMap<string, StateNode>;
@@ -95,7 +95,7 @@ export class BirthResolver {
     this.#nodes = new Map([...nodes].map((node) => [node.id, node]));
   }
 
-  /** The birth of `line` of `path` in `state`, or `untrackable` (LID-UNTRACKABLE). */
+  /** The birth of `line` of `path` in `state`, or `untrackable`. */
   birthOf(state: string, path: string, line: number): Origin {
     const segment = this.#segments(state, path).find(
       (candidate) => line >= candidate.start && line < candidate.start + candidate.length,
@@ -110,8 +110,8 @@ export class BirthResolver {
   }
 
   /**
-   * The text of a line born by an edge diff, when the diff shows it (used by
-   * LID-INVARIANT-CONTENT). Lines born at a root have no known text.
+   * The text of a line born by an edge diff, when the diff shows it (used to check
+   * the content invariant). Lines born at a root have no known text.
    */
   bornText(birth: Birth): string | undefined {
     const node = this.#nodes.get(birth.state);
@@ -158,7 +158,7 @@ export class BirthResolver {
         break;
       }
       if (edge.diff.kind === 'unknown') {
-        // Whether this edge maps the remaining lines cannot be decided (LID-UNTRACKABLE).
+        // Whether this edge maps the remaining lines cannot be decided.
         for (const range of unassigned) {
           resolved.push({ ...range, origin: 'untrackable' });
         }
