@@ -65,7 +65,7 @@ packages/
 - npm に公開するのは `kaiko` だけ。ほかのパッケージは workspace の中だけで使い、`kaiko` のビルドでバンドルする。
 - 各パッケージの `tsconfig` で、使える型（`lib` と `types`）を実行環境に合わせる。`core` は DOM も Node.js の型も持たないので、実行環境への依存は型チェックで防げる。
 - パッケージの間の依存は `package.json` に書いたものだけが解決できるので、依存の向きはパッケージの構造そのもので守られる。
-- 各パッケージの `tsconfig` に `rootDir` を指定し、相対パスでパッケージの外のファイルを import すると型チェックで失敗する（TS6059）ようにする。これがないと、相対パスで `package.json` の宣言を迂回でき、パッケージごとの型の制限も効かなくなる。
+- 共通の `tsconfig.base.json` で `rootDir` と `include` を `${configDir}`（extends した側の tsconfig のフォルダ）で指定し、相対パスでパッケージの外のファイルを import すると型チェックで失敗する（TS6059）ようにする。各パッケージの `tsconfig.json` は base を extends し、実行環境の違い（`types`、`lib`）だけを書く。指定を書き忘れて境界が守られなくなることがない。これがないと、相対パスで `package.json` の宣言を迂回でき、パッケージごとの型の制限も効かなくなる。
 
 ### パッケージのつなぎ方
 
