@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "kaiko-dev": {
+      "command": "node_modules/.bin/tsx",
+      "args": ["packages/kaiko/src/cli.ts", "mcp"]
+    }
+  }
+}

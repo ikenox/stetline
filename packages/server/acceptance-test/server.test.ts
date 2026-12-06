@@ -1,0 +1,58 @@
+import { startServer } from '@kaiko/server';
+import type { KaikoServer } from '@kaiko/server';
+import { request } from 'node:http';
+import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+
+let server: KaikoServer;
+
+beforeEach(async () => {
+  server = await startServer();
+});
+
+afterEach(async () => {
+  await server.close();
+});
+
+/** Sends a GET request with an explicit Host header, which fetch does not allow to set. */
+const get = (url: URL, host: string): Promise<number> =>
+  new Promise((resolve, reject) => {
+    request(url, { headers: { host } }, (response) => {
+      response.resume();
+      resolve(response.statusCode ?? 0);
+    })
+      .on('error', reject)
+      .end();
+  });
+
+describe('server', () => {
+  test('REQ-SERVER-LOCAL-ONLY: listens on 127.0.0.1', async () => {
+    const url = new URL(server.url);
+    expect(url.hostname).toBe('127.0.0.1');
+    expect((await fetch(url)).status).toBe(200);
+  });
+
+  test('REQ-SERVER-TOKEN: serves the Web UI only under the token of this launch', async () => {
+    const url = new URL(server.url);
+    const page = await fetch(url);
+    expect(page.status).toBe(200);
+    expect(page.headers.get('content-type')).toContain('text/html');
+    expect((await fetch(new URL('/', url))).status).toBe(404);
+    expect((await fetch(new URL(`/${crypto.randomUUID()}/`, url))).status).toBe(404);
+  });
+
+  test('REQ-SERVER-TOKEN: a new launch has a new token', async () => {
+    const other = await startServer();
+    try {
+      expect(new URL(other.url).pathname).not.toBe(new URL(server.url).pathname);
+    } finally {
+      await other.close();
+    }
+  });
+
+  test('REQ-SERVER-HOST-CHECK: rejects requests for another host', async () => {
+    const url = new URL(server.url);
+    expect(await get(url, url.host)).toBe(200);
+    expect(await get(url, `evil.example:${url.port}`)).toBe(403);
+    expect(await get(url, `localhost:${url.port}`)).toBe(403);
+  });
+});
