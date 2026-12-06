@@ -1,6 +1,6 @@
 # 入口とホストの構成
 
-アプリサーバー（`src/server`）を本体とし、その入口となる CLI（`src/cli`）・MCP（`src/mcp`）・mod（`hooks/`）と、Web UI（`src/web`）の構成、開発・配布の方法。全体の層の分け方は [architecture.md](architecture.md)、経緯は [ADR 0015](../adr/0015-web-ui-served-by-plugin-mcp-server.md)、[ADR 0016](../adr/0016-mcp-server-standalone-mod-as-adapter.md)、[ADR 0017](../adr/0017-app-server-as-core-with-entrances.md)、[試作の結果](../research/mcp-web-ui-prototype.md) を参照。
+アプリサーバー（`packages/server`）を本体とし、その入口となる CLI・MCP（`packages/kaiko`）・mod（`packages/claude-plugin`）と、Web UI（`packages/web`）の構成、開発・配布の方法。全体の構成とその理由は [architecture.md](architecture.md)、試作の結果は [research/mcp-web-ui-prototype.md](../research/mcp-web-ui-prototype.md) を参照。
 
 ## CLI
 
@@ -26,7 +26,7 @@
 
 ## mod（Claude Code 向けのアダプタ）
 
-mod は任意のアダプタで、`src/` のコードを使わず、上の MCP のツールの契約だけを使う（[ADR 0016](../adr/0016-mcp-server-standalone-mod-as-adapter.md)）。mod がない環境では、エージェントが `kaiko_open` と `kaiko_comments` を使えば同じことができる。
+mod は任意のアダプタで、ほかのパッケージのコードを使わず、上の MCP のツールの契約だけを使う。mod がない環境では、エージェントが `kaiko_open` と `kaiko_comments` を使えば同じことができる。
 
 ### コマンド
 
@@ -59,7 +59,7 @@ Web UI の開き方:
 
 ## Web UI の見た目
 
-ペイン版で見つかった問題（[ADR 0015](../adr/0015-web-ui-served-by-plugin-mcp-server.md)）を踏まえ、次を満たす。
+ペインに描いていたときに見つかった問題（[architecture.md](architecture.md) の「なぜこの形か」）を踏まえ、次を満たす。
 
 - 行番号は古い側と新しい側の2列。
 - 追加・削除は背景色で示し、文字は通常の色にする。シンタックスハイライトをする。
@@ -71,23 +71,25 @@ Web UI の開き方:
 
 ## 技術スタック
 
-- 言語は TypeScript に統一する（[ADR 0007](../adr/0007-typescript-only.md)）。
-- コア（`src/domain`、`src/application`）は、DOM・Node.js・mod の `$` のいずれにも依存しない。
+- 言語は TypeScript に統一する。コアを Rust などで書いて wasm にする案は採らない。コアの処理は区間の対応付けをグラフに沿って伝播させる程度で TS で十分扱え、wasm にするとビルドとテストが二重になるだけで利点がない。
+- コア（`packages/core`）は、DOM・Node.js・mod の `$` のいずれにも依存しない。
 - アプリサーバー・MCP・CLI は Node.js で動かす（版と、Bun にするかは未決定事項 1）。MCP の SDK（`@modelcontextprotocol/sdk`）を使う。
 - Web UI のフレームワークは未決定（未決定事項 2）。
-- 開発ツールとそのルールは [firestore-repository](https://github.com/ikenox/firestore-repository) にならう（[ADR 0010](../adr/0010-tooling-follows-firestore-repository.md)）: pnpm、oxlint、oxfmt、vitest。`pnpm check`、`pnpm fix`、`pnpm test`。CI は GitHub Actions で `pnpm check` と `pnpm test`。
+- 開発ツールとそのルールは [firestore-repository](https://github.com/ikenox/firestore-repository) にならう: pnpm（workspace）、oxlint、oxfmt、vitest。`pnpm check`、`pnpm fix`、`pnpm test`。CI は GitHub Actions で `pnpm check` と `pnpm test`。
 
 ## 開発
 
-- kaiko のフォルダを marketplace として登録し（`claude plugin marketplace add <kaiko のパス>`）、`claude plugin install kaiko@kaiko` でインストールする。mod はフォルダそのものが読み込まれる。
+- kaiko のフォルダを marketplace として登録し（`claude plugin marketplace add <kaiko のパス>`）、`claude plugin install kaiko@kaiko` でインストールする。mod は `packages/claude-plugin` がそのまま読み込まれる（mod はビルドせずに動く）。
 - 開発中は、`.mcp.json` の代わりに手元のビルドを起動する設定にする（具体的な方法は実装時に決める）。
 - mod を変えたら `/reload-plugins`。**MCP は `/reload-plugins` では再起動しない**ので、アプリサーバーや MCP の層を変えたら `/mcp` で再接続する。
-- `claude plugin validate .`、`claude plugin test .` で mod を確かめる。
+- `claude plugin validate packages/claude-plugin`、`claude plugin test packages/claude-plugin` で mod を確かめる。
 
 ## 配布
 
-- npm にパッケージ `kaiko` として公開する。アプリサーバー・MCP・CLI をビルドしたものと、Web UI のビルド成果物を含める（[ADR 0017](../adr/0017-app-server-as-core-with-entrances.md)）。公開の手順は未決定事項 6。
-- Claude Code のプラグインは、リポジトリのルートの `.claude-plugin/marketplace.json` で配る。
+- npm にパッケージ `kaiko`（`packages/kaiko`）として公開し、npx で起動する。core・server・入口をバンドルしたものと、Web UI のビルド成果物を含める。公開の手順は未決定事項 6。
+  - 理由: git からインストールされたプラグインには `node_modules` もビルド成果物もない。npm で配布すれば、CLI としても MCP サーバーとしても同じ方法で使え、npx は MCP サーバーの配布方法として標準的。
+  - `kaiko` という名前の npm パッケージは、2026-11-29 の時点で空いていた。公開前にもう一度確かめる。
+- Claude Code のプラグイン（`packages/claude-plugin`）は、リポジトリのルートの `.claude-plugin/marketplace.json` で配る。
   - ターミナル: `/plugin install kaiko --marketplace <owner>/<repo>`
   - Claude desktop: 入力欄の横の + → Plugins → Add marketplace に `<owner>/<repo>` → Add plugin
 - プラグインの `.mcp.json` は npm の版を固定し、プラグインの版と一緒に上げる。mod とアプリサーバーのツールの契約がずれないようにするため。

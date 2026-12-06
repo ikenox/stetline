@@ -5,18 +5,18 @@
 ## 目的
 
 - diff を **行単位・任意範囲単位** でレビュー済みにできるようにし、差分が更新されたときは **変わった部分だけ** 未レビューに戻す。
-- レビュー対象は、手元の git リポジトリの **ブランチの変更・コミット範囲・未コミットの変更**（Claude がセッションで書いた変更など）。GitHub とは連携しない（[ADR 0014](adr/0014-no-github-integration.md)）。
+- レビュー対象は、手元の git リポジトリの **ブランチの変更・コミット範囲・未コミットの変更**（Claude がセッションで書いた変更など）。GitHub とは、いったん連携しない（理由は [design/data-sources.md](design/data-sources.md)）。
 - diff の行にコメントを付け、まとめて **Claude のセッションにフィードバック** できるようにする。
 - 将来の展望（他のエージェント、GitHub の PR のレビューなど）は [vision.md](vision.md) を参照。要件はいま作る範囲だけを書く。
 
 ## 提供形態
 
 - **REQ-FORM-PLUGIN**: Claude Code のプラグインとして配布し、Claude desktop の Code タブと Claude Code（ターミナル）の両方で動く。
-- **REQ-FORM-CLI**: `npx kaiko` で単独のアプリとして起動し、エージェントがなくても使える（[ADR 0017](adr/0017-app-server-as-core-with-entrances.md)）。
-- **REQ-FORM-MCP-STANDALONE**: 機能はすべてアプリサーバーと Web UI で完結し、`npx kaiko mcp` で Claude 以外の MCP クライアントからも mod なしで使える。mod は Claude Code 向けの任意のアダプタで、なくても Kaiko は動く（[ADR 0016](adr/0016-mcp-server-standalone-mod-as-adapter.md)、[ADR 0017](adr/0017-app-server-as-core-with-entrances.md)）。
-- **REQ-FORM-WEB-UI**: diff は Web UI に表示してレビューする。Claude desktop ではブラウザペイン、ターミナルでは普段のブラウザで開く（[ADR 0015](adr/0015-web-ui-served-by-plugin-mcp-server.md)）。
+- **REQ-FORM-CLI**: `npx kaiko` で単独のアプリとして起動し、エージェントがなくても使える。
+- **REQ-FORM-MCP-STANDALONE**: 機能はすべてアプリサーバーと Web UI で完結し、`npx kaiko mcp` で Claude 以外の MCP クライアントからも mod なしで使える。mod は Claude Code 向けの任意のアダプタで、なくても Kaiko は動く（[design/architecture.md](design/architecture.md)）。
+- **REQ-FORM-WEB-UI**: diff は Web UI に表示してレビューする。Claude desktop ではブラウザペイン、ターミナルでは普段のブラウザで開く（[design/architecture.md](design/architecture.md)）。
 - **REQ-FORM-OWN-DIFF**: diff は GitHub などの画面から読み取らず、手元の git から取得して自前で描画する。
-- **REQ-FORM-CORE**: UI にも実行環境にも依存しない部分（行の同一性の計算、レビュー状態の操作、コメントの位置と Outdated の判定、フィードバック用メッセージの組み立てなど）は、コアとして分離する。将来 Claude desktop 以外の環境でも同じ仕組みを動かせるようにするため（[design/architecture.md](design/architecture.md)、[ADR 0011](adr/0011-ports-and-adapters.md)）。
+- **REQ-FORM-CORE**: UI にも実行環境にも依存しない部分（行の同一性の計算、レビュー状態の操作、コメントの位置と Outdated の判定、フィードバック用メッセージの組み立てなど）は、コアとして分離する。将来 Claude desktop 以外の環境でも同じ仕組みを動かせるようにするため（[design/architecture.md](design/architecture.md)）。
 
 ## 開き方とセッションとの紐づけ
 
@@ -34,7 +34,7 @@
 | REQ-TARGET-LOCAL-MAINLINE | ブランチの変更（mainline との差分。未コミットの変更を含む）                         | merge-base(mainline, HEAD) | 作業ツリーのスナップショット |
 | REQ-TARGET-COMMITS        | コミット範囲（現在のブランチの、mainline から分かれた後のコミットの `from ..= to`） | 範囲の始点の1番目の親      | 範囲の終点                   |
 
-- **REQ-TARGET-LOCAL-UNTRACKED**: 作業ツリーを表示するときは、追跡されていないファイル（`.gitignore` されていないもの）も含める（[ADR 0006](adr/0006-local-changes-from-the-start.md)）。
+- **REQ-TARGET-LOCAL-UNTRACKED**: 作業ツリーを表示するときは、追跡されていないファイル（`.gitignore` されていないもの）も含める（[design/line-identity.md](design/line-identity.md) のスナップショット）。
 
 ## 行単位のレビュー済みチェック
 
@@ -44,7 +44,7 @@
 
 ## 範囲選択
 
-[ADR 0008](adr/0008-shift-click-range-selection.md) を参照。
+大きなハンクを細かくレビューするために、ハンクを分割するのではなく行範囲を選んでチェックする。操作は当面 Shift+クリックだけにする。
 
 - **REQ-RANGE-ANCHOR**: 行をクリックするとトグルし、その行を起点として記憶する。
 - **REQ-RANGE-SHIFT**: Shift+クリックで、起点から現在の行までの変更行を一括で同じ状態にする。状態はクリックした行の新しい状態に揃える。
@@ -64,7 +64,7 @@
 - **REQ-UPDATE-BASE-MERGE**: mainline（main など）をブランチにマージしても、ブランチ側の行のチェックは残る。
 - **REQ-UPDATE-CONFLICT**: マージでコンフリクトを解消した箇所は、未レビューから始まり、チェックできる。
 - **REQ-UPDATE-LOCAL-TO-COMMIT**: 未コミットの変更でレビューした行は、そのままコミットされてもチェック状態が引き継がれる（LID-OBSERVED-COMMIT-EDGE）。
-- **REQ-UPDATE-REWRITE**: rebase / force-push / squash / amend は救わない。その範囲の行はすべて未レビューに戻る（[ADR 0002](adr/0002-no-history-rewrite-support.md)）。
+- **REQ-UPDATE-REWRITE**: rebase / force-push / squash / amend は救わない。その範囲の行はすべて未レビューに戻る（[design/line-identity.md](design/line-identity.md) の理由）。
 
 ## コミット範囲・レイアウトをまたいだ共有
 
@@ -98,7 +98,7 @@
 - mainline の履歴が書き換えられた対象（LID-GRAPH-PRECONDITION）
 - ローカルでの部分的なステージング（`git add -p` など）を意識した運用。スナップショットは常に作業ツリー全体
 - ローカルでのブランチの切り替えをまたいだ引き継ぎ
-- ハンクを任意の地点で分割する仕組み（範囲選択で代替する。[ADR 0008](adr/0008-shift-click-range-selection.md)）
-- 範囲選択のドラッグ操作（当面。[ADR 0008](adr/0008-shift-click-range-selection.md)）
-- GitHub との連携: PR の取得、本家 Viewed の同期、コメントの投稿・Approve（[ADR 0014](adr/0014-no-github-integration.md)）。他人の PR は `gh pr checkout` などで手元に持ってくればレビューできる
+- ハンクを任意の地点で分割する仕組み（行範囲の選択で任意の粒度をカバーでき、分割点という別の概念を持たずに済む）
+- 範囲選択のドラッグ操作（当面は Shift+クリックで十分）
+- GitHub との連携: PR の取得、本家 Viewed の同期、コメントの投稿・Approve（[design/data-sources.md](design/data-sources.md)）。他人の PR は `gh pr checkout` などで手元に持ってくればレビューできる
 - 端末間の同期
