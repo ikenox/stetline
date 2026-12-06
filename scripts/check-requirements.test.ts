@@ -30,6 +30,12 @@ describe('parseTestReferences', () => {
     ]);
   });
 
+  test('reads several IDs separated by commas', () => {
+    expect(
+      parseTestReferences(`test('REQ-GIT-A, REQ-APP-B: x')`).map((reference) => reference.id),
+    ).toEqual(['REQ-GIT-A', 'REQ-APP-B']);
+  });
+
   test('marks test.todo and drops test.skip', () => {
     const text = `test.todo('REQ-WEB-A: later'); test.skip('REQ-WEB-B: off');`;
     expect(parseTestReferences(text)).toEqual([{ id: 'REQ-WEB-A', todo: true }]);
