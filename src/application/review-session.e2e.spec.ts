@@ -1,0 +1,565 @@
+import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+
+import { ManualClock, MemoryStorage, RecordingFeedback } from '../../test-support/fakes';
+import { GitFixture, lines } from '../../test-support/git-fixture';
+import { nodeRunner } from '../../test-support/node-runner';
+import { GitRepository } from '../adapters/git/git-repository';
+import type { EdgeDiff } from '../domain/line-identity';
+import type { Dependencies, TargetSpec } from './review-session';
+import { ReviewSession } from './review-session';
+
+/** The local repository, with edges whose diff can be made unknown as `from..to`. */
+class TestRepository extends GitRepository {
+  readonly unknownDiffs = new Set<string>();
+
+  override diff(from: string, to: string): Promise<EdgeDiff> {
+    if (this.unknownDiffs.has(`${from}..${to}`)) {
+      return Promise.resolve({ kind: 'unknown', reason: 'too large' });
+    }
+    return super.diff(from, to);
+  }
+}
+
+type Env = {
+  repo: GitFixture;
+  deps: Dependencies & {
+    storage: MemoryStorage;
+    feedback: RecordingFeedback;
+    clock: ManualClock;
+    local: TestRepository;
+  };
+  base: string;
+};
+
+let env: Env;
+
+/** A repository with `a.ts` (a1..a10) on main, checked out on a `feature` branch. */
+const setup = (): Env => {
+  const repo = new GitFixture();
+  const base = repo.commit('base', { 'a.ts': lines('a', 10) });
+  repo.setMainline(base);
+  repo.git('checkout', '--quiet', '-b', 'feature');
+  return {
+    repo,
+    base,
+    deps: {
+      storage: new MemoryStorage(),
+      feedback: new RecordingFeedback(),
+      clock: new ManualClock(),
+      local: new TestRepository(nodeRunner, repo.dir),
+    },
+  };
+};
+
+beforeEach(() => {
+  env = setup();
+});
+
+afterEach(() => {
+  env.repo.dispose();
+});
+
+const open = (spec: TargetSpec = { kind: 'local', mode: 'mainline' }) =>
+  ReviewSession.open(env.deps, spec);
+
+const fileIndex = (session: ReviewSession, path: string): number => {
+  const index = session.files.findIndex((file) => file.path === path);
+  if (index === -1) {
+    throw new Error(`no file ${path} in ${session.files.map((file) => file.path).join(', ')}`);
+  }
+  return index;
+};
+
+/** Finds a row by its kind and text. */
+const at = (
+  session: ReviewSession,
+  path: string,
+  kind: 'add' | 'del' | 'context',
+  text: string,
+) => {
+  const file = fileIndex(session, path);
+  const row =
+    session.files[file]?.rows.findIndex(
+      (candidate) => candidate.kind === kind && candidate.text === text,
+    ) ?? -1;
+  if (row === -1) {
+    throw new Error(`no ${kind} row "${text}" in ${path}`);
+  }
+  return { file, row };
+};
+
+const isReviewedAt = (
+  session: ReviewSession,
+  path: string,
+  kind: 'add' | 'del',
+  text: string,
+): boolean => {
+  const { file, row } = at(session, path, kind, text);
+  const key = session.files[file]?.rows[row]?.key;
+  return key !== null && key !== undefined && session.reviewed.has(key);
+};
+
+const click = async (
+  session: ReviewSession,
+  path: string,
+  kind: 'add' | 'del',
+  text: string,
+  shift = false,
+) => {
+  const { file, row } = at(session, path, kind, text);
+  await session.clickRow(file, row, { shift });
+};
+
+const changes = (session: ReviewSession, path: string) =>
+  session.files[fileIndex(session, path)]?.rows
+    .filter((row) => row.kind !== 'context')
+    .map((row) => `${row.kind === 'add' ? '+' : '-'}${row.text}`);
+
+const reviewAll = async (session: ReviewSession) => {
+  for (const [file, displayed] of session.files.entries()) {
+    for (const [row, candidate] of displayed.rows.entries()) {
+      if (candidate.key !== null && !session.reviewed.has(candidate.key)) {
+        await session.clickRow(file, row);
+      }
+    }
+  }
+};
+
+const replace = (source: string[], index: number, value: string): string[] =>
+  source.map((line, current) => (current === index ? value : line));
+
+describe('provided form', () => {
+  test('REQ-FORM-OWN-DIFF: displays the diff computed by git, not read from a page', async () => {
+    env.repo.commit('change', { 'a.ts': replace(lines('a', 10), 1, 'A2') });
+    const session = await open();
+    expect(changes(session, 'a.ts')).toEqual(['-a2', '+A2']);
+  });
+
+  test('REQ-FORM-CORE: the core runs with Node.js ports, outside Claude desktop', async () => {
+    env.repo.commit('change', { 'b.ts': ['b'] });
+    const session = await open();
+    expect(session.files.map((file) => file.path)).toEqual(['b.ts']);
+  });
+});
+
+describe('review targets', () => {
+  test('REQ-TARGET-COMMITS: shows the changes of a commit range of the branch', async () => {
+    const one = env.repo.commit('one', { 'a.ts': replace(lines('a', 10), 0, 'A1') });
+    const two = env.repo.commit('two', { 'b.ts': ['b1'] });
+    const single = await open({ kind: 'commits', from: two, to: two });
+    expect(single.files.map((file) => file.path)).toEqual(['b.ts']);
+    expect(single.label).toBe(`commit ${two.slice(0, 7)}`);
+    const both = await open({ kind: 'commits', from: one.slice(0, 7), to: two.slice(0, 7) });
+    expect(both.files.map((file) => file.path)).toEqual(['a.ts', 'b.ts']);
+    expect(changes(both, 'a.ts')).toEqual(['-a1', '+A1']);
+  });
+
+  test('REQ-TARGET-COMMITS: only commits of the branch can be opened', async () => {
+    env.repo.commit('one', { 'b.ts': ['b1'] });
+    await expect(open({ kind: 'commits', from: env.base, to: env.base })).rejects.toThrow(
+      'not a commit of the current branch',
+    );
+  });
+
+  test('REQ-TARGET-LOCAL-HEAD: shows uncommitted changes against HEAD', async () => {
+    env.repo.commit('committed', { 'b.ts': ['b1'] });
+    env.repo.write({ 'a.ts': replace(lines('a', 10), 2, 'A3') });
+    const session = await open({ kind: 'local', mode: 'head' });
+    expect(session.files.map((file) => file.path)).toEqual(['a.ts']);
+    expect(changes(session, 'a.ts')).toEqual(['-a3', '+A3']);
+  });
+
+  test('REQ-TARGET-LOCAL-MAINLINE: shows the branch changes and uncommitted changes against the mainline', async () => {
+    env.repo.commit('committed', { 'b.ts': ['b1'] });
+    env.repo.write({ 'a.ts': replace(lines('a', 10), 2, 'A3') });
+    const session = await open({ kind: 'local', mode: 'mainline' });
+    expect(session.files.map((file) => file.path)).toEqual(['a.ts', 'b.ts']);
+  });
+
+  test('REQ-TARGET-LOCAL-UNTRACKED: includes untracked files', async () => {
+    env.repo.write({ 'new.ts': ['n1', 'n2'] });
+    const session = await open({ kind: 'local', mode: 'head' });
+    expect(changes(session, 'new.ts')).toEqual(['+n1', '+n2']);
+  });
+});
+
+describe('line review', () => {
+  test('REQ-LINE-TOGGLE: toggles a change line and keeps it across sessions', async () => {
+    env.repo.commit('change', { 'a.ts': replace(lines('a', 10), 1, 'A2') });
+    const session = await open();
+    await click(session, 'a.ts', 'add', 'A2');
+    expect(isReviewedAt(session, 'a.ts', 'add', 'A2')).toBe(true);
+    expect(isReviewedAt(await open(), 'a.ts', 'add', 'A2')).toBe(true);
+    await click(session, 'a.ts', 'add', 'A2');
+    expect(isReviewedAt(await open(), 'a.ts', 'add', 'A2')).toBe(false);
+  });
+
+  test('REQ-LINE-UNTRACKABLE: lines that cannot be tracked cannot be checked', async () => {
+    const one = env.repo.commit('change', { 'a.ts': replace(lines('a', 10), 1, 'A2') });
+    env.repo.commit('more', { 'b.ts': ['b1'] });
+    env.deps.local.unknownDiffs.add(`${env.base}..${one}`);
+    const session = await open();
+    const { file, row } = at(session, 'a.ts', 'add', 'A2');
+    expect(session.files[file]?.rows[row]?.trackable).toBe(false);
+    await session.clickRow(file, row);
+    expect(session.reviewed.size).toBe(0);
+    // The deleted line comes from the merge base, which needs no unknown edge, so it stays trackable.
+    expect(session.progress(file)).toEqual({ reviewed: 0, total: 1, untrackable: 1 });
+  });
+});
+
+describe('range selection', () => {
+  beforeEach(() => {
+    env.repo.commit('change', {
+      'a.ts': ['x1', 'x2', 'x3', 'x4', ...lines('a', 10)],
+      'b.ts': ['b1'],
+    });
+  });
+
+  test('REQ-RANGE-ANCHOR: a click toggles the line and becomes the anchor', async () => {
+    const session = await open();
+    await click(session, 'a.ts', 'add', 'x1');
+    expect(session.anchor).toEqual(at(session, 'a.ts', 'add', 'x1'));
+    expect(isReviewedAt(session, 'a.ts', 'add', 'x1')).toBe(true);
+  });
+
+  test('REQ-RANGE-SHIFT: shift+click sets every line from the anchor to the new state of the clicked line', async () => {
+    const session = await open();
+    await click(session, 'a.ts', 'add', 'x1');
+    await click(session, 'a.ts', 'add', 'x3', true);
+    expect(
+      ['x1', 'x2', 'x3', 'x4'].map((text) => isReviewedAt(session, 'a.ts', 'add', text)),
+    ).toEqual([true, true, true, false]);
+    await click(session, 'a.ts', 'add', 'x2', true);
+    expect(['x1', 'x2', 'x3'].map((text) => isReviewedAt(session, 'a.ts', 'add', text))).toEqual([
+      false,
+      false,
+      true,
+    ]);
+  });
+
+  test('REQ-RANGE-FILE-SCOPE: an anchor in another file does not extend a range', async () => {
+    const session = await open();
+    await click(session, 'a.ts', 'add', 'x1');
+    await click(session, 'b.ts', 'add', 'b1', true);
+    expect(isReviewedAt(session, 'b.ts', 'add', 'b1')).toBe(true);
+    expect(isReviewedAt(session, 'a.ts', 'add', 'x2')).toBe(false);
+    expect(session.anchor).toEqual(at(session, 'b.ts', 'add', 'b1'));
+  });
+});
+
+describe('hunks and progress', () => {
+  beforeEach(() => {
+    env.repo.git('checkout', '--quiet', 'main');
+    env.repo.setMainline(env.repo.commit('longer file', { 'a.ts': lines('a', 20) }));
+    env.repo.git('checkout', '--quiet', 'feature');
+    env.repo.git('merge', '--quiet', '--ff-only', 'main');
+    env.repo.commit('two hunks', { 'a.ts': replace(replace(lines('a', 20), 1, 'A2'), 17, 'A18') });
+  });
+
+  test('REQ-HUNK-TOGGLE: marks and clears a whole hunk', async () => {
+    const session = await open();
+    const file = fileIndex(session, 'a.ts');
+    await session.toggleHunk(file, 0);
+    expect(isReviewedAt(session, 'a.ts', 'del', 'a2')).toBe(true);
+    expect(isReviewedAt(session, 'a.ts', 'add', 'A2')).toBe(true);
+    expect(isReviewedAt(session, 'a.ts', 'add', 'A18')).toBe(false);
+    await session.toggleHunk(file, 0);
+    expect(isReviewedAt(session, 'a.ts', 'add', 'A2')).toBe(false);
+  });
+
+  test('REQ-FILE-PROGRESS: counts reviewed change lines of a file', async () => {
+    const session = await open();
+    await click(session, 'a.ts', 'add', 'A2');
+    expect(session.progress(fileIndex(session, 'a.ts'))).toEqual({
+      reviewed: 1,
+      total: 4,
+      untrackable: 0,
+    });
+  });
+});
+
+describe('updates of the diff', () => {
+  test('REQ-UPDATE-CHANGED: a rewritten line becomes unreviewed', async () => {
+    env.repo.commit('add', { 'a.ts': [...lines('a', 10), 'n1', 'n2'] });
+    await reviewAll(await open());
+    env.repo.commit('edit', { 'a.ts': [...lines('a', 10), 'n1', 'N2'] });
+    const session = await open();
+    expect(isReviewedAt(session, 'a.ts', 'add', 'n1')).toBe(true);
+    expect(isReviewedAt(session, 'a.ts', 'add', 'N2')).toBe(false);
+  });
+
+  test('REQ-UPDATE-UNCHANGED: untouched lines stay reviewed when their line numbers shift', async () => {
+    env.repo.commit('add', { 'a.ts': [...lines('a', 10), 'n1', 'n2'] });
+    await reviewAll(await open());
+    env.repo.commit('insert above', { 'a.ts': ['top', ...lines('a', 10), 'n1', 'n2'] });
+    const session = await open();
+    expect(isReviewedAt(session, 'a.ts', 'add', 'n1')).toBe(true);
+    expect(isReviewedAt(session, 'a.ts', 'add', 'n2')).toBe(true);
+    expect(isReviewedAt(session, 'a.ts', 'add', 'top')).toBe(false);
+  });
+
+  test('REQ-UPDATE-BASE-MERGE: merging the mainline keeps the branch lines reviewed', async () => {
+    env.repo.commit('feature', {
+      'a.ts': replace(lines('a', 10), 1, 'A2').filter((line) => line !== 'a5'),
+    });
+    await reviewAll(await open());
+    env.repo.git('checkout', '--quiet', 'main');
+    const mainTip = env.repo.commit('main moves', {
+      'c.ts': ['c1'],
+      'a.ts': replace(lines('a', 10), 8, 'A9'),
+    });
+    env.repo.setMainline(mainTip);
+    env.repo.git('checkout', '--quiet', 'feature');
+    env.repo.git('merge', '--quiet', '--no-edit', 'main');
+    const session = await open();
+    expect(changes(session, 'a.ts')).toEqual(['-a2', '+A2', '-a5']);
+    expect(isReviewedAt(session, 'a.ts', 'add', 'A2')).toBe(true);
+    expect(isReviewedAt(session, 'a.ts', 'del', 'a2')).toBe(true);
+    expect(isReviewedAt(session, 'a.ts', 'del', 'a5')).toBe(true);
+  });
+
+  test('REQ-UPDATE-CONFLICT: lines of a conflict resolution start unreviewed and can be checked', async () => {
+    env.repo.commit('feature', { 'a.ts': replace(replace(lines('a', 10), 2, 'feature'), 8, 'F9') });
+    await reviewAll(await open());
+    env.repo.git('checkout', '--quiet', 'main');
+    const mainTip = env.repo.commit('main', { 'a.ts': replace(lines('a', 10), 2, 'main') });
+    env.repo.setMainline(mainTip);
+    env.repo.git('checkout', '--quiet', 'feature');
+    expect(() => env.repo.git('merge', '--quiet', '--no-edit', 'main')).toThrow();
+    env.repo.write({ 'a.ts': replace(replace(lines('a', 10), 2, 'resolved'), 8, 'F9') });
+    env.repo.git('add', 'a.ts');
+    env.repo.git('commit', '--quiet', '--no-edit');
+    const session = await open();
+    expect(changes(session, 'a.ts')).toEqual(['-main', '+resolved', '-a9', '+F9']);
+    expect(isReviewedAt(session, 'a.ts', 'del', 'main')).toBe(false);
+    expect(isReviewedAt(session, 'a.ts', 'add', 'resolved')).toBe(false);
+    expect(isReviewedAt(session, 'a.ts', 'add', 'F9')).toBe(true);
+    await click(session, 'a.ts', 'add', 'resolved');
+    expect(isReviewedAt(session, 'a.ts', 'add', 'resolved')).toBe(true);
+  });
+
+  test('REQ-UPDATE-LOCAL-TO-COMMIT: lines reviewed as uncommitted changes stay reviewed after commit', async () => {
+    env.repo.write({ 'a.ts': replace(lines('a', 10), 3, 'A4'), 'new.ts': ['n1'] });
+    await reviewAll(await open({ kind: 'local', mode: 'head' }));
+    env.repo.commit('commit the reviewed changes');
+    const session = await open();
+    expect(isReviewedAt(session, 'a.ts', 'add', 'A4')).toBe(true);
+    expect(isReviewedAt(session, 'a.ts', 'del', 'a4')).toBe(true);
+    expect(isReviewedAt(session, 'new.ts', 'add', 'n1')).toBe(true);
+  });
+
+  test('REQ-UPDATE-LOCAL-TO-COMMIT: lines edited after the review become unreviewed', async () => {
+    env.repo.write({ 'a.ts': replace(lines('a', 10), 3, 'A4'), 'new.ts': ['n1', 'n2'] });
+    await reviewAll(await open({ kind: 'local', mode: 'head' }));
+    env.repo.commit('commit with an extra edit', { 'new.ts': ['n1', 'N2'] });
+    const session = await open();
+    expect(isReviewedAt(session, 'new.ts', 'add', 'n1')).toBe(true);
+    expect(isReviewedAt(session, 'new.ts', 'add', 'N2')).toBe(false);
+  });
+
+  test('REQ-UPDATE-REWRITE: amended commits are not carried over', async () => {
+    env.repo.commit('change', { 'a.ts': replace(lines('a', 10), 1, 'A2') });
+    await reviewAll(await open());
+    env.repo.git('commit', '--quiet', '--amend', '-m', 'reworded');
+    const session = await open();
+    expect(isReviewedAt(session, 'a.ts', 'add', 'A2')).toBe(false);
+  });
+
+  test('REQ-UPDATE-UNCHANGED: uncommitted lines stay reviewed when other lines are edited', async () => {
+    env.repo.write({ 'a.ts': ['x1', ...lines('a', 10), 'x2'] });
+    const first = await open({ kind: 'local', mode: 'head' });
+    await click(first, 'a.ts', 'add', 'x2');
+    env.repo.write({ 'a.ts': ['X1', ...lines('a', 10), 'x2'] });
+    await first.refresh();
+    expect(isReviewedAt(first, 'a.ts', 'add', 'x2')).toBe(true);
+    expect(isReviewedAt(first, 'a.ts', 'add', 'X1')).toBe(false);
+  });
+});
+
+describe('sharing review state', () => {
+  test('REQ-SHARE-RANGE: a review in a commit range view is shared with the branch view', async () => {
+    const one = env.repo.commit('one', { 'a.ts': replace(lines('a', 10), 1, 'A2') });
+    env.repo.commit('two', { 'b.ts': ['b1'] });
+    await reviewAll(await open({ kind: 'commits', from: one, to: one }));
+    const all = await open();
+    expect(isReviewedAt(all, 'a.ts', 'add', 'A2')).toBe(true);
+    expect(isReviewedAt(all, 'a.ts', 'del', 'a2')).toBe(true);
+    expect(isReviewedAt(all, 'b.ts', 'add', 'b1')).toBe(false);
+  });
+});
+
+describe('comments', () => {
+  beforeEach(() => {
+    env.repo.commit('change', { 'a.ts': replace(replace(lines('a', 10), 1, 'A2'), 2, 'A3') });
+  });
+
+  const comment = async (session: ReviewSession, body: string) => {
+    const first = at(session, 'a.ts', 'del', 'a2');
+    const last = at(session, 'a.ts', 'add', 'A3');
+    return session.addComment(first.file, first.row, last.row, body);
+  };
+
+  test('REQ-COMMENT-RANGE: a comment can be added on any range of rows', async () => {
+    const session = await open();
+    await comment(session, 'Why rename these?');
+    expect(session.comments).toMatchObject([
+      { body: 'Why rename these?', state: 'draft', location: { kind: 'current', path: 'a.ts' } },
+    ]);
+  });
+
+  test('REQ-COMMENT-BATCH: draft comments are sent together as one message', async () => {
+    const session = await open();
+    await comment(session, 'first');
+    await comment(session, 'second');
+    expect(env.deps.feedback.filled).toEqual([]);
+    expect(await session.submitComments('fill')).toBe(2);
+    expect(env.deps.feedback.filled).toHaveLength(1);
+    expect(env.deps.feedback.filled[0]).toContain('first');
+    expect(env.deps.feedback.filled[0]).toContain('second');
+  });
+
+  test('REQ-COMMENT-FILL: comments go to the prompt box as a draft', async () => {
+    const session = await open();
+    await comment(session, 'check this');
+    await session.submitComments('fill');
+    expect(env.deps.feedback.filled).toHaveLength(1);
+    expect(env.deps.feedback.submitted).toEqual([]);
+  });
+
+  test('REQ-COMMENT-SUBMIT: comments can be sent as a prompt', async () => {
+    const session = await open();
+    await comment(session, 'check this');
+    await session.submitComments('submit');
+    expect(env.deps.feedback.submitted).toHaveLength(1);
+    expect(env.deps.feedback.filled).toEqual([]);
+  });
+
+  test('REQ-COMMENT-FORMAT: the message names the file, lines, signs, excerpt, state and comment', async () => {
+    const head = env.repo.git('rev-parse', 'HEAD');
+    const session = await open({ kind: 'commits', from: head, to: head });
+    await comment(session, 'Why rename these?');
+    await session.submitComments('fill');
+    const message = env.deps.feedback.filled[0] ?? '';
+    expect(message).toContain('a.ts (new L2-L3, old L2-L3)');
+    expect(message).toContain(['```diff', '-a2', '-a3', '+A2', '+A3', '```'].join('\n'));
+    expect(message).toContain(`commit ${head}`);
+    expect(message).toContain('Why rename these?');
+  });
+
+  test('REQ-COMMENT-FORMAT: comments on uncommitted changes name the working tree', async () => {
+    env.repo.write({ 'a.ts': ['local', ...replace(replace(lines('a', 10), 1, 'A2'), 2, 'A3')] });
+    const session = await open({ kind: 'local', mode: 'head' });
+    const { file, row } = at(session, 'a.ts', 'add', 'local');
+    await session.addComment(file, row, row, 'remove');
+    await session.submitComments('fill');
+    expect(env.deps.feedback.filled[0]).toContain('the working tree (uncommitted changes)');
+  });
+
+  test('REQ-COMMENT-ANCHOR: a comment stays on its lines when other lines change', async () => {
+    const session = await open();
+    await comment(session, 'keep');
+    env.repo.commit('insert above', {
+      'a.ts': ['top', ...replace(replace(lines('a', 10), 1, 'A2'), 2, 'A3')],
+    });
+    const reopened = await open();
+    const location = reopened.comments[0]?.location;
+    expect(location).toMatchObject({ kind: 'current', path: 'a.ts' });
+    if (location?.kind === 'current') {
+      expect(reopened.files[fileIndex(reopened, 'a.ts')]?.rows[location.firstRow]?.text).toBe('a2');
+    }
+  });
+
+  test('REQ-COMMENT-OUTDATED: a comment whose lines were rewritten is outdated', async () => {
+    const session = await open();
+    await comment(session, 'rewrite');
+    env.repo.commit('rewrite', { 'a.ts': replace(replace(lines('a', 10), 1, 'A2'), 2, 'B3') });
+    expect((await open()).comments[0]?.location).toEqual({ kind: 'outdated' });
+  });
+
+  test('REQ-COMMENT-SENT: sent comments are kept as sent and can be sent again', async () => {
+    const session = await open();
+    const id = await comment(session, 'again');
+    await session.submitComments('fill');
+    expect(session.comments[0]?.state).toBe('sent');
+    expect(await session.submitComments('fill')).toBe(0);
+    await session.resendComment(id, 'fill');
+    expect(env.deps.feedback.filled).toHaveLength(2);
+    expect((await open()).comments[0]?.state).toBe('sent');
+  });
+});
+
+describe('reset and retention', () => {
+  test('REQ-RESET: clears every check of the target', async () => {
+    env.repo.commit('change', { 'a.ts': replace(lines('a', 10), 1, 'A2') });
+    const session = await open();
+    await reviewAll(session);
+    await session.reset();
+    expect(isReviewedAt(session, 'a.ts', 'add', 'A2')).toBe(false);
+    expect(isReviewedAt(await open(), 'a.ts', 'del', 'a2')).toBe(false);
+  });
+
+  test('data unused for 90 days is deleted (ADR 0009)', async () => {
+    env.repo.write({ 'a.ts': replace(lines('a', 10), 1, 'A2') });
+    const session = await open({ kind: 'local', mode: 'head' });
+    await reviewAll(session);
+    await session.addComment(0, 0, 0, 'old');
+    const refs = () => env.repo.git('for-each-ref', 'refs/kaiko/');
+    expect(refs()).not.toBe('');
+    env.deps.clock.advanceDays(91);
+    env.repo.write({ 'a.ts': replace(lines('a', 10), 1, 'B2') });
+    const later = await open({ kind: 'local', mode: 'head' });
+    expect(later.comments).toEqual([]);
+    expect(env.repo.git('for-each-ref', 'refs/kaiko/').split('\n')).toHaveLength(1);
+    env.repo.write({ 'a.ts': replace(lines('a', 10), 1, 'A2') });
+    await later.refresh();
+    expect(isReviewedAt(later, 'a.ts', 'add', 'A2')).toBe(false);
+  });
+
+  test('data used within 90 days is kept', async () => {
+    env.repo.write({ 'a.ts': replace(lines('a', 10), 1, 'A2') });
+    await reviewAll(await open({ kind: 'local', mode: 'head' }));
+    env.deps.clock.advanceDays(60);
+    await open({ kind: 'local', mode: 'head' });
+    env.deps.clock.advanceDays(60);
+    expect(isReviewedAt(await open({ kind: 'local', mode: 'head' }), 'a.ts', 'add', 'A2')).toBe(
+      true,
+    );
+  });
+});
+
+describe('snapshots of the working tree', () => {
+  const snapshotCount = async () => {
+    const root = env.repo.git('rev-parse', '--show-toplevel');
+    const records = await env.deps.storage.get(`snapshots:${root}`);
+    return Array.isArray(records) ? records.length : 0;
+  };
+  const refCount = () =>
+    env.repo
+      .git('for-each-ref', 'refs/kaiko/')
+      .split('\n')
+      .filter((line) => line !== '').length;
+
+  test('LID-SNAPSHOT-OBSERVE: a snapshot is taken when local changes are displayed, and only then', async () => {
+    const head = env.repo.commit('change', { 'b.ts': ['b1'] });
+    await open({ kind: 'commits', from: head, to: head });
+    expect(await snapshotCount()).toBe(0);
+    env.repo.write({ 'a.ts': replace(lines('a', 10), 0, 'A1') });
+    const session = await open({ kind: 'local', mode: 'head' });
+    expect(await snapshotCount()).toBe(1);
+    env.repo.write({ 'a.ts': replace(lines('a', 10), 0, 'B1') });
+    expect(await snapshotCount()).toBe(1);
+    await session.refresh();
+    expect(await snapshotCount()).toBe(2);
+    expect(refCount()).toBe(2);
+  });
+
+  test('LID-SNAPSHOT-DEDUP: displaying unchanged contents again records no new snapshot', async () => {
+    env.repo.write({ 'a.ts': replace(lines('a', 10), 0, 'A1') });
+    const session = await open({ kind: 'local', mode: 'head' });
+    await session.refresh();
+    await open({ kind: 'local', mode: 'mainline' });
+    expect(await snapshotCount()).toBe(1);
+    expect(refCount()).toBe(1);
+  });
+});

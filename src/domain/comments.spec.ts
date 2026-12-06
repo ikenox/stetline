@@ -1,0 +1,121 @@
+import { describe, expect, test } from 'vitest';
+
+import { createComment, InvalidRangeError, locateComment } from './comments';
+import type { DisplayedFile, Row } from './review-view';
+
+const row = (
+  kind: Row['kind'],
+  anchor: string | null,
+  oldLine: number | null,
+  newLine: number | null,
+): Row => ({
+  kind,
+  text: `${kind}:${anchor}`,
+  oldLine,
+  newLine,
+  key: kind === 'context' ? null : anchor,
+  anchor,
+  trackable: anchor !== null,
+});
+
+const makeFile = (path: string, rows: Row[]): DisplayedFile => ({
+  oldPath: path,
+  newPath: path,
+  path,
+  status: 'modified',
+  binary: false,
+  hunks: [{ oldStart: 1, newStart: 1, section: '', firstRow: 0, rowCount: rows.length }],
+  rows,
+});
+
+const file = makeFile('f', [
+  row('context', 'c1', 1, 1),
+  row('del', 'd2', 2, null),
+  row('add', 'a2', null, 2),
+  row('context', 'c3', 3, 3),
+]);
+
+describe('createComment', () => {
+  test('REQ-COMMENT-RANGE: records anchors, line spans and an excerpt of the range', () => {
+    const comment = createComment({ id: '1', file, first: 0, last: 2, body: 'why?', state: 'T' });
+    expect(comment).toEqual({
+      id: '1',
+      anchors: ['c1', 'd2', 'a2'],
+      body: 'why?',
+      state: 'draft',
+      origin: {
+        path: 'f',
+        oldLines: [1, 2],
+        newLines: [1, 2],
+        excerpt: [
+          { kind: 'context', text: 'context:c1' },
+          { kind: 'del', text: 'del:d2' },
+          { kind: 'add', text: 'add:a2' },
+        ],
+        state: 'T',
+      },
+    });
+  });
+
+  test('has no line span for a side the range does not touch', () => {
+    const comment = createComment({ id: '1', file, first: 1, last: 1, body: 'x', state: 'T' });
+    expect(comment.origin.newLines).toBeNull();
+    expect(comment.origin.oldLines).toEqual([2, 2]);
+  });
+
+  test('rejects an invalid range', () => {
+    expect(() => createComment({ id: '1', file, first: 2, last: 1, body: '', state: 'T' })).toThrow(
+      InvalidRangeError,
+    );
+    expect(() => createComment({ id: '1', file, first: 0, last: 4, body: '', state: 'T' })).toThrow(
+      InvalidRangeError,
+    );
+  });
+});
+
+describe('locateComment', () => {
+  const comment = createComment({ id: '1', file, first: 1, last: 2, body: 'x', state: 'T' });
+
+  test('REQ-COMMENT-ANCHOR: follows the rows when they move', () => {
+    const moved = makeFile('f', [
+      row('add', 'new', null, 1),
+      row('context', 'c1', 1, 2),
+      row('del', 'd2', 2, null),
+      row('add', 'a2', null, 3),
+    ]);
+    expect(
+      locateComment(comment, [makeFile('other', [row('context', 'zz', 1, 1)]), moved]),
+    ).toEqual({ kind: 'current', path: 'f', firstRow: 2, lastRow: 3 });
+  });
+
+  test('REQ-COMMENT-OUTDATED: is outdated when a row of the range is gone', () => {
+    const rewritten = makeFile('f', [
+      row('context', 'c1', 1, 1),
+      row('del', 'd2', 2, null),
+      row('add', 'other', null, 2),
+    ]);
+    expect(locateComment(comment, [rewritten])).toEqual({ kind: 'outdated' });
+  });
+
+  test('REQ-COMMENT-OUTDATED: is outdated when the rows are no longer consecutive', () => {
+    const split = makeFile('f', [
+      row('del', 'd2', 2, null),
+      row('add', 'x', null, 2),
+      row('add', 'a2', null, 3),
+    ]);
+    expect(locateComment(comment, [split])).toEqual({ kind: 'outdated' });
+  });
+
+  test('a comment on an untrackable row cannot be located', () => {
+    const untrackable = makeFile('f', [row('add', null, null, 1)]);
+    const onUntrackable = createComment({
+      id: '2',
+      file: untrackable,
+      first: 0,
+      last: 0,
+      body: 'x',
+      state: 'T',
+    });
+    expect(locateComment(onUntrackable, [untrackable])).toEqual({ kind: 'outdated' });
+  });
+});

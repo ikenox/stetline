@@ -1,0 +1,182 @@
+import type {
+  Ancestry,
+  CommandResult,
+  CommandRunner,
+  Commit,
+  LocalRepository,
+  SnapshotRef,
+} from '../../application/ports';
+import { parseUnifiedDiff } from '../../domain/diff';
+import type { EdgeDiff } from '../../domain/line-identity';
+
+export class GitCommandError extends Error {
+  override readonly name = 'GitCommandError';
+}
+
+/** Thrown when the mainline cannot be determined; never guessed. */
+export class MainlineUnknownError extends Error {
+  override readonly name = 'MainlineUnknownError';
+}
+
+/**
+ * Options that make `git diff` output the same regardless of the user's configuration: `a/` and
+ * `b/` prefixes, no colors or external tools, rename detection, unquoted UTF-8 paths, and paths
+ * relative to the repository root.
+ */
+export const DIFF_ARGS = [
+  '-c',
+  'core.quotePath=false',
+  'diff',
+  '--no-color',
+  '--no-ext-diff',
+  '--no-textconv',
+  '--no-relative',
+  '--find-renames',
+  '--src-prefix=a/',
+  '--dst-prefix=b/',
+  '--unified=3',
+] as const;
+
+const SNAPSHOT_REF_PREFIX = 'refs/kaiko/snapshots';
+
+/** The ref that keeps a snapshot reachable (LID-SNAPSHOT-RETAIN). */
+export const snapshotRef = (snapshot: SnapshotRef): string =>
+  `${SNAPSHOT_REF_PREFIX}/${snapshot.head}/${snapshot.tree}`;
+
+/** A local repository accessed through the `git` command. */
+export class GitRepository implements LocalRepository {
+  readonly #runner: CommandRunner;
+  readonly #cwd: string;
+
+  constructor(runner: CommandRunner, cwd: string) {
+    this.#runner = runner;
+    this.#cwd = cwd;
+  }
+
+  async root(): Promise<string> {
+    return (await this.#git(['rev-parse', '--show-toplevel'])).trim();
+  }
+
+  async head(): Promise<string> {
+    return (await this.#git(['rev-parse', '--verify', 'HEAD^{commit}'])).trim();
+  }
+
+  /**
+   * The mainline is `kaiko.mainline` from the git configuration, or else the remote's default
+   * branch `refs/remotes/origin/HEAD`.
+   */
+  async mainline(): Promise<string> {
+    const configured = await this.#run(['config', '--get', 'kaiko.mainline']);
+    let ref = configured.exitCode === 0 ? configured.stdout.trim() : '';
+    if (ref === '') {
+      const remoteHead = await this.#run(['symbolic-ref', '--quiet', 'refs/remotes/origin/HEAD']);
+      ref = remoteHead.exitCode === 0 ? remoteHead.stdout.trim() : '';
+    }
+    if (ref === '') {
+      throw new MainlineUnknownError(
+        'The mainline is unknown. Run `git remote set-head origin --auto`, or set it with `git config kaiko.mainline <ref>`.',
+      );
+    }
+    return (await this.#git(['rev-parse', '--verify', `${ref}^{commit}`])).trim();
+  }
+
+  async mergeBase(a: string, b: string): Promise<string> {
+    return (await this.#git(['merge-base', a, b])).trim();
+  }
+
+  async commits(from: string, to: string): Promise<readonly Commit[]> {
+    const output = await this.#git([
+      'rev-list',
+      '--parents',
+      '--topo-order',
+      '--reverse',
+      `${from}..${to}`,
+    ]);
+    return output
+      .split('\n')
+      .filter((line) => line !== '')
+      .map((line) => {
+        const [sha = '', ...parents] = line.split(' ');
+        return { sha, parents };
+      });
+  }
+
+  /**
+   * Writes the working tree as a tree object through an index of its own, so the person's index,
+   * branches and files stay untouched (LID-SNAPSHOT-CREATE).
+   */
+  async snapshot(): Promise<string> {
+    const root = await this.root();
+    const indexPath = (
+      await this.#git(['rev-parse', '--path-format=absolute', '--git-path', 'kaiko-index'])
+    ).trim();
+    const env = { GIT_INDEX_FILE: indexPath };
+    await this.#git(['add', '--all', '--', '.'], { cwd: root, env });
+    return (await this.#git(['write-tree'], { cwd: root, env })).trim();
+  }
+
+  async retain(snapshot: SnapshotRef): Promise<void> {
+    await this.#git(['update-ref', snapshotRef(snapshot), snapshot.tree]);
+  }
+
+  async release(snapshot: SnapshotRef): Promise<void> {
+    await this.#git(['update-ref', '-d', snapshotRef(snapshot)]);
+  }
+
+  async diff(from: string, to: string): Promise<EdgeDiff> {
+    const result = await this.#run([...DIFF_ARGS, from, to]);
+    if (result.exitCode !== 0) {
+      return {
+        kind: 'unknown',
+        reason: result.stderr.trim() || `git diff exited with ${result.exitCode}`,
+      };
+    }
+    if (result.truncated === true) {
+      return { kind: 'unknown', reason: 'the diff is too large' };
+    }
+    return { kind: 'known', files: parseUnifiedDiff(result.stdout) };
+  }
+
+  async ancestry(a: string, b: string): Promise<Ancestry> {
+    const [left, right] = await Promise.all([this.#resolve(a), this.#resolve(b)]);
+    if (left === right) {
+      return 'identical';
+    }
+    if ((await this.#run(['merge-base', '--is-ancestor', left, right])).exitCode === 0) {
+      return 'ancestor';
+    }
+    if ((await this.#run(['merge-base', '--is-ancestor', right, left])).exitCode === 0) {
+      return 'descendant';
+    }
+    return 'diverged';
+  }
+
+  async hasCommit(sha: string): Promise<boolean> {
+    return (await this.#run(['cat-file', '-e', `${sha}^{commit}`])).exitCode === 0;
+  }
+
+  async #resolve(revision: string): Promise<string> {
+    return (await this.#git(['rev-parse', '--verify', `${revision}^{commit}`])).trim();
+  }
+
+  async #git(
+    args: readonly string[],
+    options: { readonly cwd?: string; readonly env?: Readonly<Record<string, string>> } = {},
+  ): Promise<string> {
+    const result = await this.#run(args, options);
+    if (result.exitCode !== 0) {
+      throw new GitCommandError(`git ${args.join(' ')} failed: ${result.stderr.trim()}`);
+    }
+    return result.stdout;
+  }
+
+  #run(
+    args: readonly string[],
+    options: { readonly cwd?: string; readonly env?: Readonly<Record<string, string>> } = {},
+  ): Promise<CommandResult> {
+    return this.#runner.run(['git', ...args], {
+      cwd: options.cwd ?? this.#cwd,
+      ...(options.env === undefined ? {} : { env: options.env }),
+    });
+  }
+}

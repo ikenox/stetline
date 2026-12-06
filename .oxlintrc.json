@@ -21,11 +21,12 @@
   },
   "overrides": [
     {
-      "files": ["**/*.test.ts", "**/__test__/**/*.ts"],
+      "files": ["**/*.spec.ts", "test-support/**"],
       "rules": {
         "typescript/no-non-null-assertion": "off",
         "typescript/no-redundant-type-constituents": "off",
-        "typescript/no-floating-promises": "off"
+        "typescript/no-floating-promises": "off",
+        "import/no-nodejs-modules": "off"
       }
     },
     { "files": ["vitest.config.ts"], "rules": { "import/no-default-export": "off" } },
@@ -37,13 +38,22 @@
           {
             "patterns": [
               {
-                "group": ["**/application/**", "**/adapters/**", "**/claude-mod/**"],
+                "group": [
+                  "**/application/**",
+                  "**/adapters/**",
+                  "**/server/**",
+                  "**/mcp/**",
+                  "**/cli/**",
+                  "**/web/**",
+                  "**/hooks/**"
+                ],
                 "message": "層の依存の向きに反する（docs/design/architecture.md）"
               }
             ]
           }
         ]
-      }
+      },
+      "excludeFiles": ["**/*.e2e.spec.ts"]
     },
     {
       "files": ["src/application/**"],
@@ -53,29 +63,21 @@
           {
             "patterns": [
               {
-                "group": ["**/adapters/**", "**/claude-mod/**"],
+                "group": [
+                  "**/adapters/**",
+                  "**/server/**",
+                  "**/mcp/**",
+                  "**/cli/**",
+                  "**/web/**",
+                  "**/hooks/**"
+                ],
                 "message": "層の依存の向きに反する（docs/design/architecture.md）"
               }
             ]
           }
         ]
-      }
-    },
-    {
-      "files": ["src/adapters/github/**"],
-      "rules": {
-        "eslint/no-restricted-imports": [
-          "error",
-          {
-            "patterns": [
-              {
-                "group": ["**/git/**", "**/claude-mod/**"],
-                "message": "層の依存の向きに反する（docs/design/architecture.md）"
-              }
-            ]
-          }
-        ]
-      }
+      },
+      "excludeFiles": ["**/*.e2e.spec.ts"]
     },
     {
       "files": ["src/adapters/git/**"],
@@ -85,13 +87,14 @@
           {
             "patterns": [
               {
-                "group": ["**/github/**", "**/claude-mod/**"],
+                "group": ["**/server/**", "**/mcp/**", "**/cli/**", "**/web/**", "**/hooks/**"],
                 "message": "層の依存の向きに反する（docs/design/architecture.md）"
               }
             ]
           }
         ]
-      }
+      },
+      "excludeFiles": ["**/*.e2e.spec.ts"]
     }
   ]
 }
