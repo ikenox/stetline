@@ -1,0 +1,13 @@
+{
+  "name": "@kaiko/application",
+  "private": true,
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@kaiko/lineage": "workspace:*",
+    "@kaiko/review": "workspace:*"
+  }
+}

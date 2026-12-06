@@ -1,4 +1,4 @@
-import type { DisplayedFile, Row } from '../lineage/display';
+import type { DisplayedFile, Row } from '@kaiko/lineage';
 
 export type CommentState = 'draft' | 'sent';
 
@@ -15,7 +15,7 @@ export type CommentOrigin = {
 export type Comment = {
   readonly id: string;
   /**
-   * Anchors of the rows of the range (REQ-CORE-COMMENT-ANCHOR). `null` stands for an untrackable row,
+   * Anchors of the rows of the range (REQ-APP-COMMENT-ANCHOR). `null` stands for an untrackable row,
    * which can never be located again.
    */
   readonly anchors: readonly (string | null)[];
@@ -37,7 +37,7 @@ export class InvalidRangeError extends Error {
   override readonly name = 'InvalidRangeError';
 }
 
-/** Builds a comment on rows `first ..= last` of a file (REQ-CORE-COMMENT-RANGE). */
+/** Builds a comment on rows `first ..= last` of a file (REQ-APP-COMMENT-RANGE). */
 export const createComment = (params: {
   readonly id: string;
   readonly file: DisplayedFile;
@@ -75,7 +75,7 @@ const lineSpan = (lines: readonly (number | null)[]): readonly [number, number] 
 
 /**
  * Finds a comment in the displayed files. It is current while every row of its range is still
- * displayed, consecutively, in one file; otherwise it is outdated (REQ-CORE-COMMENT-OUTDATED).
+ * displayed, consecutively, in one file; otherwise it is outdated (REQ-APP-COMMENT-OUTDATED).
  */
 export const locateComment = (
   comment: Comment,

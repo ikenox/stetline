@@ -10,7 +10,7 @@ export default defineConfig({
       provider: 'v8',
       reporter: ['text'],
       include: ['packages/*/src/**'],
-      exclude: ['**/*.spec.ts', '**/*.local.spec.ts'],
+      exclude: ['**/*.test.ts', '**/*.local.test.ts'],
     },
   },
 });

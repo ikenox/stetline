@@ -169,7 +169,7 @@ describe('BirthResolver', () => {
     expect(resolver.birthOf('C', 'a', 10_000)).toEqual({ state: 'R', path: 'a', line: 10_001 });
   });
 
-  test('REQ-CORE-UNTRACKABLE: an unknown edge makes the lines it would decide untrackable', () => {
+  test('REQ-APP-UNTRACKABLE: an unknown edge makes the lines it would decide untrackable', () => {
     const resolver = new BirthResolver([
       root('P1'),
       root('P2'),
@@ -192,7 +192,7 @@ describe('BirthResolver', () => {
     expect(resolver.birthOf('D', 'a', 1)).toBe('untrackable');
   });
 
-  test('REQ-CORE-UNTRACKABLE: binary files are untrackable', () => {
+  test('REQ-APP-UNTRACKABLE: binary files are untrackable', () => {
     const resolver = new BirthResolver([
       root('R'),
       node('C', [

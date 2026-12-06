@@ -60,13 +60,31 @@ importers:
         specifier: 'catalog:'
         version: 4.1.12(@types/node@24.13.6)(@vitest/coverage-v8@4.1.12)(vite@8.3.8(@types/node@24.13.6))
 
-  packages/core: {}
+  packages/application:
+    dependencies:
+      '@kaiko/lineage':
+        specifier: workspace:*
+        version: link:../lineage
+      '@kaiko/review':
+        specifier: workspace:*
+        version: link:../review
 
   packages/git:
     dependencies:
-      '@kaiko/core':
+      '@kaiko/application':
         specifier: workspace:*
-        version: link:../core
+        version: link:../application
+      '@kaiko/lineage':
+        specifier: workspace:*
+        version: link:../lineage
+
+  packages/lineage: {}
+
+  packages/review:
+    dependencies:
+      '@kaiko/lineage':
+        specifier: workspace:*
+        version: link:../lineage
 
 packages:
 

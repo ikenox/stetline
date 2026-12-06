@@ -10,7 +10,11 @@ export type Source = {
 
 export const SOURCES: readonly Source[] = [
   { file: 'docs/requirements.md', components: ['SYSTEM'], owner: 'packages/kaiko' },
-  { file: 'packages/core/REQUIREMENTS.md', components: ['CORE'], owner: 'packages/core' },
+  {
+    file: 'packages/application/REQUIREMENTS.md',
+    components: ['APP'],
+    owner: 'packages/application',
+  },
   { file: 'packages/git/REQUIREMENTS.md', components: ['GIT'], owner: 'packages/git' },
   { file: 'packages/server/REQUIREMENTS.md', components: ['SERVER'], owner: 'packages/server' },
   { file: 'packages/web/REQUIREMENTS.md', components: ['WEB'], owner: 'packages/web' },

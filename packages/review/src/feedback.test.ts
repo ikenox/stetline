@@ -23,7 +23,7 @@ const comment = (overrides: Partial<Comment['origin']>, body = 'Fix this'): Comm
 });
 
 describe('formatFeedback', () => {
-  test('REQ-CORE-COMMENT-FORMAT: names the target, file, lines, excerpt, state and comment', () => {
+  test('REQ-APP-COMMENT-FORMAT: names the target, file, lines, excerpt, state and comment', () => {
     expect(formatFeedback({ label: 'owner/repo#1 (Title)' }, [comment({})])).toBe(
       [
         'Review comments on owner/repo#1 (Title). Please address each of them.',
@@ -43,7 +43,7 @@ describe('formatFeedback', () => {
     );
   });
 
-  test('REQ-CORE-COMMENT-FORMAT: omits a side the range does not touch and names the working tree', () => {
+  test('REQ-APP-COMMENT-FORMAT: omits a side the range does not touch and names the working tree', () => {
     const text = formatFeedback({ label: 'x' }, [
       comment({ oldLines: null, state: 'snapshot:t:h' }),
     ]);
@@ -51,7 +51,7 @@ describe('formatFeedback', () => {
     expect(text).toContain('Reviewed state: the working tree (uncommitted changes)');
   });
 
-  test('REQ-CORE-COMMENT-BATCH: numbers several comments in one message', () => {
+  test('REQ-APP-COMMENT-BATCH: numbers several comments in one message', () => {
     const text = formatFeedback({ label: 'x' }, [
       comment({}, 'first'),
       comment({ path: 'b.ts' }, 'second'),

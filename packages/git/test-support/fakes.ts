@@ -1,4 +1,4 @@
-import type { Clock, FeedbackSink, Storage } from '@kaiko/core/application/ports';
+import type { Clock, FeedbackSink, Storage } from '@kaiko/application';
 
 /** An in-memory store that keeps values as JSON, as hosts do. */
 export class MemoryStorage implements Storage {
