@@ -10,7 +10,7 @@ Kaiko の全体像と、それを成り立たせる制約。各コンポーネ�
 CLI: kaiko  ────────────────────────▶│ アプリサーバー（packages/server）       │
                                      │  ・HTTP（127.0.0.1、トークン付き）で     │──▶ Web UI（packages/web）
 MCP: kaiko mcp ─▶ MCP の層 ─────────▶│    Web UI を配信し、API を提供する      │     ブラウザペイン / 普段のブラウザ
-   （packages/kaiko、標準入出力）    │  ・コア（lineage・review・application） │
+   （packages/kaiko、標準入出力）    │  ・レビュー（packages/application）     │
         ▲                            │  ・diff の取得元: 手元の git            │
         │ MCP のツールの契約          │  ・コメントの送り先: 待ち行列 など      │
 mod（packages/claude-plugin）        └────────────────────────────────────────┘
@@ -20,16 +20,16 @@ mod（packages/claude-plugin）        └────────────�
  ・ターン終了を伝える
 ```
 
-| パッケージ               | 役割                                                                         | 実行環境                 |
-| ------------------------ | ---------------------------------------------------------------------------- | ------------------------ |
-| `packages/lineage`       | 行の同一性。git の仕様から導けることだけ                                     | なし                     |
-| `packages/review`        | Kaiko が決めたレビューのルール。チェック、範囲、コメント、送るメッセージの形 | なし                     |
-| `packages/application`   | ユースケースとポート。lineage と review を外の世界とつなぐ                   | なし                     |
-| `packages/git`           | 手元の git を取得元にするアダプタ                                            | なし（git はポート経由） |
-| `packages/server`        | アプリサーバー。コアと取得元を組み立て、HTTP で Web UI と API を提供する     | Node.js                  |
-| `packages/web`           | Web UI                                                                       | ブラウザ                 |
-| `packages/kaiko`         | 入口（CLI と MCP）。npm に `kaiko` として公開する                            | Node.js                  |
-| `packages/claude-plugin` | Claude Code 向けのアダプタ（mod と `.mcp.json`）                             | Claude Code の mod       |
+| パッケージ               | 役割                                                                             | 実行環境                 |
+| ------------------------ | -------------------------------------------------------------------------------- | ------------------------ |
+| `packages/lineage`       | 行の同一性。git の仕様から導けることだけ                                         | なし                     |
+| `packages/review`        | Kaiko が決めたレビューのルール。チェック、範囲、コメント、送るメッセージの形     | なし                     |
+| `packages/application`   | ユースケースとポート。lineage と review を外の世界とつなぐ                       | なし                     |
+| `packages/git`           | 手元の git を取得元にするアダプタ                                                | なし（git はポート経由） |
+| `packages/server`        | アプリサーバー。application と取得元を組み立て、HTTP で Web UI と API を提供する | Node.js                  |
+| `packages/web`           | Web UI                                                                           | ブラウザ                 |
+| `packages/kaiko`         | 入口（CLI と MCP）。npm に `kaiko` として公開する                                | Node.js                  |
+| `packages/claude-plugin` | Claude Code 向けのアダプタ（mod と `.mcp.json`）                                 | Claude Code の mod       |
 
 ## 制約
 
@@ -42,7 +42,7 @@ mod（packages/claude-plugin）        └────────────�
 ### パッケージ
 
 - **パッケージは、独立した意味（何から導かれるか）と、実行環境・依存の違いで分ける。** 公開の入口と、使える型と依存を、パッケージごとに機械的に制限できるようにするため。各パッケージの `tsconfig.json` には、共通の設定からの実行環境の違い（`types`、`lib`）だけを書く。
-- **コア（`lineage`・`review`・`application`）は、実行環境にも外部のシステムにも依存しない。** DOM・Node.js・git を知らず、外の世界とは `application` のポートでつながる。取得元や入口が増えても、コアを変えずに済むようにするため。
+- **`lineage`・`review`・`application` は、実行環境にも外部のシステムにも依存しない。** DOM・Node.js・git を知らず、外の世界とは `application` のポートでつながる。取得元や入口が増えても、これらを変えずに済むようにするため。
 - **`lineage` には、git の仕様から導けることだけを置く。** 設計原則（場当たり的な対応を一切しない）が厳密に効く部分を、Kaiko が決めた振る舞い（`review`）から分けておくため。理論は [packages/lineage/docs/line-identity.md](../packages/lineage/docs/line-identity.md)。
 - **各パッケージは、公開の入口（`src/index.ts`）だけを `exports` に出す。** ほかのパッケージと要件のテストは、その入口からだけ使う。
 - **取得元のアダプタは、取得元ごとのパッケージにする。** アダプタは `application` のポートを実装し、`review` は使わない。

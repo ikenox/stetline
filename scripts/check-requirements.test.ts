@@ -50,7 +50,7 @@ const source = (
 describe('findProblems', () => {
   test('passes when every requirement has a test or a todo', () => {
     const input: Input = {
-      sources: [source('core.md', ['APP'], ['REQ-APP-A', 'REQ-APP-B'])],
+      sources: [source('app.md', ['APP'], ['REQ-APP-A', 'REQ-APP-B'])],
       tests: [
         {
           file: 'a.test.ts',
@@ -66,15 +66,15 @@ describe('findProblems', () => {
   });
 
   test('reports a requirement without a test', () => {
-    const input: Input = { sources: [source('core.md', ['APP'], ['REQ-APP-A'])], tests: [] };
+    const input: Input = { sources: [source('app.md', ['APP'], ['REQ-APP-A'])], tests: [] };
     expect(findProblems(input)).toEqual([
-      "REQ-APP-A (core.md) has no requirement test; add one under a package's acceptance-test/, or test.todo('REQ-APP-A: ...') there until it is implemented",
+      "REQ-APP-A (app.md) has no requirement test; add one under a package's acceptance-test/, or test.todo('REQ-APP-A: ...') there until it is implemented",
     ]);
   });
 
   test('counts only requirement tests, not unit tests', () => {
     const input: Input = {
-      sources: [source('core.md', ['APP'], ['REQ-APP-A'])],
+      sources: [source('app.md', ['APP'], ['REQ-APP-A'])],
       tests: [
         {
           file: 'src/a.test.ts',

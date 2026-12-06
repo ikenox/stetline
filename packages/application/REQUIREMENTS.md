@@ -1,4 +1,4 @@
-# core の要件
+# application の要件
 
 取得元・UI・入口に依存しない、レビューの振る舞い。ID の規則は [docs/README.md](../../docs/README.md)、用語は [docs/glossary.md](../../docs/glossary.md)、行の同一性の理論は [line-identity.md](../lineage/docs/line-identity.md)。
 
