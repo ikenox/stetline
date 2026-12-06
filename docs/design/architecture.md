@@ -28,7 +28,7 @@ mod（packages/claude-plugin）        └────────────�
 
 - **本体をアプリサーバーにする**: 入口・diff の取得元・コメントの送り先を差し替えられる形にしておけば、Claude 以外のエージェントや、他の人のコードのレビューにも、本体を変えずに広げられる。MCP はそのうちの1つの入口にすぎない。
 - **mod を任意のアダプタにする**: mod にしかできないのは、フィードバックをセッションの入力欄に入れる / そのまま送ること（`$.prompt.fill` / `$.prompt.submit`）と、Claude のターンを使わずにコマンド1つで Web UI を開くことの2つだけ。mod は Claude Code に固有で新しい仕組みなので、機能はアプリサーバーと Web UI で完結させ、mod がなくても、mod の仕組みが変わっても Kaiko が動くようにする。
-- **UI を Web UI にする**: 最初は Claude desktop の mod のペイン（Claude Code が用意する要素のツリー）に diff を描いた。しかし、文字のマス目単位でしか描けず、長い行が折り返されずに重なり、描ける量に上限があり、見た目を自動テストできなかった。Web UI なら見た目に制約がなく、ブラウザの選択・コピー・検索・日本語入力をそのまま使え、DOM を対象にテストできる。必要な経路（Web UI の配信、mod から MCP の呼び出し、入力欄への fill / submit、ブラウザペインで開く）は、Claude desktop とターミナルの両方で試作して確かめた（[research/mcp-web-ui-prototype.md](../research/mcp-web-ui-prototype.md)）。
+- **UI を Web UI にする**: mod のペイン（Claude Code が用意する要素のツリー）は、文字のマス目単位でしか描けず、長い行が折り返されずに重なり、描ける量に上限があり、見た目を自動テストできない。Web UI なら見た目に制約がなく、ブラウザの選択・コピー・検索・日本語入力をそのまま使え、DOM を対象にテストできる。必要な経路（Web UI の配信、mod から MCP の呼び出し、入力欄への fill / submit、ブラウザペインで開く）は、Claude desktop とターミナルの両方で試作して確かめた（[research/mcp-web-ui-prototype.md](../research/mcp-web-ui-prototype.md)）。
 - **採らなかった案**: MCP Apps は Code タブで UI は表示されるが、UI からツールを呼べず、会話へのメッセージも届かない。チャンネルは起動時のフラグが必要で、Code タブでは使えない。github.com の画面に手を入れる Chrome 拡張は、セッションにフィードバックできず、GitHub の DOM の改修で壊れる（[research/github-dom.md](../research/github-dom.md)）。
 
 ### セッションとの紐づけ
@@ -93,7 +93,6 @@ packages/
 
 - 層の境界は、実行環境と依存の本質的な違いにある。コアは実行環境を持たず、アプリサーバーと入口は Node.js、Web UI はブラウザ、mod は Claude Code で動く。境界をパッケージにすれば、使える型も依存も機械的に制限できる。
 - mod と入口（CLI・MCP）を分けないのは、入口どうしの間には本質的な境界がないため。`kaiko mcp` は公開する `kaiko` のサブコマンドで、MCP の層を CLI なしで使うことはない。入口の中の cli と mcp の向き（cli → mcp）は lint で守る。
-- 当初は、mod がプラグインのフォルダの中しか import できず、パッケージ名も解決できないことから、リポジトリ全体を1つのパッケージにし、層をディレクトリと lint で分けていた。これは配布先の制約で構造を決めた誤りで、mod がコアを使わなくなった時点で根拠がなくなった（[principles.md](../principles.md) の構造の原則）。
 
 ## 各層の責務
 
@@ -206,4 +205,4 @@ claude-plugin ──→（なし。MCP のツールの契約だけ）
 ## 拡張するとき
 
 - Claude 以外の MCP クライアント: `npx kaiko mcp` を登録すれば使える。フィードバックを自動で届けたい場合は、そのクライアントの仕組みでアダプタを作る（mod と同じツールの契約を使う）。
-- GitHub の PR をレビューする: diff の取得元のアダプタ（PR のコミットと diff の取得）と、コメントの送り先のアダプタ（レビューコメントの投稿）を足す。いったん連携しないことにした理由は [data-sources.md](data-sources.md)。
+- GitHub の PR をレビューする: diff の取得元のアダプタ（PR のコミットと diff の取得）と、コメントの送り先のアダプタ（レビューコメントの投稿）を足す。

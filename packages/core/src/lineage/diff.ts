@@ -39,7 +39,7 @@ export class DiffParseError extends Error {
 const HUNK_HEADER = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@ ?(.*)$/;
 
 /**
- * Parses the output of `git diff` (and GitHub's `application/vnd.github.diff`), which must use the
+ * Parses the output of `git diff`, which must use the
  * `a/` and `b/` prefixes.
  */
 export const parseUnifiedDiff = (text: string): FileDiff[] => {

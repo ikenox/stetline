@@ -5,7 +5,7 @@
 ## 目的
 
 - diff を **行単位・任意範囲単位** でレビュー済みにできるようにし、差分が更新されたときは **変わった部分だけ** 未レビューに戻す。
-- レビュー対象は、手元の git リポジトリの **ブランチの変更・コミット範囲・未コミットの変更**（Claude がセッションで書いた変更など）。GitHub とは、いったん連携しない（理由は [design/data-sources.md](design/data-sources.md)）。
+- レビュー対象は、手元の git リポジトリの **ブランチの変更・コミット範囲・未コミットの変更**（Claude がセッションで書いた変更など）。
 - diff の行にコメントを付け、まとめて **Claude のセッションにフィードバック** できるようにする。
 - 将来の展望（他のエージェント、GitHub の PR のレビューなど）は [vision.md](vision.md) を参照。要件はいま作る範囲だけを書く。
 
@@ -15,7 +15,7 @@
 - **REQ-FORM-CLI**: `npx kaiko` で単独のアプリとして起動し、エージェントがなくても使える。
 - **REQ-FORM-MCP-STANDALONE**: 機能はすべてアプリサーバーと Web UI で完結し、`npx kaiko mcp` で Claude 以外の MCP クライアントからも mod なしで使える。mod は Claude Code 向けの任意のアダプタで、なくても Kaiko は動く（[design/architecture.md](design/architecture.md)）。
 - **REQ-FORM-WEB-UI**: diff は Web UI に表示してレビューする。Claude desktop ではブラウザペイン、ターミナルでは普段のブラウザで開く（[design/architecture.md](design/architecture.md)）。
-- **REQ-FORM-OWN-DIFF**: diff は GitHub などの画面から読み取らず、手元の git から取得して自前で描画する。どの行が追加・削除かは、git が計算する diff のとおりに表示する。利用者の git の設定には左右されない。
+- **REQ-FORM-OWN-DIFF**: diff は手元の git から取得して描画する。どの行が追加・削除かは、git が計算する diff のとおりに表示する。利用者の git の設定には左右されない。
 - **REQ-FORM-CORE**: UI にも実行環境にも依存しない部分（行の同一性の計算、レビュー状態の操作、コメントの位置と Outdated の判定、フィードバック用メッセージの組み立てなど）は、コアとして分離する。将来 Claude desktop 以外の環境でも同じ仕組みを動かせるようにするため（[design/architecture.md](design/architecture.md)）。
 
 ## 開き方とセッションとの紐づけ
@@ -108,5 +108,4 @@
 - ローカルでのブランチの切り替えをまたいだ引き継ぎ
 - ハンクを任意の地点で分割する仕組み（行範囲の選択で任意の粒度をカバーでき、分割点という別の概念を持たずに済む）
 - 範囲選択のドラッグ操作（当面は Shift+クリックで十分）
-- GitHub との連携: PR の取得、本家 Viewed の同期、コメントの投稿・Approve（[design/data-sources.md](design/data-sources.md)）。他人の PR は `gh pr checkout` などで手元に持ってくればレビューできる
 - 端末間の同期

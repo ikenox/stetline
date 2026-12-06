@@ -16,7 +16,7 @@ export const snapshotId = (snapshot: SnapshotRef): string =>
   `snapshot:${snapshot.tree}:${snapshot.head}`;
 
 export type GraphInput = {
-  /** The commits of the target (PR commits or local commits). */
+  /** The commits of the branch since it left the mainline. */
   readonly commits: readonly Commit[];
   /** The old side of the displayed diff (O). Added as a base node unless it is one of `commits`. */
   readonly displayOld: string;

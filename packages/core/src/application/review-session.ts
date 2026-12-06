@@ -43,7 +43,7 @@ export class TargetUnavailableError extends Error {
   override readonly name = 'TargetUnavailableError';
 }
 
-/** Data are kept for 90 days after a target was last opened (ADR 0009). */
+/** Data are kept for 90 days after a target was last opened (REQ-DATA-RETENTION). */
 export const RETENTION_MS = 90 * 24 * 60 * 60 * 1000;
 
 const REVIEWED_KEY = 'reviewed';
@@ -323,7 +323,7 @@ const readArray = async (storage: Storage, key: string): Promise<unknown[]> => {
   return Array.isArray(value) ? value : [];
 };
 
-/** Deletes data of targets, reviewed lines and snapshots unused for 90 days (ADR 0009). */
+/** Deletes data of targets, reviewed lines and snapshots unused for 90 days (REQ-DATA-RETENTION). */
 export const prune = async (deps: Dependencies, now: number): Promise<void> => {
   const limit = now - RETENTION_MS;
   const targets = asNumberRecord(await deps.storage.get(TARGETS_KEY));
