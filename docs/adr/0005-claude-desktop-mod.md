@@ -1,7 +1,7 @@
 # 0005. 提供形態を Claude desktop の mod とする
 
 - 日付: 2026-11-29
-- 状態: 採用
+- 状態: 採用（GitHub との連携は [ADR 0014](0014-no-github-integration.md) で外した。ペインに diff を表示する部分は [ADR 0015](0015-web-ui-served-by-plugin-mcp-server.md) で置き換え）
 
 ## 背景
 

@@ -1,7 +1,7 @@
 # 0012. リポジトリのルートをプラグインにし、ビルドせずに相対パスで import する
 
 - 日付: 2026-11-30
-- 状態: 採用
+- 状態: 採用（import の拡張子は [ADR 0013](0013-host-in-hooks-and-extensionless-imports.md) で置き換え。アプリサーバーと Web UI については [ADR 0017](0017-app-server-as-core-with-entrances.md) で置き換え）
 
 ## 背景
 
