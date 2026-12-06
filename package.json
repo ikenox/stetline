@@ -9,6 +9,7 @@
     "check": "pnpm run \"/check:.*/\"",
     "check:lint": "oxlint",
     "check:fmt": "oxfmt --check .",
+    "check:requirements": "node scripts/check-requirements.ts",
     "fix": "pnpm run \"/fix:.*/\"",
     "fix:lint": "oxlint --fix",
     "fix:fmt": "oxfmt --write ."

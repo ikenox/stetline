@@ -21,7 +21,7 @@
   },
   "overrides": [
     {
-      "files": ["**/*.spec.ts", "**/test-support/**"],
+      "files": ["**/*.test.ts", "**/test-support/**", "scripts/**"],
       "rules": {
         "typescript/no-non-null-assertion": "off",
         "typescript/no-redundant-type-constituents": "off",
@@ -31,53 +31,20 @@
     },
     { "files": ["vitest.config.ts"], "rules": { "import/no-default-export": "off" } },
     {
-      "files": ["packages/core/src/lineage/**"],
+      "files": ["packages/*/acceptance-test/**"],
       "rules": {
         "eslint/no-restricted-imports": [
           "error",
           {
             "patterns": [
               {
-                "group": ["**/review/**", "**/application/**"],
-                "message": "層の依存の向きに反する（docs/architecture.md）"
+                "group": ["**/src/**", "./*", "../*", "!../test-support/**"],
+                "message": "要件のテストは、パッケージを公開の入口（パッケージ名）から使う（docs/principles.md）"
               }
             ]
           }
         ]
       }
-    },
-    {
-      "files": ["packages/core/src/review/**"],
-      "rules": {
-        "eslint/no-restricted-imports": [
-          "error",
-          {
-            "patterns": [
-              {
-                "group": ["**/application/**"],
-                "message": "層の依存の向きに反する（docs/architecture.md）"
-              }
-            ]
-          }
-        ]
-      }
-    },
-    {
-      "files": ["packages/git/src/**"],
-      "rules": {
-        "eslint/no-restricted-imports": [
-          "error",
-          {
-            "patterns": [
-              {
-                "group": ["**/review/**"],
-                "message": "層の依存の向きに反する（docs/architecture.md）"
-              }
-            ]
-          }
-        ]
-      },
-      "excludeFiles": ["**/*.spec.ts"]
     }
   ]
 }

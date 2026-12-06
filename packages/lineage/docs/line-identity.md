@@ -1,6 +1,6 @@
 # 行の同一性とレビューキー
 
-行の同一性の理論。ここに書く規則は `src/lineage` の公開関数のユニットテストで検証する。利用者から見える約束は [REQUIREMENTS.md](../REQUIREMENTS.md) に書く。用語は [docs/glossary.md](../../../docs/glossary.md)。
+行の同一性の理論。ここに書く規則は、このパッケージの公開関数のテストで検証する。利用者から見える約束は [packages/application/REQUIREMENTS.md](../../core/REQUIREMENTS.md) に書く。用語は [docs/glossary.md](../../../docs/glossary.md)。
 
 この理論は [設計原則](../../../docs/principles.md) から導いている。
 
@@ -44,7 +44,7 @@
   1. 観測時の HEAD のコミット（git でコミットしたときの親と同じ位置づけ）
   2. 同じ HEAD の上で、S の直前に観測したスナップショット（あれば）。「直前」は、このツールが記録した観測の順序で決める。
 - **重複しない**: 内容が直前のスナップショットと同じなら、同じ ID なので新しい頂点は作らない。
-- **保持**: スナップショットの tree オブジェクトは、`refs/kaiko/snapshots/<ID>` という ref で到達可能にし、git gc で消えないようにする。保持期間（REQ-CORE-RETENTION）を過ぎたら ref を削除する。ユーザーのブランチやタグには触れない。
+- **保持**: スナップショットの tree オブジェクトは、`refs/kaiko/snapshots/<ID>` という ref で到達可能にし、git gc で消えないようにする。保持期間（REQ-APP-RETENTION）を過ぎたら ref を削除する。ユーザーのブランチやタグには触れない。
 
 ## 観測からコミットへの辺
 
