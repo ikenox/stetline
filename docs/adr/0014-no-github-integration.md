@@ -1,16 +1,16 @@
-# 0014. GitHub との連携をいったん外し、手元の git だけで動かす
+# 0014. GitHub とはいったん連携せず、手元の git だけで動かす
 
 - 日付: 2026-11-30
-- 状態: 採用
+- 状態: 採用（将来の拡張としての GitHub 対応は [ADR 0017](0017-app-server-as-core-with-entrances.md) と [vision.md](../vision.md) を参照）
 
 ## 背景
 
-最初の実装では、GitHub の PR をレビュー対象にでき、`gh` 経由で次のことをしていた。
+当初の要件では、GitHub の PR もレビュー対象にしていた。`gh` 経由で次のことをする想定で、実装の初期段階では実際に作って動かした（main には入れていない）。
 
 - PR 番号から base と head を調べ、コミット一覧・merge-base・祖先関係・diff を GitHub の API で取得する
 - ファイル単位の「Viewed」を GitHub と双方向に同期する
 
-これには次の問題があった。
+作ってみると、次の問題があった。
 
 - GitHub の API の制限: PR のコミット一覧は 250 件までしか返らず、大きすぎる diff は返らない
 - PR を開くたびにコミットの数だけ API を呼ぶ
@@ -21,7 +21,7 @@
 
 ## 決定
 
-GitHub との連携（PR の取得、本家 Viewed の同期）をいったん外す。レビュー対象は手元の git リポジトリだけとし、次の3つにする。
+GitHub とは、いったん連携しない（PR の取得も、本家 Viewed の同期もしない）。レビュー対象は手元の git リポジトリだけとし、次の3つにする。
 
 - 未コミットの変更（HEAD との差分）
 - ブランチの変更（mainline との差分。未コミットの変更を含む）
@@ -35,5 +35,5 @@ GitHub との連携（PR の取得、本家 Viewed の同期）をいったん�
 ## 結果
 
 - 要件から REQ-TARGET-PR、REQ-TARGET-PR-RANGE、REQ-TARGET-PR-SELECT、REQ-VIEWED-* を廃止し、REQ-TARGET-COMMITS を加えた。廃止した ID は再利用しない。
-- GitHub のアダプタを削除した。必要になったら、アダプタとして足し直せる（[design/architecture.md](../design/architecture.md)）。
+- GitHub のアダプタは作らない。必要になったら、diff の取得元やコメントの送り先のアダプタとして足せる（[design/architecture.md](../design/architecture.md)）。
 - [ADR 0005](0005-claude-desktop-mod.md) の理由のうち、`gh` で認証を使い回せる点は当てはまらなくなった。
