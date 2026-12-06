@@ -1,12 +1,12 @@
+import type { Dependencies, TargetSpec } from '@kaiko/core/application/review-session';
+import { ReviewSession } from '@kaiko/core/application/review-session';
+import type { EdgeDiff } from '@kaiko/core/lineage/line-identity';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 
-import { ManualClock, MemoryStorage, RecordingFeedback } from '../../test-support/fakes';
-import { GitFixture, lines } from '../../test-support/git-fixture';
-import { nodeRunner } from '../../test-support/node-runner';
-import { GitRepository } from '../adapters/git/git-repository';
-import type { EdgeDiff } from '../lineage/line-identity';
-import type { Dependencies, TargetSpec } from './review-session';
-import { ReviewSession } from './review-session';
+import { ManualClock, MemoryStorage, RecordingFeedback } from '../test-support/fakes';
+import { GitFixture, lines } from '../test-support/git-fixture';
+import { nodeRunner } from '../test-support/node-runner';
+import { GitRepository } from './git-repository';
 
 /** The local repository, with edges whose diff can be made unknown as `from..to`. */
 class TestRepository extends GitRepository {

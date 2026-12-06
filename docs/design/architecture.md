@@ -41,12 +41,12 @@ pnpm の workspace で、実行環境と依存の違いごとにパッケージ�
 
 ```
 packages/
-  core/           コア。実行環境に依存しない
+  core/           コア。実行環境にも外部のシステムにも依存しない
     src/lineage/      git の仕様だけから導けること（行の同一性）
     src/review/       Kaiko が決めたレビューのルール
     src/application/  ユースケースとポートの定義
-    src/adapters/git/ diff の取得元: 手元の git（CommandRunner だけに依存）
-    test-support/     テスト用の Node.js のポートの実装と、git の一時リポジトリ
+  git/            diff の取得元のアダプタ: 手元の git（CommandRunner だけに依存）
+    test-support/     テスト用の Node.js の CommandRunner、git の一時リポジトリ、ポートの偽物
   server/         アプリサーバー（Node.js）。HTTP、Web UI の配信、API、ポートの実装
   web/            Web UI（ブラウザ）
   kaiko/          入口（Node.js）。src/cli と src/mcp。npm に `kaiko` として公開する
@@ -54,13 +54,14 @@ packages/
 .claude-plugin/marketplace.json   packages/claude-plugin を指す marketplace
 ```
 
-| パッケージ      | 実行環境                          | 依存してよいもの               | 配布                                |
-| --------------- | --------------------------------- | ------------------------------ | ----------------------------------- |
-| `core`          | なし（DOM も Node.js も使わない） | なし                           | `kaiko` に同梱                      |
-| `server`        | Node.js                           | `core`                         | `kaiko` に同梱                      |
-| `web`           | ブラウザ（DOM）                   | `server` の API の型だけ       | ビルド成果物を `kaiko` に同梱       |
-| `kaiko`         | Node.js                           | `server`、MCP の SDK           | npm に `kaiko` として公開           |
-| `claude-plugin` | Claude Code の mod                | なし（MCP のツールの契約だけ） | marketplace から git でインストール |
+| パッケージ      | 実行環境                                  | 依存してよいもの               | 配布                                |
+| --------------- | ----------------------------------------- | ------------------------------ | ----------------------------------- |
+| `core`          | なし（DOM も Node.js も使わない）         | なし                           | `kaiko` に同梱                      |
+| `git`           | なし（`CommandRunner` 経由で git を呼ぶ） | `core`                         | `kaiko` に同梱                      |
+| `server`        | Node.js                                   | `core`、`git`                  | `kaiko` に同梱                      |
+| `web`           | ブラウザ（DOM）                           | `server` の API の型だけ       | ビルド成果物を `kaiko` に同梱       |
+| `kaiko`         | Node.js                                   | `server`、MCP の SDK           | npm に `kaiko` として公開           |
+| `claude-plugin` | Claude Code の mod                        | なし（MCP のツールの契約だけ） | marketplace から git でインストール |
 
 - npm に公開するのは `kaiko` だけ。ほかのパッケージは workspace の中だけで使い、`kaiko` のビルドでバンドルする。
 - 各パッケージの `tsconfig` で、使える型（`lib` と `types`）を実行環境に合わせる。`core` は DOM も Node.js の型も持たないので、実行環境への依存は型チェックで防げる。
@@ -125,9 +126,12 @@ Kaiko が決めたレビューのルール（`REQ-`）。lineage が決めたキ
   - そのほか: `CommandRunner`、`Storage`、`Clock`
 - レビューのユースケース（開く・チェック・コメント・送信・リセット・保持期間の削除）、辺の diff のキャッシュ
 
-### アダプタ（`packages/core/src/adapters`）
+### アダプタ（`packages/git`、将来は `packages/github` など）
 
-ポートの実装のうち、外部のシステム（git、将来は GitHub）とやりとりするもの。lineage と application のポートにだけ依存し、review は使わない。`git/` は `CommandRunner` だけに依存して `git` を呼ぶので、実行環境に依存せずコアに置ける。
+ポートの実装のうち、外部のシステム（git、将来は GitHub）とやりとりするもの。コアの外に、取得元ごとのパッケージとして置く。コアは外部のシステムを知らず、ポートだけを定める。
+
+- `git`: `LocalRepository` を、`CommandRunner` 経由で `git` を呼んで実装する。コアの lineage と application のポートにだけ依存し、review は使わない。
+- コアのユースケースを実際の git と組み合わせて確かめる e2e テスト（`*.e2e.spec.ts`）も、このパッケージに置く。コアのテストは、外部のシステムに依存しない。
 
 ### アプリサーバー（`packages/server`）
 
@@ -153,14 +157,15 @@ Claude Code 向けの任意のアダプタ。MCP のツールの契約だけを�
 ## 依存の向き
 
 ```
-kaiko（cli → mcp）──→ server ──→ core（adapters ──→ application ──→ review ──→ lineage）
+kaiko（cli → mcp）──→ server ──→ git ──→ core（application ──→ review ──→ lineage）
+                         └─────────────→ core
 web ──→ server の API の型（型だけ）
 claude-plugin ──→（なし。MCP のツールの契約だけ）
 ```
 
 - パッケージの間の向きは、`package.json` の依存で決まる。
-- パッケージの中の向き（core の lineage ← review ← application ← adapters。adapters は review を使わない、kaiko の mcp ← cli）は、oxlint の `no-restricted-imports` で守る（`.oxlintrc.json` の overrides）。実際のアダプタを組み合わせて検証する e2e テスト（`*.e2e.spec.ts`）だけは対象外とする。
-- `no-restricted-imports` は import の文字列にディレクトリ名が含まれるかで判定するため、core の中に `review`・`application`・`adapters` という名前のサブディレクトリを、kaiko の中に `cli` という名前のサブディレクトリを作らない。
+- パッケージの中の向き（core の lineage ← review ← application、kaiko の mcp ← cli）と、アダプタがコアの review を使わないことは、oxlint の `no-restricted-imports` で守る（`.oxlintrc.json` の overrides）。アダプタのパッケージのテストは、コアのユースケースを組み立てるため対象外とする。
+- `no-restricted-imports` は import の文字列にディレクトリ名が含まれるかで判定するため、core の中に `review`・`application` という名前のサブディレクトリを、kaiko の中に `cli` という名前のサブディレクトリを作らない。
 
 ## 安全性
 
@@ -174,15 +179,15 @@ claude-plugin ──→（なし。MCP のツールの契約だけ）
 
 [テストの原則](../principles.md#テストの原則) に従い、次のように分担する。テスト名には検証する ID を含める。
 
-| 対象                | テスト                                                                             | 実行                 |
-| ------------------- | ---------------------------------------------------------------------------------- | -------------------- |
-| core の lineage     | 公開関数と `LID-` の規則のユニットテスト                                           | vitest               |
-| core の review      | 公開関数のユニットテスト（`REQ-` のうち e2e で網羅しないパターン）                 | vitest               |
-| core の application | 一時的な git リポジトリを使った、機能要件の e2e テストと、公開関数のユニットテスト | vitest               |
-| core の adapters    | 一時的な git リポジトリでのテスト                                                  | vitest               |
-| server・kaiko       | 一時的な git リポジトリに対して実際に起動し、HTTP API と MCP のツールを確かめる    | vitest               |
-| web                 | ブラウザで実際に描いて操作する e2e テスト。見た目も DOM を対象に確かめる           | Playwright（予定）   |
-| claude-plugin       | `$.mcp.call` などを差し替えた、アダプタとしてのテスト                              | `claude plugin test` |
+| 対象                | テスト                                                                                               | 実行                 |
+| ------------------- | ---------------------------------------------------------------------------------------------------- | -------------------- |
+| core の lineage     | 公開関数と `LID-` の規則のユニットテスト                                                             | vitest               |
+| core の review      | 公開関数のユニットテスト（`REQ-` のうち e2e で網羅しないパターン）                                   | vitest               |
+| core の application | 公開関数のユニットテスト                                                                             | vitest               |
+| git                 | 一時的な git リポジトリでのアダプタのテストと、コアのユースケースと組み合わせた機能要件の e2e テスト | vitest               |
+| server・kaiko       | 一時的な git リポジトリに対して実際に起動し、HTTP API と MCP のツールを確かめる                      | vitest               |
+| web                 | ブラウザで実際に描いて操作する e2e テスト。見た目も DOM を対象に確かめる                             | Playwright（予定）   |
+| claude-plugin       | `$.mcp.call` などを差し替えた、アダプタとしてのテスト                                                | `claude plugin test` |
 
 - vitest のテストは `*.spec.ts`、`claude plugin test` のテストは `*.test.tsx` とする。
 - `claude plugin test` には Claude Code が必要なので、CI では実行しない。ローカルで実行する。

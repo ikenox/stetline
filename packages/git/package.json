@@ -1,0 +1,12 @@
+{
+  "name": "@kaiko/git",
+  "private": true,
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    "./*": "./src/*.ts"
+  },
+  "dependencies": {
+    "@kaiko/core": "workspace:*"
+  }
+}
