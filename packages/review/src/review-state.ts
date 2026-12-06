@@ -1,4 +1,4 @@
-import type { DisplayedFile, Row } from '../lineage/display';
+import type { DisplayedFile, Row } from '@kaiko/lineage';
 
 /** The set of reviewed review keys. */
 export type Reviewed = ReadonlySet<string>;

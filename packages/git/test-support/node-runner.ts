@@ -1,4 +1,4 @@
-import type { CommandOptions, CommandResult, CommandRunner } from '@kaiko/core/application/ports';
+import type { CommandOptions, CommandResult, CommandRunner } from '@kaiko/core';
 /// <reference types="node" />
 import { spawn } from 'node:child_process';
 

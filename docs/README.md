@@ -6,15 +6,15 @@ Kaiko は、diff を行単位でレビュー済みにしながら少しずつ消
 
 ## 構成
 
-| 場所                               | 内容                                                                                                                             |
-| ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| [vision.md](vision.md)             | 展望。入口・diff の取得元・コメントの送り先をどう広げたいか                                                                      |
-| [principles.md](principles.md)     | 設計とテストの原則。すべての判断に優先する                                                                                       |
-| [glossary.md](glossary.md)         | 用語                                                                                                                             |
-| [architecture.md](architecture.md) | 全体像と、それを成り立たせる制約                                                                                                 |
-| [requirements.md](requirements.md) | 全体の要件（`REQ-SYSTEM-`）。コンポーネントを組み合わせて初めて成り立つもの                                                      |
-| `packages/<名前>/REQUIREMENTS.md`  | そのコンポーネントの要件                                                                                                         |
-| `packages/<名前>/docs/`            | そのコンポーネントの、コードから読み取れない理論（今は core の [line-identity.md](../packages/core/docs/line-identity.md) だけ） |
+| 場所                               | 内容                                                                                                                                   |
+| ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| [vision.md](vision.md)             | 展望。入口・diff の取得元・コメントの送り先をどう広げたいか                                                                            |
+| [principles.md](principles.md)     | 設計とテストの原則。すべての判断に優先する                                                                                             |
+| [glossary.md](glossary.md)         | 用語                                                                                                                                   |
+| [architecture.md](architecture.md) | 全体像と、それを成り立たせる制約                                                                                                       |
+| [requirements.md](requirements.md) | 全体の要件（`REQ-SYSTEM-`）。コンポーネントを組み合わせて初めて成り立つもの                                                            |
+| `packages/<名前>/REQUIREMENTS.md`  | そのコンポーネントの要件                                                                                                               |
+| `packages/<名前>/docs/`            | そのコンポーネントの、コードから読み取れない理論（今は lineage の [line-identity.md](../packages/lineage/docs/line-identity.md) だけ） |
 
 ## ID の規則
 

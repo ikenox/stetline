@@ -1,4 +1,4 @@
-import type { DisplayedFile, Row } from '../lineage/display';
+import type { DisplayedFile, Row } from '@kaiko/lineage';
 
 export type CommentState = 'draft' | 'sent';
 

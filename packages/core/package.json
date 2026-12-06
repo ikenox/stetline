@@ -4,6 +4,10 @@
   "type": "module",
   "sideEffects": false,
   "exports": {
-    "./*": "./src/*.ts"
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@kaiko/lineage": "workspace:*",
+    "@kaiko/review": "workspace:*"
   }
 }

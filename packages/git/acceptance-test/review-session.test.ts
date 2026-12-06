@@ -1,7 +1,7 @@
-import type { Dependencies, TargetSpec } from '@kaiko/core/application/review-session';
-import { ReviewSession } from '@kaiko/core/application/review-session';
-import type { EdgeDiff } from '@kaiko/core/lineage/line-identity';
-import { GitRepository } from '@kaiko/git/git-repository';
+import type { Dependencies, TargetSpec } from '@kaiko/core';
+import { ReviewSession } from '@kaiko/core';
+import { GitRepository } from '@kaiko/git';
+import type { EdgeDiff } from '@kaiko/lineage';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 
 import { ManualClock, MemoryStorage, RecordingFeedback } from '../test-support/fakes';

@@ -1,6 +1,6 @@
 # 行の同一性とレビューキー
 
-行の同一性の理論。ここに書く規則は `src/lineage` の公開関数のユニットテストで検証する。利用者から見える約束は [REQUIREMENTS.md](../REQUIREMENTS.md) に書く。用語は [docs/glossary.md](../../../docs/glossary.md)。
+行の同一性の理論。ここに書く規則は、このパッケージの公開関数のテストで検証する。利用者から見える約束は [packages/core/REQUIREMENTS.md](../../core/REQUIREMENTS.md) に書く。用語は [docs/glossary.md](../../../docs/glossary.md)。
 
 この理論は [設計原則](../../../docs/principles.md) から導いている。
 

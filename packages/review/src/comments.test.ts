@@ -1,6 +1,6 @@
+import type { DisplayedFile, Row } from '@kaiko/lineage';
 import { describe, expect, test } from 'vitest';
 
-import type { DisplayedFile, Row } from '../lineage/display';
 import { createComment, InvalidRangeError, locateComment } from './comments';
 
 const row = (

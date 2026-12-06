@@ -1,7 +1,7 @@
-import type { CommandResult, CommandRunner, LocalRepository } from '@kaiko/core/application/ports';
-import { parseUnifiedDiff } from '@kaiko/core/lineage/diff';
-import type { Ancestry, Commit, SnapshotRef } from '@kaiko/core/lineage/graph';
-import type { EdgeDiff } from '@kaiko/core/lineage/line-identity';
+import type { CommandResult, CommandRunner, LocalRepository } from '@kaiko/core';
+import { parseUnifiedDiff } from '@kaiko/lineage';
+import type { Ancestry, Commit, SnapshotRef } from '@kaiko/lineage';
+import type { EdgeDiff } from '@kaiko/lineage';
 
 export class GitCommandError extends Error {
   override readonly name = 'GitCommandError';

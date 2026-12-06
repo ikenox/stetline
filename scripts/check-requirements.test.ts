@@ -53,7 +53,7 @@ describe('findProblems', () => {
       sources: [source('core.md', ['CORE'], ['REQ-CORE-A', 'REQ-CORE-B'])],
       tests: [
         {
-          file: 'a.spec.ts',
+          file: 'a.test.ts',
           acceptance: true,
           references: [
             { id: 'REQ-CORE-A', todo: false },
@@ -77,7 +77,7 @@ describe('findProblems', () => {
       sources: [source('core.md', ['CORE'], ['REQ-CORE-A'])],
       tests: [
         {
-          file: 'src/a.spec.ts',
+          file: 'src/a.test.ts',
           acceptance: false,
           references: [{ id: 'REQ-CORE-A', todo: false }],
         },
@@ -91,14 +91,14 @@ describe('findProblems', () => {
       sources: [],
       tests: [
         {
-          file: 'src/a.spec.ts',
+          file: 'src/a.test.ts',
           acceptance: false,
           references: [{ id: 'REQ-CORE-X', todo: false }],
         },
       ],
     };
     expect(findProblems(input)).toEqual([
-      'src/a.spec.ts refers to REQ-CORE-X, which no requirements file defines',
+      'src/a.test.ts refers to REQ-CORE-X, which no requirements file defines',
     ]);
   });
 
@@ -111,11 +111,11 @@ describe('findProblems', () => {
     const input: Input = {
       sources: [],
       tests: [
-        { file: 'a.spec.ts', acceptance: true, references: [{ id: 'REQ-CORE-X', todo: false }] },
+        { file: 'a.test.ts', acceptance: true, references: [{ id: 'REQ-CORE-X', todo: false }] },
       ],
     };
     expect(findProblems(input)).toEqual([
-      'a.spec.ts refers to REQ-CORE-X, which no requirements file defines',
+      'a.test.ts refers to REQ-CORE-X, which no requirements file defines',
     ]);
   });
 
@@ -123,7 +123,7 @@ describe('findProblems', () => {
     const input: Input = {
       sources: [source('a.md', ['CORE'], ['REQ-CORE-A']), source('b.md', ['CORE'], ['REQ-CORE-A'])],
       tests: [
-        { file: 'a.spec.ts', acceptance: true, references: [{ id: 'REQ-CORE-A', todo: false }] },
+        { file: 'a.test.ts', acceptance: true, references: [{ id: 'REQ-CORE-A', todo: false }] },
       ],
     };
     expect(findProblems(input)).toEqual(['REQ-CORE-A is defined twice: a.md and b.md']);
@@ -134,7 +134,7 @@ describe('findProblems', () => {
       sources: [source('kaiko.md', ['CLI', 'MCP'], ['REQ-CLI-A', 'REQ-WEB-A'])],
       tests: [
         {
-          file: 'a.spec.ts',
+          file: 'a.test.ts',
           acceptance: true,
           references: [
             { id: 'REQ-CLI-A', todo: false },

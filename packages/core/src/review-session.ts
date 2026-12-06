@@ -1,14 +1,14 @@
-import type { FileDiff } from '../lineage/diff';
-import type { DisplayedFile, InvariantViolation } from '../lineage/display';
-import { buildDisplay } from '../lineage/display';
-import type { Commit, SnapshotRecord } from '../lineage/graph';
-import { buildGraph, snapshotId } from '../lineage/graph';
-import type { EdgeDiff } from '../lineage/line-identity';
-import { BirthResolver } from '../lineage/line-identity';
-import type { Comment, CommentLocation } from '../review/comments';
-import { createComment, locateComment } from '../review/comments';
-import { formatFeedback } from '../review/feedback';
-import type { Progress, Reviewed } from '../review/review-state';
+import type { FileDiff } from '@kaiko/lineage';
+import type { DisplayedFile, InvariantViolation } from '@kaiko/lineage';
+import { buildDisplay } from '@kaiko/lineage';
+import type { Commit, SnapshotRecord } from '@kaiko/lineage';
+import { buildGraph, snapshotId } from '@kaiko/lineage';
+import type { EdgeDiff } from '@kaiko/lineage';
+import { BirthResolver } from '@kaiko/lineage';
+import type { Comment, CommentLocation } from '@kaiko/review';
+import { createComment, locateComment } from '@kaiko/review';
+import { formatFeedback } from '@kaiko/review';
+import type { Progress, Reviewed } from '@kaiko/review';
 import {
   applyRange,
   checkableKeys,
@@ -16,7 +16,8 @@ import {
   setKeys,
   toggleHunk,
   toggleRow,
-} from '../review/review-state';
+} from '@kaiko/review';
+
 import { DiffCache } from './diff-cache';
 import { asRecord } from './json';
 import type { Clock, FeedbackSink, LocalRepository, Storage } from './ports';

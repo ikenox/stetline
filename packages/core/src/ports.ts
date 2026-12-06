@@ -1,5 +1,5 @@
-import type { Ancestry, Commit, SnapshotRef } from '../lineage/graph';
-import type { EdgeDiff } from '../lineage/line-identity';
+import type { Ancestry, Commit, SnapshotRef } from '@kaiko/lineage';
+import type { EdgeDiff } from '@kaiko/lineage';
 
 export type CommandResult = {
   readonly exitCode: number;

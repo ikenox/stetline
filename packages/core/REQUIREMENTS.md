@@ -1,6 +1,6 @@
 # core の要件
 
-取得元・UI・入口に依存しない、レビューの振る舞い。ID の規則は [docs/README.md](../../docs/README.md)、用語は [docs/glossary.md](../../docs/glossary.md)、行の同一性の理論は [docs/line-identity.md](docs/line-identity.md)。
+取得元・UI・入口に依存しない、レビューの振る舞い。ID の規則は [docs/README.md](../../docs/README.md)、用語は [docs/glossary.md](../../docs/glossary.md)、行の同一性の理論は [line-identity.md](../lineage/docs/line-identity.md)。
 
 ## レビュー対象
 
@@ -30,7 +30,7 @@
 
 ## 差分が更新されたとき
 
-[docs/line-identity.md](docs/line-identity.md) の定義から導かれる挙動で、個別の特別扱いはしない。
+[line-identity.md](../lineage/docs/line-identity.md) の定義から導かれる挙動で、個別の特別扱いはしない。
 
 - **REQ-CORE-UPDATE-CHANGED**: 新しいコミットやローカルの編集でその行が書き換えられた・消されたら、その行は未レビューに戻る。
 - **REQ-CORE-UPDATE-UNCHANGED**: 触られていない行はレビュー済みのまま残る。行番号がずれただけではチェックは外れない。
