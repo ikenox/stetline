@@ -10,7 +10,7 @@ export default defineConfig({
     coverage: {
       provider: 'v8',
       reporter: ['text'],
-      exclude: ['**/vitest.*.ts', '**/*.local.spec.ts', '**/*.spec.ts', 'test-support/**'],
+      exclude: ['**/vitest.*.ts', '**/*.local.spec.ts', '**/*.spec.ts', '**/test-support/**'],
     },
   },
 });
