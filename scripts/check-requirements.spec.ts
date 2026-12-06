@@ -54,6 +54,7 @@ describe('findProblems', () => {
       tests: [
         {
           file: 'a.spec.ts',
+          acceptance: true,
           references: [
             { id: 'REQ-CORE-A', todo: false },
             { id: 'REQ-CORE-B', todo: true },
@@ -67,7 +68,37 @@ describe('findProblems', () => {
   test('reports a requirement without a test', () => {
     const input: Input = { sources: [source('core.md', ['CORE'], ['REQ-CORE-A'])], tests: [] };
     expect(findProblems(input)).toEqual([
-      "REQ-CORE-A (core.md) has no test; add one, or test.todo('REQ-CORE-A: ...') until it is implemented",
+      "REQ-CORE-A (core.md) has no requirement test; add one under a package's acceptance-test/, or test.todo('REQ-CORE-A: ...') there until it is implemented",
+    ]);
+  });
+
+  test('counts only requirement tests, not unit tests', () => {
+    const input: Input = {
+      sources: [source('core.md', ['CORE'], ['REQ-CORE-A'])],
+      tests: [
+        {
+          file: 'src/a.spec.ts',
+          acceptance: false,
+          references: [{ id: 'REQ-CORE-A', todo: false }],
+        },
+      ],
+    };
+    expect(findProblems(input)).toHaveLength(1);
+  });
+
+  test('reports a unit test that refers to an undefined ID', () => {
+    const input: Input = {
+      sources: [],
+      tests: [
+        {
+          file: 'src/a.spec.ts',
+          acceptance: false,
+          references: [{ id: 'REQ-CORE-X', todo: false }],
+        },
+      ],
+    };
+    expect(findProblems(input)).toEqual([
+      'src/a.spec.ts refers to REQ-CORE-X, which no requirements file defines',
     ]);
   });
 
@@ -79,7 +110,9 @@ describe('findProblems', () => {
   test('reports a test that refers to an undefined ID', () => {
     const input: Input = {
       sources: [],
-      tests: [{ file: 'a.spec.ts', references: [{ id: 'REQ-CORE-X', todo: false }] }],
+      tests: [
+        { file: 'a.spec.ts', acceptance: true, references: [{ id: 'REQ-CORE-X', todo: false }] },
+      ],
     };
     expect(findProblems(input)).toEqual([
       'a.spec.ts refers to REQ-CORE-X, which no requirements file defines',
@@ -89,7 +122,9 @@ describe('findProblems', () => {
   test('reports an ID defined twice', () => {
     const input: Input = {
       sources: [source('a.md', ['CORE'], ['REQ-CORE-A']), source('b.md', ['CORE'], ['REQ-CORE-A'])],
-      tests: [{ file: 'a.spec.ts', references: [{ id: 'REQ-CORE-A', todo: false }] }],
+      tests: [
+        { file: 'a.spec.ts', acceptance: true, references: [{ id: 'REQ-CORE-A', todo: false }] },
+      ],
     };
     expect(findProblems(input)).toEqual(['REQ-CORE-A is defined twice: a.md and b.md']);
   });
@@ -100,6 +135,7 @@ describe('findProblems', () => {
       tests: [
         {
           file: 'a.spec.ts',
+          acceptance: true,
           references: [
             { id: 'REQ-CLI-A', todo: false },
             { id: 'REQ-WEB-A', todo: false },

@@ -1,12 +1,12 @@
 import type { Dependencies, TargetSpec } from '@kaiko/core/application/review-session';
 import { ReviewSession } from '@kaiko/core/application/review-session';
 import type { EdgeDiff } from '@kaiko/core/lineage/line-identity';
+import { GitRepository } from '@kaiko/git/git-repository';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 
 import { ManualClock, MemoryStorage, RecordingFeedback } from '../test-support/fakes';
 import { GitFixture, lines } from '../test-support/git-fixture';
 import { nodeRunner } from '../test-support/node-runner';
-import { GitRepository } from './git-repository';
 
 /** The local repository, with edges whose diff can be made unknown as `from..to`. */
 class TestRepository extends GitRepository {
@@ -129,16 +129,10 @@ const replace = (source: string[], index: number, value: string): string[] =>
   source.map((line, current) => (current === index ? value : line));
 
 describe('provided form', () => {
-  test('REQ-GIT-DIFF: displays the diff computed by git, not read from a page', async () => {
+  test('REQ-CORE-DISPLAY-DIFF: shows the changes as the source computes them', async () => {
     env.repo.commit('change', { 'a.ts': replace(lines('a', 10), 1, 'A2') });
     const session = await open();
     expect(changes(session, 'a.ts')).toEqual(['-a2', '+A2']);
-  });
-
-  test('the core runs with Node.js ports, outside Claude desktop', async () => {
-    env.repo.commit('change', { 'b.ts': ['b'] });
-    const session = await open();
-    expect(session.files.map((file) => file.path)).toEqual(['b.ts']);
   });
 });
 

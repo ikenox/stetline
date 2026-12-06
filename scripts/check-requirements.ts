@@ -52,6 +52,8 @@ export type Input = {
   })[];
   readonly tests: readonly {
     readonly file: string;
+    /** Whether the file is a requirement test, under a package's `acceptance-test/`. */
+    readonly acceptance: boolean;
     readonly references: readonly TestReference[];
   }[];
 };
@@ -80,7 +82,9 @@ export const findProblems = (input: Input): string[] => {
   const referenced = new Set<string>();
   for (const test of input.tests) {
     for (const reference of test.references) {
-      referenced.add(reference.id);
+      if (test.acceptance) {
+        referenced.add(reference.id);
+      }
       if (!definedIn.has(reference.id)) {
         problems.push(`${test.file} refers to ${reference.id}, which no requirements file defines`);
       }
@@ -94,7 +98,7 @@ export const findProblems = (input: Input): string[] => {
     for (const id of source.ids) {
       if (!referenced.has(id)) {
         problems.push(
-          `${id} (${source.file}) has no test; add one, or test.todo('${id}: ...') until it is implemented`,
+          `${id} (${source.file}) has no requirement test; add one under a package's acceptance-test/, or test.todo('${id}: ...') there until it is implemented`,
         );
       }
     }
@@ -120,6 +124,7 @@ const readInput = (root: string): Input => {
       .filter((file) => !file.split('/').includes('node_modules'))
       .map((file) => ({
         file,
+        acceptance: file.split('/')[2] === 'acceptance-test',
         references: parseTestReferences(readFileSync(join(root, file), 'utf8')),
       })),
   };

@@ -78,6 +78,22 @@
         ]
       },
       "excludeFiles": ["**/*.spec.ts"]
+    },
+    {
+      "files": ["packages/*/acceptance-test/**"],
+      "rules": {
+        "eslint/no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["**/src/**", "./*", "../*", "!../test-support/**"],
+                "message": "要件のテストは、パッケージを公開の入口（パッケージ名）から使う（docs/README.md）"
+              }
+            ]
+          }
+        ]
+      }
     }
   ]
 }
