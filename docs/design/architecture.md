@@ -42,7 +42,8 @@ pnpm の workspace で、実行環境と依存の違いごとにパッケージ�
 ```
 packages/
   core/           コア。実行環境に依存しない
-    src/domain/       純粋なルールと値
+    src/lineage/      git の仕様だけから導けること（行の同一性）
+    src/review/       Kaiko が決めたレビューのルール
     src/application/  ユースケースとポートの定義
     src/adapters/git/ diff の取得元: 手元の git（CommandRunner だけに依存）
     test-support/     テスト用の Node.js のポートの実装と、git の一時リポジトリ
@@ -73,28 +74,38 @@ packages/
 
 ## 各層の責務
 
-### domain（`packages/core/src/domain`）
+コアは、ルールがどこから来るかで層を分ける。git の仕様から導けること（`LID-`）と、Kaiko が決めた振る舞い（`REQ-`）を混ぜない。設計の原則（場当たり的な対応を一切しない）が厳密に効くのは前者で、後者は UX として変えてよい。
 
-外の世界を知らない、純粋なルールと値。
+### lineage（`packages/core/src/lineage`）
 
-- 行の同一性: 追跡グラフ、誕生の割り当て、レビューキー（[line-identity.md](line-identity.md) の `LID-`）
-- diff のモデル: ハンクや変更行の表現と解析
-- レビュー状態: チェック状態という値と、それに対する純粋な操作
+git の仕様（スナップショット・diff・blame の規則）だけから導けること。Kaiko の UX の都合は入れない。`LID-` の規則はすべてここにある（[line-identity.md](line-identity.md)）。
+
+- diff の解析: ハンクや変更行の表現
+- 追跡グラフ: 頂点と辺の決め方。git への問い合わせは関数として受け取り、自分では I/O をしない。コミット・祖先関係・スナップショットの型もここで定める
+- 誕生の割り当てとレビューキー
+- 表示する diff の行への、位置による引き当て（どの行がチェックでき、何がキーか）
+
+### review（`packages/core/src/review`）
+
+Kaiko が決めたレビューのルール（`REQ-`）。lineage が決めたキーの上で動く純粋な操作。
+
+- レビュー状態: 行・範囲（Shift+クリック）・ハンクのトグル、ファイルの進捗
 - コメント: 誕生による位置の記録、Outdated の判定。GitHub のレビューコメントとして投稿できるだけの情報（コミット、パス、行、新旧どちら側か）を持つ
+- フィードバックのメッセージの組み立て
 
 ### application（`packages/core/src/application`）
 
-ユースケースと、外の世界との接点（ポート）の定義。
+ユースケースと、外の世界との接点（ポート）の定義。lineage と review を、git や保存先とつないで操作の流れにする。
 
 - ポート（`ports.ts`）
   - diff の取得元: `LocalRepository`（手元の git。将来は GitHub の PR などを足す）
   - コメントの送り先: `FeedbackSink`。コメントの集まりと送り方（入力欄に入れる / そのまま送る など）を受け取る。待ち行列、Claude のセッション、将来は GitHub などに差し替えられる
   - そのほか: `CommandRunner`、`Storage`、`Clock`
-- 追跡グラフの構築、レビューのユースケース、送信用メッセージの組み立て
+- レビューのユースケース（開く・チェック・コメント・送信・リセット・保持期間の削除）、辺の diff のキャッシュ
 
 ### アダプタ（`packages/core/src/adapters`）
 
-ポートの実装のうち、外部のシステム（git、将来は GitHub）とやりとりするもの。`git/` は `CommandRunner` だけに依存して `git` を呼ぶので、実行環境に依存せずコアに置ける。
+ポートの実装のうち、外部のシステム（git、将来は GitHub）とやりとりするもの。lineage と application のポートにだけ依存し、review は使わない。`git/` は `CommandRunner` だけに依存して `git` を呼ぶので、実行環境に依存せずコアに置ける。
 
 ### アプリサーバー（`packages/server`）
 
@@ -120,14 +131,14 @@ Claude Code 向けの任意のアダプタ。MCP のツールの契約だけを�
 ## 依存の向き
 
 ```
-kaiko（cli → mcp）──→ server ──→ core（adapters ──→ application ──→ domain）
+kaiko（cli → mcp）──→ server ──→ core（adapters ──→ application ──→ review ──→ lineage）
 web ──→ server の API の型（型だけ）
 claude-plugin ──→（なし。MCP のツールの契約だけ）
 ```
 
 - パッケージの間の向きは、`package.json` の依存で決まる。
-- パッケージの中の向き（core の domain ← application ← adapters、kaiko の mcp ← cli）は、oxlint の `no-restricted-imports` で守る（`.oxlintrc.json` の overrides）。実際のアダプタを組み合わせて検証する e2e テスト（`*.e2e.spec.ts`）だけは対象外とする。
-- `no-restricted-imports` は import の文字列にディレクトリ名が含まれるかで判定するため、core の中に `application`・`adapters` という名前のサブディレクトリを、kaiko の中に `cli` という名前のサブディレクトリを作らない。
+- パッケージの中の向き（core の lineage ← review ← application ← adapters。adapters は review を使わない、kaiko の mcp ← cli）は、oxlint の `no-restricted-imports` で守る（`.oxlintrc.json` の overrides）。実際のアダプタを組み合わせて検証する e2e テスト（`*.e2e.spec.ts`）だけは対象外とする。
+- `no-restricted-imports` は import の文字列にディレクトリ名が含まれるかで判定するため、core の中に `review`・`application`・`adapters` という名前のサブディレクトリを、kaiko の中に `cli` という名前のサブディレクトリを作らない。
 
 ## 安全性
 
@@ -143,7 +154,8 @@ claude-plugin ──→（なし。MCP のツールの契約だけ）
 
 | 対象                | テスト                                                                             | 実行                 |
 | ------------------- | ---------------------------------------------------------------------------------- | -------------------- |
-| core の domain      | 公開関数と `LID-` の規則のユニットテスト                                           | vitest               |
+| core の lineage     | 公開関数と `LID-` の規則のユニットテスト                                           | vitest               |
+| core の review      | 公開関数のユニットテスト（`REQ-` のうち e2e で網羅しないパターン）                 | vitest               |
 | core の application | 一時的な git リポジトリを使った、機能要件の e2e テストと、公開関数のユニットテスト | vitest               |
 | core の adapters    | 一時的な git リポジトリでのテスト                                                  | vitest               |
 | server・kaiko       | 一時的な git リポジトリに対して実際に起動し、HTTP API と MCP のツールを確かめる    | vitest               |
