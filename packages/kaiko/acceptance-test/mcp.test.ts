@@ -51,7 +51,3 @@ describe('kaiko mcp', () => {
   test.todo('REQ-MCP-OPEN: chooses the target to show and opens the default browser on request');
   test.todo('REQ-MCP-COMMENTS: returns draft and sent comments with their places and excerpts');
 });
-
-describe('kaiko', () => {
-  test.todo('REQ-CLI-START: starts the app server for the repository and opens the Web UI');
-});

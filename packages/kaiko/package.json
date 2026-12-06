@@ -11,5 +11,8 @@
   },
   "devDependencies": {
     "@kaiko/server": "workspace:*"
+  },
+  "engines": {
+    "node": ">=22.4"
   }
 }

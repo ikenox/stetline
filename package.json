@@ -6,6 +6,7 @@
   "scripts": {
     "test": "vitest run --coverage",
     "test:watch": "vitest",
+    "dev": "tsx watch packages/kaiko/src/cli.ts",
     "check": "pnpm run \"/check:.*/\"",
     "check:lint": "oxlint",
     "check:fmt": "oxfmt --check .",
