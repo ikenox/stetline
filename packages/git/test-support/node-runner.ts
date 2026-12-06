@@ -1,7 +1,6 @@
+import type { CommandOptions, CommandResult, CommandRunner } from '@kaiko/core/application/ports';
 /// <reference types="node" />
 import { spawn } from 'node:child_process';
-
-import type { CommandOptions, CommandResult, CommandRunner } from '../src/application/ports';
 
 /** Runs commands with Node.js, for tests. */
 export const nodeRunner: CommandRunner = {

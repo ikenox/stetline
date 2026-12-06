@@ -38,14 +38,13 @@
           {
             "patterns": [
               {
-                "group": ["**/review/**", "**/application/**", "**/adapters/**"],
+                "group": ["**/review/**", "**/application/**"],
                 "message": "層の依存の向きに反する（docs/design/architecture.md）"
               }
             ]
           }
         ]
-      },
-      "excludeFiles": ["**/*.e2e.spec.ts"]
+      }
     },
     {
       "files": ["packages/core/src/review/**"],
@@ -55,34 +54,16 @@
           {
             "patterns": [
               {
-                "group": ["**/application/**", "**/adapters/**"],
+                "group": ["**/application/**"],
                 "message": "層の依存の向きに反する（docs/design/architecture.md）"
               }
             ]
           }
         ]
-      },
-      "excludeFiles": ["**/*.e2e.spec.ts"]
+      }
     },
     {
-      "files": ["packages/core/src/application/**"],
-      "rules": {
-        "eslint/no-restricted-imports": [
-          "error",
-          {
-            "patterns": [
-              {
-                "group": ["**/adapters/**"],
-                "message": "層の依存の向きに反する（docs/design/architecture.md）"
-              }
-            ]
-          }
-        ]
-      },
-      "excludeFiles": ["**/*.e2e.spec.ts"]
-    },
-    {
-      "files": ["packages/core/src/adapters/**"],
+      "files": ["packages/git/src/**"],
       "rules": {
         "eslint/no-restricted-imports": [
           "error",
@@ -96,7 +77,7 @@
           }
         ]
       },
-      "excludeFiles": ["**/*.e2e.spec.ts"]
+      "excludeFiles": ["**/*.spec.ts"]
     }
   ]
 }
