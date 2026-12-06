@@ -14,5 +14,5 @@
 | 追跡グラフ            | 状態を頂点、「親 → 子」の diff を辺とするグラフ（[line-identity.md](../packages/lineage/docs/line-identity.md) の追跡グラフ）                       |
 | 行の誕生              | ある行が追跡グラフ上で最初に現れた状態と、そこでのパス・行番号。行の同一性そのもの                                                                  |
 | レビューキー          | チェック状態を保存するキー。`(符号, 行の誕生)`（[line-identity.md](../packages/lineage/docs/line-identity.md) のレビューキー）                      |
-| 追跡できない行        | 行の誕生を決められない行。チェックできない（REQ-CORE-UNTRACKABLE）                                                                                  |
+| 追跡できない行        | 行の誕生を決められない行。チェックできない（REQ-APP-UNTRACKABLE）                                                                                   |
 | 1番目の親 / 2番目の親 | マージコミットの親。1番目はマージを実行したブランチの先端、2番目は取り込んだブランチの先端                                                          |

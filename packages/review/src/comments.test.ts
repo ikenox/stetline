@@ -36,7 +36,7 @@ const file = makeFile('f', [
 ]);
 
 describe('createComment', () => {
-  test('REQ-CORE-COMMENT-RANGE: records anchors, line spans and an excerpt of the range', () => {
+  test('REQ-APP-COMMENT-RANGE: records anchors, line spans and an excerpt of the range', () => {
     const comment = createComment({ id: '1', file, first: 0, last: 2, body: 'why?', state: 'T' });
     expect(comment).toEqual({
       id: '1',
@@ -76,7 +76,7 @@ describe('createComment', () => {
 describe('locateComment', () => {
   const comment = createComment({ id: '1', file, first: 1, last: 2, body: 'x', state: 'T' });
 
-  test('REQ-CORE-COMMENT-ANCHOR: follows the rows when they move', () => {
+  test('REQ-APP-COMMENT-ANCHOR: follows the rows when they move', () => {
     const moved = makeFile('f', [
       row('add', 'new', null, 1),
       row('context', 'c1', 1, 2),
@@ -88,7 +88,7 @@ describe('locateComment', () => {
     ).toEqual({ kind: 'current', path: 'f', firstRow: 2, lastRow: 3 });
   });
 
-  test('REQ-CORE-COMMENT-OUTDATED: is outdated when a row of the range is gone', () => {
+  test('REQ-APP-COMMENT-OUTDATED: is outdated when a row of the range is gone', () => {
     const rewritten = makeFile('f', [
       row('context', 'c1', 1, 1),
       row('del', 'd2', 2, null),
@@ -97,7 +97,7 @@ describe('locateComment', () => {
     expect(locateComment(comment, [rewritten])).toEqual({ kind: 'outdated' });
   });
 
-  test('REQ-CORE-COMMENT-OUTDATED: is outdated when the rows are no longer consecutive', () => {
+  test('REQ-APP-COMMENT-OUTDATED: is outdated when the rows are no longer consecutive', () => {
     const split = makeFile('f', [
       row('del', 'd2', 2, null),
       row('add', 'x', null, 2),

@@ -6,27 +6,27 @@ import { findProblems, parseRequirementIds, parseTestReferences } from './check-
 describe('parseRequirementIds', () => {
   test('reads IDs of list items and of the first table column', () => {
     const text = [
-      '- **REQ-CORE-A**: text',
-      '  - **REQ-CORE-B**: nested',
-      '| REQ-CORE-C | target | O | T |',
+      '- **REQ-APP-A**: text',
+      '  - **REQ-APP-B**: nested',
+      '| REQ-APP-C | target | O | T |',
       '| ID         | header |',
     ].join('\n');
-    expect(parseRequirementIds(text)).toEqual(['REQ-CORE-A', 'REQ-CORE-B', 'REQ-CORE-C']);
+    expect(parseRequirementIds(text)).toEqual(['REQ-APP-A', 'REQ-APP-B', 'REQ-APP-C']);
   });
 
   test('ignores IDs mentioned in prose', () => {
-    expect(parseRequirementIds('see REQ-CORE-A and **REQ-CORE-B** here')).toEqual([]);
+    expect(parseRequirementIds('see REQ-APP-A and **REQ-APP-B** here')).toEqual([]);
   });
 });
 
 describe('parseTestReferences', () => {
   test('reads IDs at the start of test names, with any quote', () => {
-    const text = `test('REQ-CORE-A: a'); it("REQ-CORE-B: b"); test(\`REQ-CORE-C: c\`); test.only('REQ-CORE-D: d');`;
+    const text = `test('REQ-APP-A: a'); it("REQ-APP-B: b"); test(\`REQ-APP-C: c\`); test.only('REQ-APP-D: d');`;
     expect(parseTestReferences(text).map((reference) => reference.id)).toEqual([
-      'REQ-CORE-A',
-      'REQ-CORE-B',
-      'REQ-CORE-C',
-      'REQ-CORE-D',
+      'REQ-APP-A',
+      'REQ-APP-B',
+      'REQ-APP-C',
+      'REQ-APP-D',
     ]);
   });
 
@@ -36,7 +36,7 @@ describe('parseTestReferences', () => {
   });
 
   test('ignores IDs that are not at the start of the name', () => {
-    expect(parseTestReferences(`test('covers REQ-CORE-A: x')`)).toEqual([]);
+    expect(parseTestReferences(`test('covers REQ-APP-A: x')`)).toEqual([]);
   });
 });
 
@@ -50,14 +50,14 @@ const source = (
 describe('findProblems', () => {
   test('passes when every requirement has a test or a todo', () => {
     const input: Input = {
-      sources: [source('core.md', ['CORE'], ['REQ-CORE-A', 'REQ-CORE-B'])],
+      sources: [source('core.md', ['APP'], ['REQ-APP-A', 'REQ-APP-B'])],
       tests: [
         {
           file: 'a.test.ts',
           acceptance: true,
           references: [
-            { id: 'REQ-CORE-A', todo: false },
-            { id: 'REQ-CORE-B', todo: true },
+            { id: 'REQ-APP-A', todo: false },
+            { id: 'REQ-APP-B', todo: true },
           ],
         },
       ],
@@ -66,20 +66,20 @@ describe('findProblems', () => {
   });
 
   test('reports a requirement without a test', () => {
-    const input: Input = { sources: [source('core.md', ['CORE'], ['REQ-CORE-A'])], tests: [] };
+    const input: Input = { sources: [source('core.md', ['APP'], ['REQ-APP-A'])], tests: [] };
     expect(findProblems(input)).toEqual([
-      "REQ-CORE-A (core.md) has no requirement test; add one under a package's acceptance-test/, or test.todo('REQ-CORE-A: ...') there until it is implemented",
+      "REQ-APP-A (core.md) has no requirement test; add one under a package's acceptance-test/, or test.todo('REQ-APP-A: ...') there until it is implemented",
     ]);
   });
 
   test('counts only requirement tests, not unit tests', () => {
     const input: Input = {
-      sources: [source('core.md', ['CORE'], ['REQ-CORE-A'])],
+      sources: [source('core.md', ['APP'], ['REQ-APP-A'])],
       tests: [
         {
           file: 'src/a.test.ts',
           acceptance: false,
-          references: [{ id: 'REQ-CORE-A', todo: false }],
+          references: [{ id: 'REQ-APP-A', todo: false }],
         },
       ],
     };
@@ -93,12 +93,12 @@ describe('findProblems', () => {
         {
           file: 'src/a.test.ts',
           acceptance: false,
-          references: [{ id: 'REQ-CORE-X', todo: false }],
+          references: [{ id: 'REQ-APP-X', todo: false }],
         },
       ],
     };
     expect(findProblems(input)).toEqual([
-      'src/a.test.ts refers to REQ-CORE-X, which no requirements file defines',
+      'src/a.test.ts refers to REQ-APP-X, which no requirements file defines',
     ]);
   });
 
@@ -111,22 +111,22 @@ describe('findProblems', () => {
     const input: Input = {
       sources: [],
       tests: [
-        { file: 'a.test.ts', acceptance: true, references: [{ id: 'REQ-CORE-X', todo: false }] },
+        { file: 'a.test.ts', acceptance: true, references: [{ id: 'REQ-APP-X', todo: false }] },
       ],
     };
     expect(findProblems(input)).toEqual([
-      'a.test.ts refers to REQ-CORE-X, which no requirements file defines',
+      'a.test.ts refers to REQ-APP-X, which no requirements file defines',
     ]);
   });
 
   test('reports an ID defined twice', () => {
     const input: Input = {
-      sources: [source('a.md', ['CORE'], ['REQ-CORE-A']), source('b.md', ['CORE'], ['REQ-CORE-A'])],
+      sources: [source('a.md', ['APP'], ['REQ-APP-A']), source('b.md', ['APP'], ['REQ-APP-A'])],
       tests: [
-        { file: 'a.test.ts', acceptance: true, references: [{ id: 'REQ-CORE-A', todo: false }] },
+        { file: 'a.test.ts', acceptance: true, references: [{ id: 'REQ-APP-A', todo: false }] },
       ],
     };
-    expect(findProblems(input)).toEqual(['REQ-CORE-A is defined twice: a.md and b.md']);
+    expect(findProblems(input)).toEqual(['REQ-APP-A is defined twice: a.md and b.md']);
   });
 
   test('reports an ID whose component does not match where it is written', () => {

@@ -69,7 +69,7 @@ describe('setKeys', () => {
 });
 
 describe('toggleRow', () => {
-  test('REQ-CORE-LINE-TOGGLE: toggles a change line', () => {
+  test('REQ-APP-LINE-TOGGLE: toggles a change line', () => {
     const once = toggleRow(new Set(), file, 1);
     expect([...once]).toEqual(['a']);
     expect([...toggleRow(once, file, 1)]).toEqual([]);
@@ -86,32 +86,32 @@ describe('toggleRow', () => {
 });
 
 describe('applyRange', () => {
-  test('REQ-CORE-RANGE-SHIFT: sets the range to the new state of the clicked line', () => {
+  test('REQ-APP-RANGE-SHIFT: sets the range to the new state of the clicked line', () => {
     expect([...applyRange(new Set(), file, 1, 6)].toSorted()).toEqual(['a', 'b', 'c', 'd']);
     expect([...applyRange(new Set(['a', 'b', 'c', 'd']), file, 1, 4)]).toEqual(['d']);
   });
 
-  test('REQ-CORE-RANGE-SHIFT: works when the target is above the anchor', () => {
+  test('REQ-APP-RANGE-SHIFT: works when the target is above the anchor', () => {
     expect([...applyRange(new Set(), file, 4, 2)].toSorted()).toEqual(['b', 'c']);
   });
 
-  test('REQ-CORE-RANGE-SHIFT: follows the target even when the range is mixed', () => {
+  test('REQ-APP-RANGE-SHIFT: follows the target even when the range is mixed', () => {
     expect([...applyRange(new Set(['a']), file, 1, 2)].toSorted()).toEqual(['a', 'b']);
     expect([...applyRange(new Set(['b']), file, 1, 2)]).toEqual([]);
   });
 
-  test('REQ-CORE-RANGE-FILE-SCOPE: rejects rows outside the file', () => {
+  test('REQ-APP-RANGE-FILE-SCOPE: rejects rows outside the file', () => {
     expect(() => applyRange(new Set(), file, 1, 7)).toThrow(RowOutOfRangeError);
     expect(() => applyRange(new Set(), file, -1, 2)).toThrow(RowOutOfRangeError);
   });
 });
 
 describe('toggleHunk', () => {
-  test('REQ-CORE-HUNK-TOGGLE: marks every change line of the hunk', () => {
+  test('REQ-APP-HUNK-TOGGLE: marks every change line of the hunk', () => {
     expect([...toggleHunk(new Set(['a']), file, 0)].toSorted()).toEqual(['a', 'b']);
   });
 
-  test('REQ-CORE-HUNK-TOGGLE: clears the hunk when every change line is reviewed', () => {
+  test('REQ-APP-HUNK-TOGGLE: clears the hunk when every change line is reviewed', () => {
     expect([...toggleHunk(new Set(['a', 'b', 'c']), file, 0)]).toEqual(['c']);
   });
 
@@ -127,7 +127,7 @@ describe('checkableKeys', () => {
 });
 
 describe('fileProgress / isFileComplete', () => {
-  test('REQ-CORE-FILE-PROGRESS: counts reviewed, total and untrackable change lines', () => {
+  test('REQ-APP-FILE-PROGRESS: counts reviewed, total and untrackable change lines', () => {
     expect(fileProgress(new Set(['a', 'c']), file)).toEqual({
       reviewed: 2,
       total: 4,

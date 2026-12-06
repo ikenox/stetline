@@ -1,5 +1,5 @@
 {
-  "name": "@kaiko/core",
+  "name": "@kaiko/application",
   "private": true,
   "type": "module",
   "sideEffects": false,

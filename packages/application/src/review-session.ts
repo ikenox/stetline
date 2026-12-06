@@ -22,7 +22,7 @@ import { DiffCache } from './diff-cache';
 import { asRecord } from './json';
 import type { Clock, FeedbackSink, LocalRepository, Storage } from './ports';
 
-/** What to review (REQ-CORE-TARGET-LOCAL-HEAD, REQ-CORE-TARGET-LOCAL-MAINLINE, REQ-CORE-TARGET-COMMITS). */
+/** What to review (REQ-APP-TARGET-LOCAL-HEAD, REQ-APP-TARGET-LOCAL-MAINLINE, REQ-APP-TARGET-COMMITS). */
 export type TargetSpec =
   /** The working tree against HEAD, or the branch and the working tree against the mainline. */
   | { readonly kind: 'local'; readonly mode: 'head' | 'mainline' }
@@ -44,7 +44,7 @@ export class TargetUnavailableError extends Error {
   override readonly name = 'TargetUnavailableError';
 }
 
-/** Data are kept for 90 days after a target was last opened (REQ-CORE-RETENTION). */
+/** Data are kept for 90 days after a target was last opened (REQ-APP-RETENTION). */
 export const RETENTION_MS = 90 * 24 * 60 * 60 * 1000;
 
 const REVIEWED_KEY = 'reviewed';
@@ -182,7 +182,7 @@ export class ReviewSession {
   }
 
   /**
-   * A click on a change line (REQ-CORE-RANGE-ANCHOR, REQ-CORE-RANGE-SHIFT). Without `shift`, toggles the line
+   * A click on a change line (REQ-APP-RANGE-ANCHOR, REQ-APP-RANGE-SHIFT). Without `shift`, toggles the line
    * and makes it the anchor. With `shift` and an anchor in the same file, applies the range.
    */
   async clickRow(
@@ -199,19 +199,19 @@ export class ReviewSession {
     }
   }
 
-  /** REQ-CORE-HUNK-TOGGLE. */
+  /** REQ-APP-HUNK-TOGGLE. */
   async toggleHunk(fileIndex: number, hunkIndex: number): Promise<void> {
     await this.#setReviewed(toggleHunk(this.#reviewed, this.#file(fileIndex), hunkIndex));
   }
 
-  /** REQ-CORE-RESET: clears the review state of every change line of the target. */
+  /** REQ-APP-RESET: clears the review state of every change line of the target. */
   async reset(): Promise<void> {
     const keys = this.#loaded.files.flatMap((file) => checkableKeys(file.rows));
     await this.#setReviewed(setKeys(this.#reviewed, keys, false));
     this.#anchor = undefined;
   }
 
-  /** REQ-CORE-COMMENT-RANGE: adds a draft comment on rows `first ..= last` of a file. */
+  /** REQ-APP-COMMENT-RANGE: adds a draft comment on rows `first ..= last` of a file. */
   async addComment(fileIndex: number, first: number, last: number, body: string): Promise<string> {
     const now = await this.#deps.clock.now();
     const id = `${now.toString(36)}-${(this.#nextCommentId++).toString(36)}`;
@@ -234,9 +234,9 @@ export class ReviewSession {
   }
 
   /**
-   * Sends every draft comment as one message (REQ-CORE-COMMENT-BATCH) to the prompt box
-   * (REQ-CORE-COMMENT-SEND-MODE) or as a prompt (REQ-CORE-COMMENT-SEND-MODE), then marks them sent
-   * (REQ-CORE-COMMENT-SENT). Returns the number of comments sent.
+   * Sends every draft comment as one message (REQ-APP-COMMENT-BATCH) to the prompt box
+   * (REQ-APP-COMMENT-SEND-MODE) or as a prompt (REQ-APP-COMMENT-SEND-MODE), then marks them sent
+   * (REQ-APP-COMMENT-SENT). Returns the number of comments sent.
    */
   async submitComments(mode: 'fill' | 'submit'): Promise<number> {
     const drafts = this.#comments.filter((comment) => comment.state === 'draft');
@@ -252,7 +252,7 @@ export class ReviewSession {
     return drafts.length;
   }
 
-  /** REQ-CORE-COMMENT-SENT: sends a comment again. */
+  /** REQ-APP-COMMENT-SENT: sends a comment again. */
   async resendComment(id: string, mode: 'fill' | 'submit'): Promise<void> {
     const comment = this.#comments.find((candidate) => candidate.id === id);
     if (comment !== undefined) {
@@ -324,7 +324,7 @@ const readArray = async (storage: Storage, key: string): Promise<unknown[]> => {
   return Array.isArray(value) ? value : [];
 };
 
-/** Deletes data of targets, reviewed lines and snapshots unused for 90 days (REQ-CORE-RETENTION). */
+/** Deletes data of targets, reviewed lines and snapshots unused for 90 days (REQ-APP-RETENTION). */
 export const prune = async (deps: Dependencies, now: number): Promise<void> => {
   const limit = now - RETENTION_MS;
   const targets = asNumberRecord(await deps.storage.get(TARGETS_KEY));
@@ -362,7 +362,7 @@ export const prune = async (deps: Dependencies, now: number): Promise<void> => {
 /**
  * Loads a target. Every target of a repository shares one tracking graph: the commits of the
  * current branch since the mainline, so that the review state is shared between the views
- * (REQ-CORE-SHARE-RANGE).
+ * (REQ-APP-SHARE-RANGE).
  */
 const load = async (deps: Dependencies, spec: TargetSpec, now: number): Promise<Loaded> => {
   const { local } = deps;

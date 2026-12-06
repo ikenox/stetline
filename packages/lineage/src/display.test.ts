@@ -94,7 +94,7 @@ describe('buildDisplay', () => {
     });
   });
 
-  test('REQ-CORE-DISPLAY-DIFF: the displayed diff decides which lines are changes', () => {
+  test('REQ-APP-DISPLAY-DIFF: the displayed diff decides which lines are changes', () => {
     // The displayed diff shows line 1 as added even though the graph says it came from O.
     const display = parse('diff --git a/a b/a', '--- a/a', '+++ b/a', '@@ -0,0 +1 @@', '+one');
     const { files } = buildDisplay(display, new BirthResolver(nodes), { old: 'O', new: 'T' });
@@ -105,7 +105,7 @@ describe('buildDisplay', () => {
     });
   });
 
-  test('REQ-CORE-UNTRACKABLE: a line whose born text differs is untrackable and reported', () => {
+  test('REQ-APP-UNTRACKABLE: a line whose born text differs is untrackable and reported', () => {
     const display = parse(
       'diff --git a/a b/a',
       '--- a/a',
@@ -129,7 +129,7 @@ describe('buildDisplay', () => {
     ]);
   });
 
-  test('REQ-CORE-UNTRACKABLE: every change line is untrackable when the target is', () => {
+  test('REQ-APP-UNTRACKABLE: every change line is untrackable when the target is', () => {
     const { files } = buildDisplay(
       edge,
       new BirthResolver(nodes),

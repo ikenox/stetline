@@ -1,4 +1,4 @@
-import type { CommandResult, CommandRunner, LocalRepository } from '@kaiko/core';
+import type { CommandResult, CommandRunner, LocalRepository } from '@kaiko/application';
 import { parseUnifiedDiff } from '@kaiko/lineage';
 import type { Ancestry, Commit, SnapshotRef } from '@kaiko/lineage';
 import type { EdgeDiff } from '@kaiko/lineage';

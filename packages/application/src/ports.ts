@@ -28,7 +28,7 @@ export interface Storage {
   keys(): Promise<string[]>;
 }
 
-/** Where feedback messages go (REQ-CORE-COMMENT-SEND-MODE, REQ-CORE-COMMENT-SEND-MODE). */
+/** Where feedback messages go (REQ-APP-COMMENT-SEND-MODE, REQ-APP-COMMENT-SEND-MODE). */
 export interface FeedbackSink {
   /** Puts the text into the prompt box as a draft for the person to send. */
   fill(text: string): Promise<void>;

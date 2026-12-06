@@ -7,7 +7,7 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
-    "@kaiko/core": "workspace:*",
+    "@kaiko/application": "workspace:*",
     "@kaiko/lineage": "workspace:*"
   }
 }
