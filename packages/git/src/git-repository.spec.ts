@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 
 import { GitFixture, lines } from '../test-support/git-fixture';
 import { nodeRunner } from '../test-support/node-runner';
-import { GitRepository, MainlineUnknownError, snapshotRef } from './git-repository';
+import { GitRepository } from './git-repository';
 
 let repo: GitFixture;
 let git: GitRepository;
