@@ -1,5 +1,12 @@
-import type { EdgeDiff, ParentEdge, StateNode } from '../domain/line-identity';
-import type { Ancestry, Commit, SnapshotRef } from './ports';
+import type { EdgeDiff, ParentEdge, StateNode } from './line-identity';
+
+export type Commit = { readonly sha: string; readonly parents: readonly string[] };
+
+/** How `a` relates to `b` in the commit graph. */
+export type Ancestry = 'ancestor' | 'descendant' | 'identical' | 'diverged';
+
+/** A recorded snapshot: the tree of the working tree and the HEAD it was taken on. */
+export type SnapshotRef = { readonly tree: string; readonly head: string };
 
 /** A snapshot as recorded in observation order (LID-SNAPSHOT-OBSERVE). */
 export type SnapshotRecord = SnapshotRef & { readonly seq: number; readonly observedAt: number };

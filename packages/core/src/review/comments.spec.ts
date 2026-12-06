@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 
+import type { DisplayedFile, Row } from '../lineage/display';
 import { createComment, InvalidRangeError, locateComment } from './comments';
-import type { DisplayedFile, Row } from './review-view';
 
 const row = (
   kind: Row['kind'],

@@ -31,7 +31,24 @@
     },
     { "files": ["vitest.config.ts"], "rules": { "import/no-default-export": "off" } },
     {
-      "files": ["packages/core/src/domain/**"],
+      "files": ["packages/core/src/lineage/**"],
+      "rules": {
+        "eslint/no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["**/review/**", "**/application/**", "**/adapters/**"],
+                "message": "層の依存の向きに反する（docs/design/architecture.md）"
+              }
+            ]
+          }
+        ]
+      },
+      "excludeFiles": ["**/*.e2e.spec.ts"]
+    },
+    {
+      "files": ["packages/core/src/review/**"],
       "rules": {
         "eslint/no-restricted-imports": [
           "error",
@@ -56,6 +73,23 @@
             "patterns": [
               {
                 "group": ["**/adapters/**"],
+                "message": "層の依存の向きに反する（docs/design/architecture.md）"
+              }
+            ]
+          }
+        ]
+      },
+      "excludeFiles": ["**/*.e2e.spec.ts"]
+    },
+    {
+      "files": ["packages/core/src/adapters/**"],
+      "rules": {
+        "eslint/no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["**/review/**"],
                 "message": "層の依存の向きに反する（docs/design/architecture.md）"
               }
             ]

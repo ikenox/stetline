@@ -1,9 +1,14 @@
-import type { Comment, CommentLocation } from '../domain/comments';
-import { createComment, locateComment } from '../domain/comments';
-import type { FileDiff } from '../domain/diff';
-import type { EdgeDiff } from '../domain/line-identity';
-import { BirthResolver } from '../domain/line-identity';
-import type { Progress, Reviewed } from '../domain/review-state';
+import type { FileDiff } from '../lineage/diff';
+import type { DisplayedFile, InvariantViolation } from '../lineage/display';
+import { buildDisplay } from '../lineage/display';
+import type { Commit, SnapshotRecord } from '../lineage/graph';
+import { buildGraph, snapshotId } from '../lineage/graph';
+import type { EdgeDiff } from '../lineage/line-identity';
+import { BirthResolver } from '../lineage/line-identity';
+import type { Comment, CommentLocation } from '../review/comments';
+import { createComment, locateComment } from '../review/comments';
+import { formatFeedback } from '../review/feedback';
+import type { Progress, Reviewed } from '../review/review-state';
 import {
   applyRange,
   checkableKeys,
@@ -11,15 +16,10 @@ import {
   setKeys,
   toggleHunk,
   toggleRow,
-} from '../domain/review-state';
-import type { DisplayedFile, InvariantViolation } from '../domain/review-view';
-import { buildDisplay } from '../domain/review-view';
+} from '../review/review-state';
 import { DiffCache } from './diff-cache';
-import { formatFeedback } from './feedback';
-import type { SnapshotRecord } from './graph';
-import { buildGraph, snapshotId } from './graph';
 import { asRecord } from './json';
-import type { Clock, Commit, FeedbackSink, LocalRepository, Storage } from './ports';
+import type { Clock, FeedbackSink, LocalRepository, Storage } from './ports';
 
 /** What to review (REQ-TARGET-LOCAL-HEAD, REQ-TARGET-LOCAL-MAINLINE, REQ-TARGET-COMMITS). */
 export type TargetSpec =

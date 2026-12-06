@@ -1,4 +1,4 @@
-import type { EdgeDiff } from '../domain/line-identity';
+import type { EdgeDiff } from '../lineage/line-identity';
 
 /**
  * Caches diffs between two objects named by their full SHAs, which never change. Unknown diffs are

@@ -1,4 +1,4 @@
-import type { Comment } from '../domain/comments';
+import type { Comment } from './comments';
 
 /** A human-readable description of the reviewed target, e.g. a pull request or the working tree. */
 export type TargetDescription = { readonly label: string };

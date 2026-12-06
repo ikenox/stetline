@@ -1,4 +1,5 @@
-import type { EdgeDiff } from '../domain/line-identity';
+import type { Ancestry, Commit, SnapshotRef } from '../lineage/graph';
+import type { EdgeDiff } from '../lineage/line-identity';
 
 export type CommandResult = {
   readonly exitCode: number;
@@ -40,11 +41,6 @@ export interface Clock {
   now(): Promise<number>;
 }
 
-export type Commit = { readonly sha: string; readonly parents: readonly string[] };
-
-/** How `a` relates to `b` in the commit graph. */
-export type Ancestry = 'ancestor' | 'descendant' | 'identical' | 'diverged';
-
 /** Access to the local git repository. */
 export interface LocalRepository {
   /** The absolute path of the working tree's top-level directory. */
@@ -65,6 +61,3 @@ export interface LocalRepository {
   ancestry(a: string, b: string): Promise<Ancestry>;
   hasCommit(sha: string): Promise<boolean>;
 }
-
-/** A recorded snapshot: the tree of the working tree and the HEAD it was taken on. */
-export type SnapshotRef = { readonly tree: string; readonly head: string };

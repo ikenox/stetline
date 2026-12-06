@@ -1,4 +1,4 @@
-import type { DisplayedFile, Row } from './review-view';
+import type { DisplayedFile, Row } from '../lineage/display';
 
 export type CommentState = 'draft' | 'sent';
 

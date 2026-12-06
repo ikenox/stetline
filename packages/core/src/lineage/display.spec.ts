@@ -1,9 +1,9 @@
 import { describe, expect, test } from 'vitest';
 
 import { parseUnifiedDiff } from './diff';
+import { anchorOf, buildDisplay, reviewKey } from './display';
 import type { StateNode } from './line-identity';
 import { BirthResolver } from './line-identity';
-import { anchorOf, buildDisplay, reviewKey } from './review-view';
 
 const parse = (...lines: string[]) => parseUnifiedDiff(`${lines.join('\n')}\n`);
 

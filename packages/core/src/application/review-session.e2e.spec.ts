@@ -4,7 +4,7 @@ import { ManualClock, MemoryStorage, RecordingFeedback } from '../../test-suppor
 import { GitFixture, lines } from '../../test-support/git-fixture';
 import { nodeRunner } from '../../test-support/node-runner';
 import { GitRepository } from '../adapters/git/git-repository';
-import type { EdgeDiff } from '../domain/line-identity';
+import type { EdgeDiff } from '../lineage/line-identity';
 import type { Dependencies, TargetSpec } from './review-session';
 import { ReviewSession } from './review-session';
 

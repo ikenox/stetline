@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 
-import type { EdgeDiff } from '../domain/line-identity';
+import type { EdgeDiff } from '../lineage/line-identity';
 import { DiffCache } from './diff-cache';
 
 const known: EdgeDiff = { kind: 'known', files: [] };

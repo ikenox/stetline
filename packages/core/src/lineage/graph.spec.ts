@@ -1,9 +1,8 @@
 import { describe, expect, test } from 'vitest';
 
-import type { EdgeDiff } from '../domain/line-identity';
-import type { GraphInput, SnapshotRecord } from './graph';
+import type { Ancestry, GraphInput, SnapshotRecord } from './graph';
 import { buildGraph, orderByAncestry, snapshotId } from './graph';
-import type { Ancestry } from './ports';
+import type { EdgeDiff } from './line-identity';
 
 /** A linear history where a commit is an ancestor of every later one in `order`. */
 const linear =

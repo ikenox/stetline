@@ -1,13 +1,7 @@
-import type {
-  Ancestry,
-  CommandResult,
-  CommandRunner,
-  Commit,
-  LocalRepository,
-  SnapshotRef,
-} from '../../application/ports';
-import { parseUnifiedDiff } from '../../domain/diff';
-import type { EdgeDiff } from '../../domain/line-identity';
+import type { CommandResult, CommandRunner, LocalRepository } from '../../application/ports';
+import { parseUnifiedDiff } from '../../lineage/diff';
+import type { Ancestry, Commit, SnapshotRef } from '../../lineage/graph';
+import type { EdgeDiff } from '../../lineage/line-identity';
 
 export class GitCommandError extends Error {
   override readonly name = 'GitCommandError';

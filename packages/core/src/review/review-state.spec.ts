@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
 
+import type { DisplayedFile, Row } from '../lineage/display';
 import {
   applyRange,
   checkableKeys,
@@ -12,7 +13,6 @@ import {
   toggleHunk,
   toggleRow,
 } from './review-state';
-import type { DisplayedFile, Row } from './review-view';
 
 const add = (key: string | null): Row => ({
   kind: 'add',

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 
-import type { Comment } from '../domain/comments';
+import type { Comment } from './comments';
 import { formatFeedback } from './feedback';
 
 const comment = (overrides: Partial<Comment['origin']>, body = 'Fix this'): Comment => ({
