@@ -46,6 +46,6 @@
         ]
       }
     },
-    { "files": ["packages/kaiko/src/**"], "rules": { "import/no-nodejs-modules": "off" } }
+    { "files": ["packages/cli/src/**"], "rules": { "import/no-nodejs-modules": "off" } }
   ]
 }

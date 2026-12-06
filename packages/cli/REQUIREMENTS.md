@@ -1,4 +1,4 @@
-# kaiko の要件
+# cli の要件
 
 npm に `kaiko` として公開する入口（CLI と MCP）。ID の規則は [docs/README.md](../../docs/README.md)。
 

@@ -9,7 +9,7 @@ export type Source = {
 };
 
 export const SOURCES: readonly Source[] = [
-  { file: 'docs/requirements.md', components: ['SYSTEM'], owner: 'packages/kaiko' },
+  { file: 'docs/requirements.md', components: ['SYSTEM'], owner: 'packages/cli' },
   {
     file: 'packages/application/REQUIREMENTS.md',
     components: ['APP'],
@@ -18,7 +18,7 @@ export const SOURCES: readonly Source[] = [
   { file: 'packages/git/REQUIREMENTS.md', components: ['GIT'], owner: 'packages/git' },
   { file: 'packages/server/REQUIREMENTS.md', components: ['SERVER'], owner: 'packages/server' },
   { file: 'packages/web/REQUIREMENTS.md', components: ['WEB'], owner: 'packages/web' },
-  { file: 'packages/kaiko/REQUIREMENTS.md', components: ['CLI', 'MCP'], owner: 'packages/kaiko' },
+  { file: 'packages/cli/REQUIREMENTS.md', components: ['CLI', 'MCP'], owner: 'packages/cli' },
   {
     file: 'packages/claude-plugin/REQUIREMENTS.md',
     components: ['PLUGIN'],

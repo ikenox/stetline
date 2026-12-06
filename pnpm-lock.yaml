@@ -84,16 +84,7 @@ importers:
         specifier: workspace:*
         version: link:../review
 
-  packages/git:
-    dependencies:
-      '@kaiko/application':
-        specifier: workspace:*
-        version: link:../application
-      '@kaiko/lineage':
-        specifier: workspace:*
-        version: link:../lineage
-
-  packages/kaiko:
+  packages/cli:
     dependencies:
       '@modelcontextprotocol/sdk':
         specifier: 'catalog:'
@@ -105,6 +96,15 @@ importers:
       '@kaiko/server':
         specifier: workspace:*
         version: link:../server
+
+  packages/git:
+    dependencies:
+      '@kaiko/application':
+        specifier: workspace:*
+        version: link:../application
+      '@kaiko/lineage':
+        specifier: workspace:*
+        version: link:../lineage
 
   packages/lineage: {}
 

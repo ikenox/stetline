@@ -7,7 +7,7 @@ const root = join(import.meta.dirname, '../../..');
 /** Starts `kaiko` with the given arguments and resolves the URL it prints. */
 const start = (args: readonly string[]) => {
   const child = spawn(join(root, 'node_modules/.bin/tsx'), [
-    join(root, 'packages/kaiko/src/cli.ts'),
+    join(root, 'packages/cli/src/cli.ts'),
     ...args,
   ]);
   const url = new Promise<string>((resolve, reject) => {

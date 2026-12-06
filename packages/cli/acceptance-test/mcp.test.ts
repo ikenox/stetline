@@ -12,7 +12,7 @@ beforeAll(async () => {
   await client.connect(
     new StdioClientTransport({
       command: join(root, 'node_modules/.bin/tsx'),
-      args: [join(root, 'packages/kaiko/src/cli.ts'), 'mcp'],
+      args: [join(root, 'packages/cli/src/cli.ts'), 'mcp'],
       stderr: 'pipe',
     }),
   );
