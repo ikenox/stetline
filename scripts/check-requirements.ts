@@ -1,0 +1,135 @@
+import { existsSync, globSync, readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+
+/** Where requirements are written, which components their IDs may name, and which package verifies them. */
+export type Source = {
+  readonly file: string;
+  readonly components: readonly string[];
+  readonly owner: string;
+};
+
+export const SOURCES: readonly Source[] = [
+  { file: 'docs/requirements.md', components: ['SYSTEM'], owner: 'packages/kaiko' },
+  { file: 'packages/core/REQUIREMENTS.md', components: ['CORE'], owner: 'packages/core' },
+  { file: 'packages/git/REQUIREMENTS.md', components: ['GIT'], owner: 'packages/git' },
+  { file: 'packages/server/REQUIREMENTS.md', components: ['SERVER'], owner: 'packages/server' },
+  { file: 'packages/web/REQUIREMENTS.md', components: ['WEB'], owner: 'packages/web' },
+  { file: 'packages/kaiko/REQUIREMENTS.md', components: ['CLI', 'MCP'], owner: 'packages/kaiko' },
+  {
+    file: 'packages/claude-plugin/REQUIREMENTS.md',
+    components: ['PLUGIN'],
+    owner: 'packages/claude-plugin',
+  },
+];
+
+const ID = 'REQ-[A-Z0-9]+(?:-[A-Z0-9]+)*';
+
+/** IDs defined in a requirements file: at the start of a `- **ID**:` item or in the first column of a table. */
+export const parseRequirementIds = (text: string): string[] =>
+  [...text.matchAll(new RegExp(`^\\s*(?:- \\*\\*(${ID})\\*\\*:|\\| (${ID}) +\\|)`, 'gm'))].map(
+    (match) => match[1] ?? match[2] ?? '',
+  );
+
+export type TestReference = { readonly id: string; readonly todo: boolean };
+
+/**
+ * IDs at the start of test names (`test('REQ-...: ...')`). `test.todo` marks a requirement as not
+ * implemented yet; `test.skip` does not count as a test.
+ */
+export const parseTestReferences = (text: string): TestReference[] =>
+  [
+    ...text.matchAll(
+      new RegExp(`\\b(?:test|it)(?:\\.(todo|skip|only|fails))?\\(\\s*['"\`](${ID}):`, 'g'),
+    ),
+  ]
+    .filter((match) => match[1] !== 'skip')
+    .map((match) => ({ id: match[2] ?? '', todo: match[1] === 'todo' }));
+
+export type Input = {
+  readonly sources: readonly (Source & {
+    readonly ids: readonly string[];
+    readonly ownerBuilt: boolean;
+  })[];
+  readonly tests: readonly {
+    readonly file: string;
+    readonly references: readonly TestReference[];
+  }[];
+};
+
+/** Problems that make the check fail. */
+export const findProblems = (input: Input): string[] => {
+  const problems: string[] = [];
+  const definedIn = new Map<string, string>();
+  for (const source of input.sources) {
+    for (const id of source.ids) {
+      const previous = definedIn.get(id);
+      if (previous !== undefined) {
+        problems.push(`${id} is defined twice: ${previous} and ${source.file}`);
+        continue;
+      }
+      definedIn.set(id, source.file);
+      const component = source.components.find((name) => id.startsWith(`REQ-${name}-`));
+      if (component === undefined) {
+        problems.push(
+          `${id} in ${source.file} must start with ${source.components.map((name) => `REQ-${name}-`).join(' or ')}`,
+        );
+      }
+    }
+  }
+
+  const referenced = new Set<string>();
+  for (const test of input.tests) {
+    for (const reference of test.references) {
+      referenced.add(reference.id);
+      if (!definedIn.has(reference.id)) {
+        problems.push(`${test.file} refers to ${reference.id}, which no requirements file defines`);
+      }
+    }
+  }
+
+  for (const source of input.sources) {
+    if (!source.ownerBuilt) {
+      continue;
+    }
+    for (const id of source.ids) {
+      if (!referenced.has(id)) {
+        problems.push(
+          `${id} (${source.file}) has no test; add one, or test.todo('${id}: ...') until it is implemented`,
+        );
+      }
+    }
+  }
+  return problems;
+};
+
+const readInput = (root: string): Input => {
+  const listed = new Set(SOURCES.map((source) => source.file));
+  const unlisted = globSync('packages/*/REQUIREMENTS.md', { cwd: root }).filter(
+    (file) => !listed.has(file),
+  );
+  if (unlisted.length > 0) {
+    throw new Error(`add ${unlisted.join(', ')} to SOURCES in scripts/check-requirements.ts`);
+  }
+  return {
+    sources: SOURCES.filter((source) => existsSync(join(root, source.file))).map((source) => ({
+      ...source,
+      ids: parseRequirementIds(readFileSync(join(root, source.file), 'utf8')),
+      ownerBuilt: existsSync(join(root, source.owner, 'package.json')),
+    })),
+    tests: globSync('packages/*/**/*.{spec,test}.{ts,tsx}', { cwd: root })
+      .filter((file) => !file.split('/').includes('node_modules'))
+      .map((file) => ({
+        file,
+        references: parseTestReferences(readFileSync(join(root, file), 'utf8')),
+      })),
+  };
+};
+
+if (import.meta.main) {
+  const root = join(dirname(import.meta.filename), '..');
+  const problems = findProblems(readInput(root));
+  for (const problem of problems) {
+    process.stderr.write(`${problem}\n`);
+  }
+  process.exitCode = problems.length > 0 ? 1 : 0;
+}

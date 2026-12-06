@@ -21,7 +21,7 @@
   },
   "overrides": [
     {
-      "files": ["**/*.spec.ts", "**/test-support/**"],
+      "files": ["**/*.spec.ts", "**/test-support/**", "scripts/**"],
       "rules": {
         "typescript/no-non-null-assertion": "off",
         "typescript/no-redundant-type-constituents": "off",
