@@ -2,6 +2,7 @@
   "name": "@kaiko/core",
   "private": true,
   "type": "module",
+  "sideEffects": false,
   "exports": {
     "./*": "./src/*.ts"
   }
