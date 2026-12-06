@@ -21,77 +21,82 @@
   },
   "overrides": [
     {
-      "files": ["**/*.test.ts", "**/__test__/**/*.ts"],
+      "files": ["**/*.spec.ts", "**/test-support/**"],
       "rules": {
         "typescript/no-non-null-assertion": "off",
         "typescript/no-redundant-type-constituents": "off",
-        "typescript/no-floating-promises": "off"
+        "typescript/no-floating-promises": "off",
+        "import/no-nodejs-modules": "off"
       }
     },
     { "files": ["vitest.config.ts"], "rules": { "import/no-default-export": "off" } },
     {
-      "files": ["src/domain/**"],
+      "files": ["packages/core/src/lineage/**"],
       "rules": {
         "eslint/no-restricted-imports": [
           "error",
           {
             "patterns": [
               {
-                "group": ["**/application/**", "**/adapters/**", "**/claude-mod/**"],
+                "group": ["**/review/**", "**/application/**", "**/adapters/**"],
                 "message": "層の依存の向きに反する（docs/design/architecture.md）"
               }
             ]
           }
         ]
-      }
+      },
+      "excludeFiles": ["**/*.e2e.spec.ts"]
     },
     {
-      "files": ["src/application/**"],
+      "files": ["packages/core/src/review/**"],
       "rules": {
         "eslint/no-restricted-imports": [
           "error",
           {
             "patterns": [
               {
-                "group": ["**/adapters/**", "**/claude-mod/**"],
+                "group": ["**/application/**", "**/adapters/**"],
                 "message": "層の依存の向きに反する（docs/design/architecture.md）"
               }
             ]
           }
         ]
-      }
+      },
+      "excludeFiles": ["**/*.e2e.spec.ts"]
     },
     {
-      "files": ["src/adapters/github/**"],
+      "files": ["packages/core/src/application/**"],
       "rules": {
         "eslint/no-restricted-imports": [
           "error",
           {
             "patterns": [
               {
-                "group": ["**/git/**", "**/claude-mod/**"],
+                "group": ["**/adapters/**"],
                 "message": "層の依存の向きに反する（docs/design/architecture.md）"
               }
             ]
           }
         ]
-      }
+      },
+      "excludeFiles": ["**/*.e2e.spec.ts"]
     },
     {
-      "files": ["src/adapters/git/**"],
+      "files": ["packages/core/src/adapters/**"],
       "rules": {
         "eslint/no-restricted-imports": [
           "error",
           {
             "patterns": [
               {
-                "group": ["**/github/**", "**/claude-mod/**"],
+                "group": ["**/review/**"],
                 "message": "層の依存の向きに反する（docs/design/architecture.md）"
               }
             ]
           }
         ]
-      }
+      },
+      "excludeFiles": ["**/*.e2e.spec.ts"]
     }
   ]
 }
