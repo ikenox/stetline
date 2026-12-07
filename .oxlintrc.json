@@ -47,7 +47,7 @@
       }
     },
     {
-      "files": ["packages/cli/src/**", "packages/sqlite/src/**"],
+      "files": ["packages/cli/src/**", "packages/sqlite/src/**", "packages/server/src/**"],
       "rules": { "import/no-nodejs-modules": "off" }
     }
   ]

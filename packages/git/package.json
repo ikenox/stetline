@@ -4,7 +4,8 @@
   "type": "module",
   "sideEffects": false,
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./test-support": "./test-support/index.ts"
   },
   "dependencies": {
     "@kaiko/application": "workspace:*",

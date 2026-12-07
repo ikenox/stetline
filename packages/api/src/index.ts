@@ -1,0 +1,113 @@
+import { oc, type } from '@orpc/contract';
+import type { ContractRouterClient } from '@orpc/contract';
+import { z } from 'zod';
+
+/** What to review. */
+export const targetSchema = z.discriminatedUnion('kind', [
+  /** The working tree against HEAD, or the branch and the working tree against the mainline. */
+  z.object({ kind: z.literal('local'), mode: z.enum(['head', 'mainline']) }),
+  /** Commits `from ..= to` of the current branch, by SHA or SHA prefix. */
+  z.object({ kind: z.literal('commits'), from: z.string().min(1), to: z.string().min(1) }),
+]);
+export type Target = z.infer<typeof targetSchema>;
+
+export type Row = {
+  readonly kind: 'context' | 'add' | 'del';
+  readonly text: string;
+  readonly oldLine: number | null;
+  readonly newLine: number | null;
+  /** Whether the row is a change line whose review state can be toggled. */
+  readonly checkable: boolean;
+  readonly reviewed: boolean;
+  /** Whether the line could be tracked; untrackable change lines cannot be checked. */
+  readonly trackable: boolean;
+};
+
+export type Hunk = {
+  /** `@@ -a,b +c,d @@ section`, in full. */
+  readonly header: string;
+  /** Index of the hunk's first row in the file's rows. */
+  readonly firstRow: number;
+  readonly rowCount: number;
+};
+
+export type File = {
+  /** The new path, or the old path of a deleted file. */
+  readonly path: string;
+  readonly oldPath: string | null;
+  readonly newPath: string | null;
+  readonly status: 'added' | 'deleted' | 'modified' | 'renamed';
+  readonly binary: boolean;
+  readonly hunks: readonly Hunk[];
+  readonly rows: readonly Row[];
+  readonly progress: { readonly reviewed: number; readonly total: number };
+};
+
+export type Comment = {
+  readonly id: string;
+  readonly body: string;
+  readonly state: 'draft' | 'sent';
+  /** Where the commented rows are now, or `outdated` when they were rewritten. */
+  readonly location:
+    | {
+        readonly kind: 'current';
+        readonly file: number;
+        readonly firstRow: number;
+        readonly lastRow: number;
+      }
+    | { readonly kind: 'outdated' };
+  /** Where the comment was written. */
+  readonly origin: {
+    readonly path: string;
+    readonly oldLines: readonly [number, number] | null;
+    readonly newLines: readonly [number, number] | null;
+  };
+};
+
+/** Everything the Web UI shows for the target being reviewed. */
+export type Review = {
+  readonly target: Target;
+  readonly label: string;
+  readonly files: readonly File[];
+  readonly comments: readonly Comment[];
+  /** Why lines cannot be tracked, and broken invariants. */
+  readonly errors: readonly string[];
+  /** The row a shift-click extends a range from. */
+  readonly anchor: { readonly file: number; readonly row: number } | null;
+};
+
+const review = type<Review>();
+const sendMode = z.enum(['fill', 'submit']);
+const index = z.number().int().nonnegative();
+
+const base = oc.errors({
+  /** The target cannot be shown, e.g. the mainline is unknown or a commit is not on the branch. */
+  TARGET_UNAVAILABLE: {},
+});
+
+/** The API between the app server and the Web UI. Every call returns the review as it is after the call. */
+export const contract = {
+  review: {
+    get: base.output(review),
+    open: base.input(z.object({ target: targetSchema })).output(review),
+    refresh: base.output(review),
+    click: base
+      .input(z.object({ file: index, row: index, shift: z.boolean().default(false) }))
+      .output(review),
+    toggleHunk: base.input(z.object({ file: index, hunk: index })).output(review),
+    reset: base.output(review),
+  },
+  comments: {
+    add: base
+      .input(z.object({ file: index, first: index, last: index, body: z.string().min(1) }))
+      .output(review),
+    delete: base.input(z.object({ id: z.string() })).output(review),
+    submit: base.input(z.object({ mode: sendMode })).output(review),
+    resend: base.input(z.object({ id: z.string(), mode: sendMode })).output(review),
+  },
+};
+
+export type Contract = typeof contract;
+
+/** A client of the API, as the Web UI uses it. */
+export type ApiClient = ContractRouterClient<Contract>;

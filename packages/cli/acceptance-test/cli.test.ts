@@ -1,15 +1,27 @@
+import { GitFixture } from '@kaiko/git/test-support';
 import { spawn } from 'node:child_process';
 import { join } from 'node:path';
-import { describe, expect, test } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 
 const root = join(import.meta.dirname, '../../..');
 
+let repo: GitFixture;
+
+beforeEach(() => {
+  repo = new GitFixture();
+});
+
+afterEach(() => {
+  repo.dispose();
+});
+
 /** Starts `kaiko` with the given arguments and resolves the URL it prints. */
 const start = (args: readonly string[]) => {
-  const child = spawn(join(root, 'node_modules/.bin/tsx'), [
-    join(root, 'packages/cli/src/cli.ts'),
-    ...args,
-  ]);
+  const child = spawn(
+    join(root, 'node_modules/.bin/tsx'),
+    [join(root, 'packages/cli/src/cli.ts'), ...args],
+    { cwd: repo.dir },
+  );
   const url = new Promise<string>((resolve, reject) => {
     let output = '';
     child.stdout.setEncoding('utf8').on('data', (chunk: string) => {

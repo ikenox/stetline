@@ -13,7 +13,7 @@ switch (command.kind) {
     await runMcp(VERSION);
     break;
   case 'start': {
-    const app = await startServer();
+    const app = await startServer({ cwd: process.cwd() });
     process.stdout.write(`Kaiko is running at ${app.url}\nPress Ctrl+C to stop.\n`);
     if (command.open) {
       openBrowser(app.url);
