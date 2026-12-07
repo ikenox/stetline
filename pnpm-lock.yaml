@@ -105,6 +105,10 @@ importers:
       '@kaiko/lineage':
         specifier: workspace:*
         version: link:../lineage
+    devDependencies:
+      '@kaiko/sqlite':
+        specifier: workspace:*
+        version: link:../sqlite
 
   packages/lineage: {}
 
@@ -119,6 +123,18 @@ importers:
       srvx:
         specifier: 'catalog:'
         version: 1.0.8
+
+  packages/sqlite:
+    dependencies:
+      '@kaiko/application':
+        specifier: workspace:*
+        version: link:../application
+      '@kaiko/lineage':
+        specifier: workspace:*
+        version: link:../lineage
+      '@kaiko/review':
+        specifier: workspace:*
+        version: link:../review
 
 packages:
 

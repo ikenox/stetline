@@ -1,5 +1,6 @@
-import type { Ancestry, Commit, SnapshotRef } from '@kaiko/lineage';
+import type { Ancestry, Commit, SnapshotRecord, SnapshotRef } from '@kaiko/lineage';
 import type { EdgeDiff } from '@kaiko/lineage';
+import type { Comment } from '@kaiko/review';
 
 export type CommandResult = {
   readonly exitCode: number;
@@ -20,15 +21,40 @@ export interface CommandRunner {
   run(argv: readonly string[], options?: CommandOptions): Promise<CommandResult>;
 }
 
-/** A persistent key-value store of JSON values. */
-export interface Storage {
-  get(key: string): Promise<unknown>;
-  set(key: string, value: unknown): Promise<void>;
-  delete(key: string): Promise<void>;
-  keys(): Promise<string[]>;
+/**
+ * Where the review state is kept. Writes from several processes on the same repository must not
+ * lose each other's updates. `worktree` is the working tree's root, for data that belong to one
+ * working tree.
+ */
+export interface ReviewStore {
+  /** The review keys marked as reviewed. */
+  reviewedKeys(): Promise<ReadonlySet<string>>;
+  /** Marks keys as reviewed, keeping the time of keys that already are. */
+  addReviewed(keys: readonly string[], now: number): Promise<void>;
+  removeReviewed(keys: readonly string[]): Promise<void>;
+  /** Records that reviewed keys were used (displayed) now. */
+  touchReviewed(keys: readonly string[], now: number): Promise<void>;
+
+  comments(worktree: string): Promise<Comment[]>;
+  /** Adds or replaces a comment, and records that it was used now. */
+  saveComment(worktree: string, comment: Comment, now: number): Promise<void>;
+  deleteComment(worktree: string, id: string): Promise<void>;
+  /** Records that comments were used (displayed on their lines) now. */
+  touchComments(worktree: string, ids: readonly string[], now: number): Promise<void>;
+
+  /** Snapshots observed on a working tree, in observation order. */
+  snapshots(worktree: string): Promise<SnapshotRecord[]>;
+  addSnapshot(worktree: string, snapshot: SnapshotRef, now: number): Promise<SnapshotRecord>;
+  touchSnapshot(worktree: string, seq: number, now: number): Promise<void>;
+
+  /**
+   * Deletes data last used before `limit`, and returns the snapshots that no remaining record
+   * refers to, whose refs can be released.
+   */
+  prune(limit: number): Promise<readonly SnapshotRef[]>;
 }
 
-/** Where feedback messages go (REQ-APP-COMMENT-SEND-MODE, REQ-APP-COMMENT-SEND-MODE). */
+/** Where feedback messages go (REQ-APP-COMMENT-SEND-MODE). */
 export interface FeedbackSink {
   /** Puts the text into the prompt box as a draft for the person to send. */
   fill(text: string): Promise<void>;
