@@ -1,0 +1,13 @@
+{
+  "name": "@kaiko/api",
+  "private": true,
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@orpc/contract": "^1.17.0",
+    "zod": "catalog:"
+  }
+}

@@ -20,17 +20,18 @@ mod（packages/claude-plugin）        └────────────�
  ・ターン終了を伝える
 ```
 
-| パッケージ               | 役割                                                                             | 実行環境                 |
-| ------------------------ | -------------------------------------------------------------------------------- | ------------------------ |
-| `packages/lineage`       | 行の同一性。git の仕様から導けることだけ                                         | なし                     |
-| `packages/review`        | Kaiko が決めたレビューのルール。チェック、範囲、コメント、送るメッセージの形     | なし                     |
-| `packages/application`   | ユースケースとポート。lineage と review を外の世界とつなぐ                       | なし                     |
-| `packages/sqlite`        | レビューの状態の保存先のアダプタ（Node.js 組み込みの `node:sqlite`）             | Node.js                  |
-| `packages/git`           | 手元の git を取得元にするアダプタ                                                | なし（git はポート経由） |
-| `packages/server`        | アプリサーバー。application と取得元を組み立て、HTTP で Web UI と API を提供する | Node.js                  |
-| `packages/web`           | Web UI                                                                           | ブラウザ                 |
-| `packages/cli`           | 入口（CLI と MCP）。npm に `kaiko` として公開する                                | Node.js                  |
-| `packages/claude-plugin` | Claude Code 向けのアダプタ（mod と `.mcp.json`）                                 | Claude Code の mod       |
+| パッケージ               | 役割                                                                                      | 実行環境                 |
+| ------------------------ | ----------------------------------------------------------------------------------------- | ------------------------ |
+| `packages/lineage`       | 行の同一性。git の仕様から導けることだけ                                                  | なし                     |
+| `packages/review`        | Kaiko が決めたレビューのルール。チェック、範囲、コメント、送るメッセージの形              | なし                     |
+| `packages/application`   | ユースケースとポート。lineage と review を外の世界とつなぐ                                | なし                     |
+| `packages/sqlite`        | レビューの状態の保存先のアダプタ（Node.js 組み込みの `node:sqlite`）                      | Node.js                  |
+| `packages/git`           | 手元の git を取得元にするアダプタ                                                         | なし（git はポート経由） |
+| `packages/server`        | アプリサーバー。application と取得元を組み立て、HTTP で Web UI と API を提供する          | Node.js                  |
+| `packages/api`           | アプリサーバーと Web UI の間の API の契約（oRPC と zod）。Web UI はこれの型だけに依存する | なし                     |
+| `packages/web`           | Web UI                                                                                    | ブラウザ                 |
+| `packages/cli`           | 入口（CLI と MCP）。npm に `kaiko` として公開する                                         | Node.js                  |
+| `packages/claude-plugin` | Claude Code 向けのアダプタ（mod と `.mcp.json`）                                          | Claude Code の mod       |
 
 ## 制約
 

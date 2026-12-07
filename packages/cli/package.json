@@ -10,6 +10,7 @@
     "zod": "catalog:"
   },
   "devDependencies": {
+    "@kaiko/git": "workspace:*",
     "@kaiko/server": "workspace:*"
   },
   "engines": {

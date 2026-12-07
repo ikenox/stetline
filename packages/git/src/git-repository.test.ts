@@ -17,6 +17,19 @@ afterEach(() => {
 });
 
 describe('GitRepository', () => {
+  test('the data directory is under the common git directory, shared by working trees', async () => {
+    repo.commit('one', { 'a.ts': ['a'] });
+    const common = repo.git('rev-parse', '--path-format=absolute', '--git-common-dir');
+    expect(await git.dataDirectory()).toBe(`${common}/kaiko`);
+    const other = `${repo.dir}-worktree`;
+    repo.git('worktree', 'add', '--quiet', '-b', 'other', other);
+    try {
+      expect(await new GitRepository(nodeRunner, other).dataDirectory()).toBe(`${common}/kaiko`);
+    } finally {
+      repo.git('worktree', 'remove', '--force', other);
+    }
+  });
+
   test('root and head', async () => {
     const sha = repo.commit('one', { 'a.ts': ['a'] });
     expect(await git.head()).toBe(sha);

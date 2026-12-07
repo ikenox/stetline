@@ -7,6 +7,16 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
+    "@kaiko/api": "workspace:*",
+    "@kaiko/application": "workspace:*",
+    "@kaiko/git": "workspace:*",
+    "@kaiko/lineage": "workspace:*",
+    "@kaiko/review": "workspace:*",
+    "@kaiko/sqlite": "workspace:*",
+    "@orpc/server": "^1.17.0",
     "srvx": "catalog:"
+  },
+  "devDependencies": {
+    "@orpc/client": "^1.17.0"
   }
 }

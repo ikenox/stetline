@@ -7,7 +7,7 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
  * to stdout, since it carries the protocol.
  */
 export const runMcp = async (version: string): Promise<void> => {
-  const app = await startServer();
+  const app = await startServer({ cwd: process.cwd() });
   const mcp = new McpServer({ name: 'kaiko', version });
 
   mcp.registerTool(

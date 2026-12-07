@@ -1,16 +1,20 @@
+import { GitFixture } from '@kaiko/git/test-support';
 import { startServer } from '@kaiko/server';
 import type { KaikoServer } from '@kaiko/server';
 import { request } from 'node:http';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 
+let repo: GitFixture;
 let server: KaikoServer;
 
 beforeEach(async () => {
-  server = await startServer();
+  repo = new GitFixture();
+  server = await startServer({ cwd: repo.dir });
 });
 
 afterEach(async () => {
   await server.close();
+  repo.dispose();
 });
 
 /** Sends a GET request with an explicit Host header, which fetch does not allow to set. */
@@ -41,7 +45,7 @@ describe('server', () => {
   });
 
   test('REQ-SERVER-TOKEN: a new launch has a new token', async () => {
-    const other = await startServer();
+    const other = await startServer({ cwd: repo.dir });
     try {
       expect(new URL(other.url).pathname).not.toBe(new URL(server.url).pathname);
     } finally {
