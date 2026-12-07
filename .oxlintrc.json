@@ -29,7 +29,10 @@
         "import/no-nodejs-modules": "off"
       }
     },
-    { "files": ["vitest.config.ts"], "rules": { "import/no-default-export": "off" } },
+    {
+      "files": ["vitest.config.ts", "**/vite.config.ts"],
+      "rules": { "import/no-default-export": "off" }
+    },
     {
       "files": ["packages/*/acceptance-test/**"],
       "rules": {

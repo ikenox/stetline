@@ -5,3 +5,5 @@ coverage
 *.local.test.ts
 
 .claude/settings.local.json
+
+dist

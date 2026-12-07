@@ -1,0 +1,18 @@
+{
+  "name": "@kaiko/web",
+  "private": true,
+  "type": "module",
+  "sideEffects": false,
+  "scripts": {
+    "build": "vite build"
+  },
+  "dependencies": {
+    "solid-js": "1.9.14"
+  },
+  "devDependencies": {
+    "@kaiko/api": "workspace:*",
+    "@orpc/client": "^1.17.0",
+    "vite": "catalog:",
+    "vite-plugin-solid": "2.11.17"
+  }
+}
