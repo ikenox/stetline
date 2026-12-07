@@ -7,3 +7,6 @@ coverage
 .claude/settings.local.json
 
 dist
+
+# Types Claude Code writes when it loads the plugin
+packages/claude-plugin/.claude-plugin/types/

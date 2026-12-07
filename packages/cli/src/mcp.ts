@@ -3,6 +3,8 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
 
+import { openBrowser } from './browser';
+
 /**
  * Starts the app server and serves its tools over MCP on stdin and stdout. Nothing else may write
  * to stdout, since it carries the protocol.
@@ -16,9 +18,17 @@ export const runMcp = async (version: string): Promise<void> => {
     {
       title: 'Open Kaiko',
       description:
-        'Returns the URL of the Kaiko Web UI, where the user reviews the diff line by line and writes comments.',
+        'Returns the URL of the Kaiko Web UI, where the user reviews the diff line by line and writes comments. With open_browser, also opens it in the default browser.',
+      inputSchema: {
+        open_browser: z.boolean().optional().describe('Also open the URL in the default browser.'),
+      },
     },
-    () => ({ content: [{ type: 'text', text: app.url }] }),
+    ({ open_browser: openInBrowser }) => {
+      if (openInBrowser === true) {
+        openBrowser(app.url);
+      }
+      return { content: [{ type: 'text', text: app.url }] };
+    },
   );
 
   mcp.registerTool(
