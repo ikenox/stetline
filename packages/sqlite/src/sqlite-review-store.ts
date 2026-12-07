@@ -5,11 +5,13 @@ import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
-/** The version of the schema below. A database of another version is not read. */
-export const FORMAT = 1;
-
+/**
+ * Different versions of Kaiko may use the same database at once (the plugin pins one version,
+ * `npx kaiko` runs another), so the schema only ever grows: tables and columns with defaults may
+ * be added, but none may be removed or change meaning. Queries name their columns, so a version
+ * ignores what it does not know. A change that cannot keep this goes to a new database file.
+ */
 const SCHEMA = `
-CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS reviewed (key TEXT PRIMARY KEY, last_used INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS comments (
   worktree TEXT NOT NULL,
@@ -26,10 +28,6 @@ CREATE TABLE IF NOT EXISTS snapshots (
   observed_at INTEGER NOT NULL
 );
 `;
-
-export class UnsupportedFormatError extends Error {
-  override readonly name = 'UnsupportedFormatError';
-}
 
 const isComment = (value: unknown): value is Comment =>
   typeof value === 'object' &&
@@ -73,14 +71,6 @@ export class SqliteReviewStore implements ReviewStore {
     const store = new SqliteReviewStore(db);
     store.#transaction(() => {
       db.exec(SCHEMA);
-      const format = db.prepare("SELECT value FROM meta WHERE key = 'format'").get();
-      if (format === undefined) {
-        db.prepare("INSERT INTO meta (key, value) VALUES ('format', ?)").run(String(FORMAT));
-      } else if (format['value'] !== String(FORMAT)) {
-        throw new UnsupportedFormatError(
-          `${path} has format ${String(format['value'])}, but this version of Kaiko reads format ${FORMAT}`,
-        );
-      }
     });
     return store;
   }
@@ -135,11 +125,13 @@ export class SqliteReviewStore implements ReviewStore {
     );
   }
 
+  /** Fields of a stored comment that this version does not know are kept, for newer versions. */
   saveComment(worktree: string, comment: Comment, now: number): Promise<void> {
     this.#db
       .prepare(
         `INSERT INTO comments (worktree, id, comment, last_used) VALUES (?, ?, ?, ?)
-         ON CONFLICT (worktree, id) DO UPDATE SET comment = excluded.comment, last_used = excluded.last_used`,
+         ON CONFLICT (worktree, id) DO UPDATE
+           SET comment = json_patch(comments.comment, excluded.comment), last_used = excluded.last_used`,
       )
       .run(worktree, comment.id, JSON.stringify(comment), now);
     return Promise.resolve();

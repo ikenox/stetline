@@ -1,9 +1,18 @@
-import { SqliteReviewStore, UnsupportedFormatError } from '@kaiko/sqlite';
+import type { Comment } from '@kaiko/review';
+import { SqliteReviewStore } from '@kaiko/sqlite';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+
+const comment = (id: string): Comment => ({
+  id,
+  anchors: ['x'],
+  body: 'b',
+  state: 'draft',
+  origin: { path: 'a.ts', oldLines: null, newLines: [1, 1], excerpt: [], state: 's' },
+});
 
 let dir: string;
 let path: string;
@@ -48,11 +57,38 @@ describe('SqliteReviewStore', () => {
     }
   });
 
-  test('REQ-SQLITE-FORMAT: a database of another format is refused', () => {
-    SqliteReviewStore.open(path).close();
-    const raw = new DatabaseSync(path);
-    raw.prepare("UPDATE meta SET value = '999' WHERE key = 'format'").run();
-    raw.close();
-    expect(() => SqliteReviewStore.open(path)).toThrow(UnsupportedFormatError);
+  test('REQ-SQLITE-COMPATIBLE: a database grown by a newer version stays usable and keeps what it added', async () => {
+    const store = SqliteReviewStore.open(path);
+    await store.addReviewed(['a'], 1);
+    await store.saveComment('/w', comment('1'), 1);
+    store.close();
+
+    // What a newer version might add: a table, a column with a default, and a comment field.
+    const newer = new DatabaseSync(path);
+    newer.exec("CREATE TABLE future (x TEXT); INSERT INTO future VALUES ('kept')");
+    newer.exec("ALTER TABLE reviewed ADD COLUMN future TEXT NOT NULL DEFAULT 'none'");
+    newer.exec("UPDATE reviewed SET future = 'kept' WHERE key = 'a'");
+    newer.exec("UPDATE comments SET comment = json_set(comment, '$.future', 'kept')");
+    newer.close();
+
+    const older = SqliteReviewStore.open(path);
+    await older.addReviewed(['b'], 2);
+    await older.saveComment('/w', { ...comment('1'), body: 'edited' }, 2);
+    expect([...(await older.reviewedKeys())].toSorted()).toEqual(['a', 'b']);
+    expect((await older.comments('/w')).map((c) => c.body)).toEqual(['edited']);
+    older.close();
+
+    const check = new DatabaseSync(path);
+    expect(check.prepare('SELECT x FROM future').get()).toEqual({ x: 'kept' });
+    expect(check.prepare("SELECT future FROM reviewed WHERE key = 'a'").get()).toEqual({
+      future: 'kept',
+    });
+    expect(check.prepare("SELECT future FROM reviewed WHERE key = 'b'").get()).toEqual({
+      future: 'none',
+    });
+    expect(
+      check.prepare("SELECT json_extract(comment, '$.future') AS future FROM comments").get(),
+    ).toEqual({ future: 'kept' });
+    check.close();
   });
 });
