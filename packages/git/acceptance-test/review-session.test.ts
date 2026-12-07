@@ -293,6 +293,37 @@ describe('updates of the diff', () => {
     expect(isReviewedAt(session, 'a.ts', 'add', 'top')).toBe(false);
   });
 
+  test('REQ-GIT-RENAME, REQ-APP-UPDATE-RENAME: a renamed file shows only its changed lines, which stay reviewed', async () => {
+    env.repo.commit('add', { 'a.ts': [...lines('a', 10), 'n1', 'n2'] });
+    await reviewAll(await open());
+    env.repo.git('mv', 'a.ts', 'b.ts');
+    env.repo.commit('rename', {});
+    const session = await open();
+    expect(session.files.map((file) => [file.path, file.status])).toEqual([['b.ts', 'renamed']]);
+    expect(changes(session, 'b.ts')).toEqual(['+n1', '+n2']);
+    expect(isReviewedAt(session, 'b.ts', 'add', 'n1')).toBe(true);
+    expect(isReviewedAt(session, 'b.ts', 'add', 'n2')).toBe(true);
+  });
+
+  test('REQ-APP-UPDATE-RENAME: a line edited along with the rename becomes unreviewed', async () => {
+    env.repo.commit('add', { 'a.ts': [...lines('a', 10), 'n1', 'n2'] });
+    await reviewAll(await open());
+    env.repo.git('mv', 'a.ts', 'b.ts');
+    env.repo.commit('rename and edit', { 'b.ts': [...lines('a', 10), 'n1', 'N2'] });
+    const session = await open();
+    expect(isReviewedAt(session, 'b.ts', 'add', 'n1')).toBe(true);
+    expect(isReviewedAt(session, 'b.ts', 'add', 'N2')).toBe(false);
+  });
+
+  test('REQ-GIT-RENAME, REQ-APP-UPDATE-RENAME: an uncommitted rename keeps the reviewed lines', async () => {
+    env.repo.commit('add', { 'a.ts': [...lines('a', 10), 'n1', 'n2'] });
+    await reviewAll(await open());
+    env.repo.git('mv', 'a.ts', 'b.ts');
+    const session = await open();
+    expect(session.files.map((file) => [file.path, file.status])).toEqual([['b.ts', 'renamed']]);
+    expect(isReviewedAt(session, 'b.ts', 'add', 'n1')).toBe(true);
+  });
+
   test('REQ-APP-UPDATE-SAME-CONTENT: a line removed and added again with the same content becomes unreviewed', async () => {
     env.repo.commit('add', { 'a.ts': [...lines('a', 10), 'x'] });
     await reviewAll(await open());

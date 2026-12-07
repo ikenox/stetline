@@ -26,6 +26,7 @@ ID は要件にだけ振る。要件には、利用者（人と、Kaiko を使�
 - ID は一度振ったら変えない。章の並びや番号に依存させない。
 - 要件を廃止したときは、ID を再利用しない。
 - テストは、検証する ID をテスト名の先頭に含める。例: `test('REQ-APP-RANGE-SHIFT: sets every line from the anchor to the new state', ...)`。テストの分担は [テストの原則](principles.md#テストの原則)。
+- 1つのテストで複数の要件を検証するときは、`test('REQ-GIT-RENAME, REQ-APP-UPDATE-RENAME: ...')` のように、カンマと空白で区切って並べる。
 - まだ実装していない要件は、実装するパッケージの `acceptance-test/` に `test.todo('REQ-...: ...')` を置いて示す。
 - `pnpm check` が、要件とテストの対応を検査する（`scripts/check-requirements.ts`）。`acceptance-test/` に要件のテストのない要件、要件にない ID を参照するテスト（要件から消したもののテストを含む）、二重に定義した ID、置き場所とコンポーネントが合わない ID があれば失敗する。まだ `package.json` のないパッケージの要件は、テストがなくてもよい。
 

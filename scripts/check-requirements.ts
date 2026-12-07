@@ -37,17 +37,22 @@ export const parseRequirementIds = (text: string): string[] =>
 export type TestReference = { readonly id: string; readonly todo: boolean };
 
 /**
- * IDs at the start of test names (`test('REQ-...: ...')`). `test.todo` marks a requirement as not
+ * IDs at the start of test names (`test('REQ-...: ...')`, or several as `test('REQ-A, REQ-B: ...')`). `test.todo` marks a requirement as not
  * implemented yet; `test.skip` does not count as a test.
  */
 export const parseTestReferences = (text: string): TestReference[] =>
   [
     ...text.matchAll(
-      new RegExp(`\\b(?:test|it)(?:\\.(todo|skip|only|fails))?\\(\\s*['"\`](${ID}):`, 'g'),
+      new RegExp(
+        `\\b(?:test|it)(?:\\.(todo|skip|only|fails))?\\(\\s*['"\`](${ID}(?:, ${ID})*):`,
+        'g',
+      ),
     ),
   ]
     .filter((match) => match[1] !== 'skip')
-    .map((match) => ({ id: match[2] ?? '', todo: match[1] === 'todo' }));
+    .flatMap((match) =>
+      (match[2] ?? '').split(', ').map((id) => ({ id, todo: match[1] === 'todo' })),
+    );
 
 export type Input = {
   readonly sources: readonly (Source & {
