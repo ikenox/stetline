@@ -1,28 +1,4 @@
-import type { Clock, FeedbackSink, Storage } from '@kaiko/application';
-
-/** An in-memory store that keeps values as JSON, as hosts do. */
-export class MemoryStorage implements Storage {
-  readonly #values = new Map<string, string>();
-
-  get(key: string): Promise<unknown> {
-    const value = this.#values.get(key);
-    return Promise.resolve(value === undefined ? undefined : JSON.parse(value));
-  }
-
-  set(key: string, value: unknown): Promise<void> {
-    this.#values.set(key, JSON.stringify(value));
-    return Promise.resolve();
-  }
-
-  delete(key: string): Promise<void> {
-    this.#values.delete(key);
-    return Promise.resolve();
-  }
-
-  keys(): Promise<string[]> {
-    return Promise.resolve([...this.#values.keys()]);
-  }
-}
+import type { Clock, FeedbackSink } from '@kaiko/application';
 
 export class RecordingFeedback implements FeedbackSink {
   readonly filled: string[] = [];

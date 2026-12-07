@@ -2,9 +2,10 @@ import type { Dependencies, TargetSpec } from '@kaiko/application';
 import { ReviewSession } from '@kaiko/application';
 import { GitRepository } from '@kaiko/git';
 import type { EdgeDiff } from '@kaiko/lineage';
+import { SqliteReviewStore } from '@kaiko/sqlite';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 
-import { ManualClock, MemoryStorage, RecordingFeedback } from '../test-support/fakes';
+import { ManualClock, RecordingFeedback } from '../test-support/fakes';
 import { GitFixture, lines } from '../test-support/git-fixture';
 import { nodeRunner } from '../test-support/node-runner';
 
@@ -23,7 +24,7 @@ class TestRepository extends GitRepository {
 type Env = {
   repo: GitFixture;
   deps: Dependencies & {
-    storage: MemoryStorage;
+    store: SqliteReviewStore;
     feedback: RecordingFeedback;
     clock: ManualClock;
     local: TestRepository;
@@ -43,7 +44,7 @@ const setup = (): Env => {
     repo,
     base,
     deps: {
-      storage: new MemoryStorage(),
+      store: SqliteReviewStore.open(':memory:'),
       feedback: new RecordingFeedback(),
       clock: new ManualClock(),
       local: new TestRepository(nodeRunner, repo.dir),
@@ -56,6 +57,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  env.deps.store.close();
   env.repo.dispose();
 });
 
@@ -570,13 +572,39 @@ describe('reset and retention', () => {
       true,
     );
   });
+
+  test('REQ-APP-RETENTION: a comment on lines that stay displayed is kept', async () => {
+    env.repo.write({ 'a.ts': replace(lines('a', 10), 1, 'A2') });
+    const first = await open({ kind: 'local', mode: 'head' });
+    const { file, row } = at(first, 'a.ts', 'add', 'A2');
+    await first.addComment(file, row, row, 'keep me');
+    for (let day = 0; day < 4; day++) {
+      env.deps.clock.advanceDays(60);
+      await open({ kind: 'local', mode: 'head' });
+    }
+    expect((await open({ kind: 'local', mode: 'head' })).comments.map((c) => c.body)).toEqual([
+      'keep me',
+    ]);
+  });
+
+  test('REQ-APP-RETENTION: an outdated comment is deleted 90 days after its lines were last displayed, even if the target is opened', async () => {
+    env.repo.write({ 'a.ts': replace(lines('a', 10), 1, 'A2') });
+    const first = await open({ kind: 'local', mode: 'head' });
+    const { file, row } = at(first, 'a.ts', 'add', 'A2');
+    await first.addComment(file, row, row, 'outdated soon');
+    env.repo.write({ 'a.ts': replace(lines('a', 10), 1, 'B2') });
+    for (let day = 0; day < 3; day++) {
+      env.deps.clock.advanceDays(31);
+      await open({ kind: 'local', mode: 'head' });
+    }
+    expect((await open({ kind: 'local', mode: 'head' })).comments).toEqual([]);
+  });
 });
 
 describe('snapshots of the working tree', () => {
   const snapshotCount = async () => {
     const root = env.repo.git('rev-parse', '--show-toplevel');
-    const records = await env.deps.storage.get(`snapshots:${root}`);
-    return Array.isArray(records) ? records.length : 0;
+    return (await env.deps.store.snapshots(root)).length;
   };
   const refCount = () =>
     env.repo

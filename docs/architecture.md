@@ -25,6 +25,7 @@ mod（packages/claude-plugin）        └────────────�
 | `packages/lineage`       | 行の同一性。git の仕様から導けることだけ                                         | なし                     |
 | `packages/review`        | Kaiko が決めたレビューのルール。チェック、範囲、コメント、送るメッセージの形     | なし                     |
 | `packages/application`   | ユースケースとポート。lineage と review を外の世界とつなぐ                       | なし                     |
+| `packages/sqlite`        | レビューの状態の保存先のアダプタ（Node.js 組み込みの `node:sqlite`）             | Node.js                  |
 | `packages/git`           | 手元の git を取得元にするアダプタ                                                | なし（git はポート経由） |
 | `packages/server`        | アプリサーバー。application と取得元を組み立て、HTTP で Web UI と API を提供する | Node.js                  |
 | `packages/web`           | Web UI                                                                           | ブラウザ                 |
@@ -48,4 +49,5 @@ mod（packages/claude-plugin）        └────────────�
 - **取得元のアダプタは、取得元ごとのパッケージにする。** アダプタは `application` のポートを実装し、`review` は使わない。
 - **内部パッケージは、ビルドせずにソースのまま参照する。** エディタで依存先のソースに飛べ、パッケージをまたいで名前を変えられ、依存先を変えたら型チェック・テスト・lint がビルドなしで追従するようにするため。
 - **パッケージの外のファイルを、相対パスで import しない。** `package.json` に書いた依存だけがパッケージをまたぐ経路になるようにするため。
+- **レビューの状態は、リポジトリ全体で1つのデータベース（`git rev-parse --git-common-dir` の下の `kaiko/kaiko.db`）に保存する。** レビューキーはコミットと行の誕生で決まり、どの作業ツリーから見ても同じ変更は同じキーになるため。作業ツリーに属するもの（コメント、スナップショットの記録）は、作業ツリーの根のパスで区別する。作業ツリーを汚さず、リポジトリを消せば一緒に消える。
 - **npm に公開するのは `packages/cli`（npm の名前は `kaiko`）だけで、ほかのパッケージはそこにバンドルする。**

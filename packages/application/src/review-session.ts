@@ -1,7 +1,7 @@
 import type { FileDiff } from '@kaiko/lineage';
 import type { DisplayedFile, InvariantViolation } from '@kaiko/lineage';
 import { buildDisplay } from '@kaiko/lineage';
-import type { Commit, SnapshotRecord } from '@kaiko/lineage';
+import type { Commit, SnapshotRecord, SnapshotRef } from '@kaiko/lineage';
 import { buildGraph, snapshotId } from '@kaiko/lineage';
 import type { EdgeDiff } from '@kaiko/lineage';
 import { BirthResolver } from '@kaiko/lineage';
@@ -19,8 +19,7 @@ import {
 } from '@kaiko/review';
 
 import { DiffCache } from './diff-cache';
-import { asRecord } from './json';
-import type { Clock, FeedbackSink, LocalRepository, Storage } from './ports';
+import type { Clock, FeedbackSink, LocalRepository, ReviewStore } from './ports';
 
 /** What to review (REQ-APP-TARGET-LOCAL-HEAD, REQ-APP-TARGET-LOCAL-MAINLINE, REQ-APP-TARGET-COMMITS). */
 export type TargetSpec =
@@ -30,7 +29,7 @@ export type TargetSpec =
   | { readonly kind: 'commits'; readonly from: string; readonly to: string };
 
 export type Dependencies = {
-  readonly storage: Storage;
+  readonly store: ReviewStore;
   readonly feedback: FeedbackSink;
   readonly clock: Clock;
   readonly local: LocalRepository;
@@ -44,49 +43,17 @@ export class TargetUnavailableError extends Error {
   override readonly name = 'TargetUnavailableError';
 }
 
-/** Data are kept for 90 days after a target was last opened (REQ-APP-RETENTION). */
+/** Data are kept for 90 days after they were last used (REQ-APP-RETENTION). */
 export const RETENTION_MS = 90 * 24 * 60 * 60 * 1000;
 
-const REVIEWED_KEY = 'reviewed';
-const TARGETS_KEY = 'targets';
-const commentsKey = (targetId: string) => `comments:${targetId}`;
-const snapshotsKey = (root: string) => `snapshots:${root}`;
-
 type Loaded = {
-  readonly targetId: string;
+  /** The working tree's root, which owns comments and snapshots. */
+  readonly worktree: string;
   readonly label: string;
   readonly ends: { readonly old: string; readonly new: string };
   readonly files: readonly DisplayedFile[];
   readonly violations: readonly InvariantViolation[];
   readonly untrackableReason: string | undefined;
-};
-
-const asNumberRecord = (value: unknown): Record<string, number> =>
-  Object.fromEntries(
-    Object.entries(asRecord(value)).filter(
-      (entry): entry is [string, number] => typeof entry[1] === 'number',
-    ),
-  );
-
-const isComment = (value: unknown): value is Comment => {
-  const record = asRecord(value);
-  return (
-    typeof record['id'] === 'string' &&
-    typeof record['body'] === 'string' &&
-    Array.isArray(record['anchors']) &&
-    (record['state'] === 'draft' || record['state'] === 'sent') &&
-    typeof record['origin'] === 'object'
-  );
-};
-
-const isSnapshotRecord = (value: unknown): value is SnapshotRecord => {
-  const record = asRecord(value);
-  return (
-    typeof record['tree'] === 'string' &&
-    typeof record['head'] === 'string' &&
-    typeof record['seq'] === 'number' &&
-    typeof record['observedAt'] === 'number'
-  );
 };
 
 const knownDiff = (diff: EdgeDiff, what: string): readonly FileDiff[] => {
@@ -102,7 +69,6 @@ export class ReviewSession {
   readonly #spec: TargetSpec;
   #loaded: Loaded;
   #reviewed: Reviewed;
-  #touched: Record<string, number>;
   #comments: Comment[];
   #anchor: { readonly file: number; readonly row: number } | undefined;
   #nextCommentId = 0;
@@ -111,14 +77,13 @@ export class ReviewSession {
     deps: Dependencies,
     spec: TargetSpec,
     loaded: Loaded,
-    touched: Record<string, number>,
+    reviewed: Reviewed,
     comments: Comment[],
   ) {
     this.#deps = deps;
     this.#spec = spec;
     this.#loaded = loaded;
-    this.#touched = touched;
-    this.#reviewed = new Set(Object.keys(touched));
+    this.#reviewed = reviewed;
     this.#comments = comments;
   }
 
@@ -127,12 +92,10 @@ export class ReviewSession {
     const now = await deps.clock.now();
     await prune(deps, now);
     const loaded = await load(deps, spec, now);
-    const touched = asNumberRecord(await deps.storage.get(REVIEWED_KEY));
-    const comments = (await readArray(deps.storage, commentsKey(loaded.targetId))).filter(
-      isComment,
-    );
-    const session = new ReviewSession(deps, spec, loaded, touched, comments);
-    await session.#touchTarget(now);
+    const reviewed = await deps.store.reviewedKeys();
+    const comments = await deps.store.comments(loaded.worktree);
+    const session = new ReviewSession(deps, spec, loaded, reviewed, comments);
+    await session.#touchDisplayed(now);
     return session;
   }
 
@@ -224,13 +187,13 @@ export class ReviewSession {
       state: this.#loaded.ends.new,
     });
     this.#comments = [...this.#comments, comment];
-    await this.#saveComments();
+    await this.#deps.store.saveComment(this.#loaded.worktree, comment, now);
     return id;
   }
 
   async deleteComment(id: string): Promise<void> {
     this.#comments = this.#comments.filter((comment) => comment.id !== id);
-    await this.#saveComments();
+    await this.#deps.store.deleteComment(this.#loaded.worktree, id);
   }
 
   /**
@@ -244,11 +207,14 @@ export class ReviewSession {
       return 0;
     }
     await this.#send(mode, drafts);
+    const now = await this.#deps.clock.now();
     const sent = new Set(drafts.map((comment) => comment.id));
     this.#comments = this.#comments.map((comment) =>
       sent.has(comment.id) ? { ...comment, state: 'sent' } : comment,
     );
-    await this.#saveComments();
+    for (const comment of this.#comments.filter((candidate) => sent.has(candidate.id))) {
+      await this.#deps.store.saveComment(this.#loaded.worktree, comment, now);
+    }
     return drafts.length;
   }
 
@@ -264,8 +230,10 @@ export class ReviewSession {
   async refresh(): Promise<void> {
     const now = await this.#deps.clock.now();
     this.#loaded = await load(this.#deps, this.#spec, now);
+    this.#reviewed = await this.#deps.store.reviewedKeys();
+    this.#comments = await this.#deps.store.comments(this.#loaded.worktree);
     this.#anchor = undefined;
-    await this.#touchTarget(now);
+    await this.#touchDisplayed(now);
   }
 
   async #send(mode: 'fill' | 'submit', comments: readonly Comment[]): Promise<void> {
@@ -286,76 +254,38 @@ export class ReviewSession {
   }
 
   async #setReviewed(next: Reviewed): Promise<void> {
-    const now = await this.#deps.clock.now();
-    const touched: Record<string, number> = {};
-    for (const key of next) {
-      touched[key] = this.#touched[key] ?? now;
+    const added = [...next].filter((key) => !this.#reviewed.has(key));
+    const removed = [...this.#reviewed].filter((key) => !next.has(key));
+    if (added.length > 0) {
+      await this.#deps.store.addReviewed(added, await this.#deps.clock.now());
+    }
+    if (removed.length > 0) {
+      await this.#deps.store.removeReviewed(removed);
     }
     this.#reviewed = next;
-    this.#touched = touched;
-    await this.#deps.storage.set(REVIEWED_KEY, touched);
   }
 
-  /** Records that the target and its reviewed lines were used now, for retention. */
-  async #touchTarget(now: number): Promise<void> {
-    const targets = asNumberRecord(await this.#deps.storage.get(TARGETS_KEY));
-    targets[this.#loaded.targetId] = now;
-    await this.#deps.storage.set(TARGETS_KEY, targets);
-    const displayedKeys = this.#loaded.files.flatMap((file) => checkableKeys(file.rows));
-    let changed = false;
-    for (const key of displayedKeys) {
-      if (this.#reviewed.has(key)) {
-        this.#touched[key] = now;
-        changed = true;
-      }
+  /** Records that the reviewed lines and comments on the displayed lines were used now. */
+  async #touchDisplayed(now: number): Promise<void> {
+    const displayedKeys = this.#loaded.files
+      .flatMap((file) => checkableKeys(file.rows))
+      .filter((key) => this.#reviewed.has(key));
+    if (displayedKeys.length > 0) {
+      await this.#deps.store.touchReviewed(displayedKeys, now);
     }
-    if (changed) {
-      await this.#deps.storage.set(REVIEWED_KEY, this.#touched);
+    const current = this.comments
+      .filter((comment) => comment.location.kind === 'current')
+      .map((comment) => comment.id);
+    if (current.length > 0) {
+      await this.#deps.store.touchComments(this.#loaded.worktree, current, now);
     }
-  }
-
-  async #saveComments(): Promise<void> {
-    await this.#deps.storage.set(commentsKey(this.#loaded.targetId), this.#comments);
   }
 }
 
-const readArray = async (storage: Storage, key: string): Promise<unknown[]> => {
-  const value = await storage.get(key);
-  return Array.isArray(value) ? value : [];
-};
-
-/** Deletes data of targets, reviewed lines and snapshots unused for 90 days (REQ-APP-RETENTION). */
+/** Deletes reviewed lines, comments and snapshots unused for 90 days (REQ-APP-RETENTION). */
 export const prune = async (deps: Dependencies, now: number): Promise<void> => {
-  const limit = now - RETENTION_MS;
-  const targets = asNumberRecord(await deps.storage.get(TARGETS_KEY));
-  let targetsChanged = false;
-  for (const [targetId, touchedAt] of Object.entries(targets)) {
-    if (touchedAt < limit) {
-      await deps.storage.delete(commentsKey(targetId));
-      delete targets[targetId];
-      targetsChanged = true;
-    }
-  }
-  if (targetsChanged) {
-    await deps.storage.set(TARGETS_KEY, targets);
-  }
-
-  const reviewed = asNumberRecord(await deps.storage.get(REVIEWED_KEY));
-  const kept = Object.fromEntries(
-    Object.entries(reviewed).filter(([, touchedAt]) => touchedAt >= limit),
-  );
-  if (Object.keys(kept).length !== Object.keys(reviewed).length) {
-    await deps.storage.set(REVIEWED_KEY, kept);
-  }
-
-  const root = await deps.local.root();
-  const snapshots = (await readArray(deps.storage, snapshotsKey(root))).filter(isSnapshotRecord);
-  const fresh = snapshots.filter((snapshot) => snapshot.observedAt >= limit);
-  if (fresh.length !== snapshots.length) {
-    for (const snapshot of snapshots.filter((candidate) => candidate.observedAt < limit)) {
-      await deps.local.release(snapshot);
-    }
-    await deps.storage.set(snapshotsKey(root), fresh);
+  for (const snapshot of await deps.store.prune(now - RETENTION_MS)) {
+    await deps.local.release(snapshot);
   }
 };
 
@@ -366,7 +296,7 @@ export const prune = async (deps: Dependencies, now: number): Promise<void> => {
  */
 const load = async (deps: Dependencies, spec: TargetSpec, now: number): Promise<Loaded> => {
   const { local } = deps;
-  const root = await local.root();
+  const worktree = await local.root();
   const head = await local.head();
   const base = await local.mergeBase(await local.mainline(), head);
   const commits: readonly Commit[] = await local.commits(base, head);
@@ -376,13 +306,7 @@ const load = async (deps: Dependencies, spec: TargetSpec, now: number): Promise<
   let snapshot: SnapshotRecord | undefined;
   let label: string;
   if (spec.kind === 'local') {
-    snapshot = await recordSnapshot(
-      deps.storage,
-      local,
-      root,
-      { tree: await local.snapshot(), head },
-      now,
-    );
+    snapshot = await recordSnapshot(deps, worktree, { tree: await local.snapshot(), head }, now);
     old = spec.mode === 'head' ? head : base;
     next = snapshot.tree;
     label =
@@ -409,7 +333,7 @@ const load = async (deps: Dependencies, spec: TargetSpec, now: number): Promise<
   const graph = await buildGraph({
     commits,
     displayOld: old,
-    snapshots: await readSnapshots(deps),
+    snapshots: await deps.store.snapshots(worktree),
     ...(snapshot === undefined ? {} : { displaySnapshot: snapshot }),
     ancestry: (a, b) => local.ancestry(a, b),
     commitDiff: diff,
@@ -418,7 +342,7 @@ const load = async (deps: Dependencies, spec: TargetSpec, now: number): Promise<
   });
   const display = knownDiff(await local.diff(old, next), `${old}..${next}`);
   return finish({
-    targetId: `local:${root}`,
+    worktree,
     label,
     ends: { old, new: snapshot === undefined ? next : snapshotId(snapshot) },
     display,
@@ -426,34 +350,25 @@ const load = async (deps: Dependencies, spec: TargetSpec, now: number): Promise<
   });
 };
 
-const readSnapshots = async (deps: Dependencies): Promise<readonly SnapshotRecord[]> =>
-  (await readArray(deps.storage, snapshotsKey(await deps.local.root()))).filter(isSnapshotRecord);
-
 /**
  * Records a snapshot unless it is the same as the last one observed on the same HEAD, and keeps
  * it reachable.
  */
 const recordSnapshot = async (
-  storage: Storage,
-  local: LocalRepository,
-  root: string,
-  ref: { readonly tree: string; readonly head: string },
+  deps: Dependencies,
+  worktree: string,
+  ref: SnapshotRef,
   now: number,
 ): Promise<SnapshotRecord> => {
-  const snapshots = (await readArray(storage, snapshotsKey(root))).filter(isSnapshotRecord);
-  const last = snapshots.filter((snapshot) => snapshot.head === ref.head).at(-1);
+  const last = (await deps.store.snapshots(worktree))
+    .filter((snapshot) => snapshot.head === ref.head)
+    .at(-1);
   if (last !== undefined && last.tree === ref.tree) {
-    const touched = snapshots.map((snapshot) =>
-      snapshot.seq === last.seq ? { ...snapshot, observedAt: now } : snapshot,
-    );
-    await storage.set(snapshotsKey(root), touched);
+    await deps.store.touchSnapshot(worktree, last.seq, now);
     return { ...last, observedAt: now };
   }
-  const seq = Math.max(0, ...snapshots.map((snapshot) => snapshot.seq)) + 1;
-  const record: SnapshotRecord = { ...ref, seq, observedAt: now };
-  await local.retain(record);
-  await storage.set(snapshotsKey(root), [...snapshots, record]);
-  return record;
+  await deps.local.retain(ref);
+  return deps.store.addSnapshot(worktree, ref, now);
 };
 
 const short = (sha: string) => sha.slice(0, 7);
@@ -473,7 +388,7 @@ const commitByPrefix = (commits: readonly Commit[], prefix: string): Commit => {
 };
 
 const finish = (params: {
-  readonly targetId: string;
+  readonly worktree: string;
   readonly label: string;
   readonly ends: { readonly old: string; readonly new: string };
   readonly display: readonly FileDiff[];
@@ -486,7 +401,7 @@ const finish = (params: {
     untrackable: untrackableReason !== undefined,
   });
   return {
-    targetId: params.targetId,
+    worktree: params.worktree,
     label: params.label,
     ends: params.ends,
     files,

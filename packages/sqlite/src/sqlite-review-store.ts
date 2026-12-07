@@ -1,0 +1,219 @@
+import type { ReviewStore } from '@kaiko/application';
+import type { SnapshotRecord, SnapshotRef } from '@kaiko/lineage';
+import type { Comment } from '@kaiko/review';
+import { mkdirSync } from 'node:fs';
+import { dirname } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+
+/** The version of the schema below. A database of another version is not read. */
+export const FORMAT = 1;
+
+const SCHEMA = `
+CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS reviewed (key TEXT PRIMARY KEY, last_used INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS comments (
+  worktree TEXT NOT NULL,
+  id TEXT NOT NULL,
+  comment TEXT NOT NULL,
+  last_used INTEGER NOT NULL,
+  PRIMARY KEY (worktree, id)
+);
+CREATE TABLE IF NOT EXISTS snapshots (
+  seq INTEGER PRIMARY KEY AUTOINCREMENT,
+  worktree TEXT NOT NULL,
+  tree TEXT NOT NULL,
+  head TEXT NOT NULL,
+  observed_at INTEGER NOT NULL
+);
+`;
+
+export class UnsupportedFormatError extends Error {
+  override readonly name = 'UnsupportedFormatError';
+}
+
+const isComment = (value: unknown): value is Comment =>
+  typeof value === 'object' &&
+  value !== null &&
+  'id' in value &&
+  typeof value.id === 'string' &&
+  'body' in value &&
+  typeof value.body === 'string' &&
+  'anchors' in value &&
+  Array.isArray(value.anchors) &&
+  'state' in value &&
+  (value.state === 'draft' || value.state === 'sent') &&
+  'origin' in value &&
+  typeof value.origin === 'object';
+
+const toSnapshot = (row: Record<string, unknown>): SnapshotRecord => ({
+  seq: Number(row['seq']),
+  tree: String(row['tree']),
+  head: String(row['head']),
+  observedAt: Number(row['observed_at']),
+});
+
+/**
+ * The review state in a SQLite database. Several processes may use the same file: each write is
+ * a transaction, and a process waits while another one writes.
+ */
+export class SqliteReviewStore implements ReviewStore {
+  readonly #db: DatabaseSync;
+
+  private constructor(db: DatabaseSync) {
+    this.#db = db;
+  }
+
+  /** Opens (or creates) the database at `path`; `:memory:` keeps it in memory. */
+  static open(path: string): SqliteReviewStore {
+    if (path !== ':memory:') {
+      mkdirSync(dirname(path), { recursive: true });
+    }
+    const db = new DatabaseSync(path, { timeout: 5000 });
+    db.exec('PRAGMA journal_mode = WAL');
+    const store = new SqliteReviewStore(db);
+    store.#transaction(() => {
+      db.exec(SCHEMA);
+      const format = db.prepare("SELECT value FROM meta WHERE key = 'format'").get();
+      if (format === undefined) {
+        db.prepare("INSERT INTO meta (key, value) VALUES ('format', ?)").run(String(FORMAT));
+      } else if (format['value'] !== String(FORMAT)) {
+        throw new UnsupportedFormatError(
+          `${path} has format ${String(format['value'])}, but this version of Kaiko reads format ${FORMAT}`,
+        );
+      }
+    });
+    return store;
+  }
+
+  close(): void {
+    this.#db.close();
+  }
+
+  reviewedKeys(): Promise<ReadonlySet<string>> {
+    const rows = this.#db.prepare('SELECT key FROM reviewed').all();
+    return Promise.resolve(new Set(rows.map((row) => String(row['key']))));
+  }
+
+  addReviewed(keys: readonly string[], now: number): Promise<void> {
+    const insert = this.#db.prepare(
+      'INSERT INTO reviewed (key, last_used) VALUES (?, ?) ON CONFLICT (key) DO NOTHING',
+    );
+    this.#transaction(() => {
+      for (const key of keys) {
+        insert.run(key, now);
+      }
+    });
+    return Promise.resolve();
+  }
+
+  removeReviewed(keys: readonly string[]): Promise<void> {
+    const remove = this.#db.prepare('DELETE FROM reviewed WHERE key = ?');
+    this.#transaction(() => {
+      for (const key of keys) {
+        remove.run(key);
+      }
+    });
+    return Promise.resolve();
+  }
+
+  touchReviewed(keys: readonly string[], now: number): Promise<void> {
+    const touch = this.#db.prepare('UPDATE reviewed SET last_used = ? WHERE key = ?');
+    this.#transaction(() => {
+      for (const key of keys) {
+        touch.run(now, key);
+      }
+    });
+    return Promise.resolve();
+  }
+
+  comments(worktree: string): Promise<Comment[]> {
+    const rows = this.#db
+      .prepare('SELECT comment FROM comments WHERE worktree = ? ORDER BY rowid')
+      .all(worktree);
+    return Promise.resolve(
+      rows.map((row): unknown => JSON.parse(String(row['comment']))).filter(isComment),
+    );
+  }
+
+  saveComment(worktree: string, comment: Comment, now: number): Promise<void> {
+    this.#db
+      .prepare(
+        `INSERT INTO comments (worktree, id, comment, last_used) VALUES (?, ?, ?, ?)
+         ON CONFLICT (worktree, id) DO UPDATE SET comment = excluded.comment, last_used = excluded.last_used`,
+      )
+      .run(worktree, comment.id, JSON.stringify(comment), now);
+    return Promise.resolve();
+  }
+
+  deleteComment(worktree: string, id: string): Promise<void> {
+    this.#db.prepare('DELETE FROM comments WHERE worktree = ? AND id = ?').run(worktree, id);
+    return Promise.resolve();
+  }
+
+  touchComments(worktree: string, ids: readonly string[], now: number): Promise<void> {
+    const touch = this.#db.prepare(
+      'UPDATE comments SET last_used = ? WHERE worktree = ? AND id = ?',
+    );
+    this.#transaction(() => {
+      for (const id of ids) {
+        touch.run(now, worktree, id);
+      }
+    });
+    return Promise.resolve();
+  }
+
+  snapshots(worktree: string): Promise<SnapshotRecord[]> {
+    const rows = this.#db
+      .prepare('SELECT seq, tree, head, observed_at FROM snapshots WHERE worktree = ? ORDER BY seq')
+      .all(worktree);
+    return Promise.resolve(rows.map(toSnapshot));
+  }
+
+  addSnapshot(worktree: string, snapshot: SnapshotRef, now: number): Promise<SnapshotRecord> {
+    const row = this.#db
+      .prepare(
+        'INSERT INTO snapshots (worktree, tree, head, observed_at) VALUES (?, ?, ?, ?) RETURNING seq, tree, head, observed_at',
+      )
+      .get(worktree, snapshot.tree, snapshot.head, now);
+    if (row === undefined) {
+      throw new Error('the snapshot was not recorded');
+    }
+    return Promise.resolve(toSnapshot(row));
+  }
+
+  touchSnapshot(worktree: string, seq: number, now: number): Promise<void> {
+    this.#db
+      .prepare('UPDATE snapshots SET observed_at = ? WHERE worktree = ? AND seq = ?')
+      .run(now, worktree, seq);
+    return Promise.resolve();
+  }
+
+  prune(limit: number): Promise<readonly SnapshotRef[]> {
+    const released = this.#transaction(() => {
+      this.#db.prepare('DELETE FROM reviewed WHERE last_used < ?').run(limit);
+      this.#db.prepare('DELETE FROM comments WHERE last_used < ?').run(limit);
+      const expired = this.#db
+        .prepare('DELETE FROM snapshots WHERE observed_at < ? RETURNING tree, head')
+        .all(limit)
+        .map((row) => ({ tree: String(row['tree']), head: String(row['head']) }));
+      const stillUsed = this.#db.prepare(
+        'SELECT 1 FROM snapshots WHERE tree = ? AND head = ? LIMIT 1',
+      );
+      const unique = new Map(expired.map((ref) => [`${ref.head}:${ref.tree}`, ref]));
+      return [...unique.values()].filter((ref) => stillUsed.get(ref.tree, ref.head) === undefined);
+    });
+    return Promise.resolve(released);
+  }
+
+  #transaction<T>(body: () => T): T {
+    this.#db.exec('BEGIN IMMEDIATE');
+    try {
+      const result = body();
+      this.#db.exec('COMMIT');
+      return result;
+    } catch (error) {
+      this.#db.exec('ROLLBACK');
+      throw error;
+    }
+  }
+}

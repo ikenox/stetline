@@ -16,6 +16,7 @@ export const SOURCES: readonly Source[] = [
     owner: 'packages/application',
   },
   { file: 'packages/git/REQUIREMENTS.md', components: ['GIT'], owner: 'packages/git' },
+  { file: 'packages/sqlite/REQUIREMENTS.md', components: ['SQLITE'], owner: 'packages/sqlite' },
   { file: 'packages/server/REQUIREMENTS.md', components: ['SERVER'], owner: 'packages/server' },
   { file: 'packages/web/REQUIREMENTS.md', components: ['WEB'], owner: 'packages/web' },
   { file: 'packages/cli/REQUIREMENTS.md', components: ['CLI', 'MCP'], owner: 'packages/cli' },

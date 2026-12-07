@@ -9,5 +9,8 @@
   "dependencies": {
     "@kaiko/application": "workspace:*",
     "@kaiko/lineage": "workspace:*"
+  },
+  "devDependencies": {
+    "@kaiko/sqlite": "workspace:*"
   }
 }

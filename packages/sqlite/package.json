@@ -1,0 +1,14 @@
+{
+  "name": "@kaiko/sqlite",
+  "private": true,
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@kaiko/application": "workspace:*",
+    "@kaiko/lineage": "workspace:*",
+    "@kaiko/review": "workspace:*"
+  }
+}
