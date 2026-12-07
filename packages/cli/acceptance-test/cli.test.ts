@@ -1,0 +1,41 @@
+import { spawn } from 'node:child_process';
+import { join } from 'node:path';
+import { describe, expect, test } from 'vitest';
+
+const root = join(import.meta.dirname, '../../..');
+
+/** Starts `kaiko` with the given arguments and resolves the URL it prints. */
+const start = (args: readonly string[]) => {
+  const child = spawn(join(root, 'node_modules/.bin/tsx'), [
+    join(root, 'packages/cli/src/cli.ts'),
+    ...args,
+  ]);
+  const url = new Promise<string>((resolve, reject) => {
+    let output = '';
+    child.stdout.setEncoding('utf8').on('data', (chunk: string) => {
+      output += chunk;
+      const match = /https?:\/\/\S+/.exec(output);
+      if (match !== null) {
+        resolve(match[0]);
+      }
+    });
+    child.on('exit', (code) => reject(new Error(`kaiko exited with ${code}`)));
+  });
+  return { child, url };
+};
+
+describe('kaiko', () => {
+  test('REQ-CLI-START: starts the app server and shows the URL of the Web UI', async () => {
+    const { child, url } = start(['--no-open']);
+    try {
+      const response = await fetch(await url);
+      expect(response.status).toBe(200);
+      expect(response.headers.get('content-type')).toContain('text/html');
+    } finally {
+      child.kill();
+    }
+  });
+
+  test.todo('REQ-CLI-START: opens the Web UI in the default browser');
+  test.todo('REQ-CLI-START: chooses the target to show with local, local mainline or commits');
+});

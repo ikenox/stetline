@@ -10,7 +10,7 @@ Kaiko の全体像と、それを成り立たせる制約。各コンポーネ�
 CLI: kaiko  ────────────────────────▶│ アプリサーバー（packages/server）       │
                                      │  ・HTTP（127.0.0.1、トークン付き）で     │──▶ Web UI（packages/web）
 MCP: kaiko mcp ─▶ MCP の層 ─────────▶│    Web UI を配信し、API を提供する      │     ブラウザペイン / 普段のブラウザ
-   （packages/kaiko、標準入出力）    │  ・レビュー（packages/application）     │
+   （packages/cli、標準入出力）      │  ・レビュー（packages/application）     │
         ▲                            │  ・diff の取得元: 手元の git            │
         │ MCP のツールの契約          │  ・コメントの送り先: 待ち行列 など      │
 mod（packages/claude-plugin）        └────────────────────────────────────────┘
@@ -28,7 +28,7 @@ mod（packages/claude-plugin）        └────────────�
 | `packages/git`           | 手元の git を取得元にするアダプタ                                                | なし（git はポート経由） |
 | `packages/server`        | アプリサーバー。application と取得元を組み立て、HTTP で Web UI と API を提供する | Node.js                  |
 | `packages/web`           | Web UI                                                                           | ブラウザ                 |
-| `packages/kaiko`         | 入口（CLI と MCP）。npm に `kaiko` として公開する                                | Node.js                  |
+| `packages/cli`           | 入口（CLI と MCP）。npm に `kaiko` として公開する                                | Node.js                  |
 | `packages/claude-plugin` | Claude Code 向けのアダプタ（mod と `.mcp.json`）                                 | Claude Code の mod       |
 
 ## 制約
@@ -48,4 +48,4 @@ mod（packages/claude-plugin）        └────────────�
 - **取得元のアダプタは、取得元ごとのパッケージにする。** アダプタは `application` のポートを実装し、`review` は使わない。
 - **内部パッケージは、ビルドせずにソースのまま参照する。** エディタで依存先のソースに飛べ、パッケージをまたいで名前を変えられ、依存先を変えたら型チェック・テスト・lint がビルドなしで追従するようにするため。
 - **パッケージの外のファイルを、相対パスで import しない。** `package.json` に書いた依存だけがパッケージをまたぐ経路になるようにするため。
-- **npm に公開するのは `kaiko` だけで、ほかのパッケージはそこにバンドルする。**
+- **npm に公開するのは `packages/cli`（npm の名前は `kaiko`）だけで、ほかのパッケージはそこにバンドルする。**

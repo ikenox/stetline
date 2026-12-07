@@ -1,0 +1,18 @@
+{
+  "name": "kaiko",
+  "private": true,
+  "bin": {
+    "kaiko": "./src/cli.ts"
+  },
+  "type": "module",
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "catalog:",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@kaiko/server": "workspace:*"
+  },
+  "engines": {
+    "node": ">=22.4"
+  }
+}
