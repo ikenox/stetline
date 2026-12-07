@@ -4,7 +4,7 @@
   "author": "Naoto Ikeno",
   "type": "module",
   "scripts": {
-    "test": "vitest run --coverage",
+    "test": "pnpm --filter @kaiko/web build && vitest run --coverage",
     "test:watch": "vitest",
     "dev": "tsx watch packages/cli/src/cli.ts",
     "dev:web": "pnpm --filter @kaiko/web exec vite build --watch",

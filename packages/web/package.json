@@ -11,7 +11,10 @@
   },
   "devDependencies": {
     "@kaiko/api": "workspace:*",
+    "@kaiko/git": "workspace:*",
+    "@kaiko/server": "workspace:*",
     "@orpc/client": "^1.17.0",
+    "playwright": "^1.65.1",
     "vite": "catalog:",
     "vite-plugin-solid": "2.11.17"
   }

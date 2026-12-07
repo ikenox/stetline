@@ -1,0 +1,9 @@
+{
+  "extends": "../../../tsconfig.base.json",
+  "compilerOptions": {
+    // These tests start the app server in Node and drive the page in a browser.
+    "lib": ["ESNext", "DOM"],
+    "types": ["node"]
+  },
+  "include": ["${configDir}"]
+}

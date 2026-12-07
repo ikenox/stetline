@@ -6,5 +6,5 @@
     "jsx": "preserve",
     "jsxImportSource": "solid-js"
   },
-  "include": ["${configDir}/src", "${configDir}/acceptance-test", "${configDir}/vite.config.ts"]
+  "include": ["${configDir}/src", "${configDir}/vite.config.ts"]
 }

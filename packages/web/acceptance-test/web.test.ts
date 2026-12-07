@@ -1,16 +1,119 @@
-import { describe, test } from 'vitest';
+import { GitFixture, lines } from '@kaiko/git/test-support';
+import { startServer } from '@kaiko/server';
+import type { KaikoServer } from '@kaiko/server';
+import { chromium } from 'playwright';
+import type { Browser, Locator, Page } from 'playwright';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 
-// These run against the real app server in a browser (Playwright), which is not set up yet.
-describe('Web UI', () => {
-  test.todo(
-    'REQ-WEB-DIFF-VIEW: shows two line-number columns, colored changes and full hunk headers',
-  );
+// The Web UI's requirements, checked in a real browser against a real app server. The Web UI
+// must be built first (`pnpm test` does it).
+
+let browser: Browser;
+let repo: GitFixture;
+let server: KaikoServer;
+let page: Page;
+
+beforeAll(async () => {
+  browser = await chromium.launch();
+});
+
+afterAll(async () => {
+  await browser.close();
+});
+
+beforeEach(async () => {
+  repo = new GitFixture();
+  repo.setMainline(repo.commit('base', { 'a.ts': lines('a', 10) }));
+  repo.git('checkout', '--quiet', '-b', 'feature');
+  repo.commit('change', { 'a.ts': ['a1', 'A2', ...lines('a', 10).slice(2)], 'b.ts': ['b1'] });
+  server = await startServer({ cwd: repo.dir });
+  page = await browser.newPage();
+  await page.goto(server.url);
+  await page.locator('nav.files').getByText('a.ts').waitFor();
+});
+
+afterEach(async () => {
+  await page.close();
+  await server.close();
+  repo.dispose();
+});
+
+const row = (kind: 'add' | 'del' | 'context', text: string): Locator =>
+  page.locator(`tr.${kind}`, { hasText: text });
+
+const backgroundOf = (locator: Locator): Promise<unknown> =>
+  locator.evaluate((element) => getComputedStyle(element).backgroundColor);
+
+const fileProgress = (path: string): Promise<string | null> =>
+  page.locator('nav.files button', { hasText: path }).locator('.progress').textContent();
+
+describe('Web UI', { timeout: 30_000 }, () => {
+  test('REQ-WEB-DIFF-VIEW: shows two line-number columns, colored changes and full hunk headers', async () => {
+    await expect(page.locator('tr.hunk code').first().textContent()).resolves.toBe(
+      '@@ -1,5 +1,5 @@',
+    );
+    const added = row('add', 'A2');
+    await expect(added.locator('td.line').allTextContents()).resolves.toEqual(['', '2']);
+    await expect(row('del', 'a2').locator('td.line').allTextContents()).resolves.toEqual(['2', '']);
+    const context = row('context', 'a1');
+    await expect(backgroundOf(added)).resolves.not.toBe(await backgroundOf(context));
+    await expect(backgroundOf(row('del', 'a2'))).resolves.not.toBe(await backgroundOf(added));
+  });
+
+  test('REQ-WEB-FILE-NAV: lists the files with their progress and shows the one chosen', async () => {
+    await expect(page.locator('nav.files .path').allTextContents()).resolves.toEqual([
+      'a.ts',
+      'b.ts',
+    ]);
+    await expect(fileProgress('a.ts')).resolves.toBe('0/2');
+    await page.locator('nav.files button', { hasText: 'b.ts' }).click();
+    await expect(page.locator('.file-header').textContent()).resolves.toContain('b.ts');
+    await row('add', 'b1').waitFor();
+  });
+
+  test('REQ-WEB-CLICK: toggles a line on click and a range on shift-click', async () => {
+    await row('del', 'a2').click();
+    await page.locator('tr.del.reviewed', { hasText: 'a2' }).waitFor();
+    await expect(fileProgress('a.ts')).resolves.toBe('1/2');
+
+    await row('del', 'a2').click();
+    await page.locator('tr.del:not(.reviewed)', { hasText: 'a2' }).waitFor();
+
+    await row('del', 'a2').click();
+    await row('add', 'A2').click({ modifiers: ['Shift'] });
+    await page.locator('tr.add.reviewed', { hasText: 'A2' }).waitFor();
+    await expect(fileProgress('a.ts')).resolves.toBe('2/2');
+  });
+
+  test('REQ-WEB-LINE-VISUAL: marks reviewed lines and leaves the others plain', async () => {
+    await row('add', 'A2').click();
+    const reviewed = page.locator('tr.add.reviewed', { hasText: 'A2' });
+    await reviewed.waitFor();
+    await expect(reviewed.locator('td.mark').textContent()).resolves.toBe('✓');
+    await expect(row('del', 'a2').locator('td.mark').textContent()).resolves.toBe('');
+    await expect(
+      reviewed.evaluate((element) => getComputedStyle(element).opacity),
+    ).resolves.not.toBe('1');
+  });
+
+  test.todo('REQ-WEB-LINE-VISUAL: marks untrackable lines and does not let them be checked');
+
+  test('REQ-WEB-HUNK-CONTROL: toggles a whole hunk from its header', async () => {
+    await page.getByRole('button', { name: 'Toggle hunk' }).click();
+    await expect.poll(() => fileProgress('a.ts')).toBe('2/2');
+    await page.getByRole('button', { name: 'Toggle hunk' }).click();
+    await expect.poll(() => fileProgress('a.ts')).toBe('0/2');
+  });
+
+  test('REQ-WEB-REFRESH: shows edits to the working tree after reloading', async () => {
+    await page.getByRole('button', { name: 'Uncommitted changes' }).click();
+    await page.getByText('No changes.').waitFor();
+    repo.write({ 'c.ts': ['c1'] });
+    await page.getByRole('button', { name: 'Refresh' }).click();
+    await row('add', 'c1').waitFor();
+  });
+
   test.todo('REQ-WEB-LAYOUT: switches between unified and split layouts');
-  test.todo('REQ-WEB-FILE-NAV: lists files with their progress');
-  test.todo('REQ-WEB-REFRESH: reloads the review');
-  test.todo('REQ-WEB-LINE-VISUAL: shows reviewed, unreviewed and untrackable lines apart');
-  test.todo('REQ-WEB-CLICK: toggles a line on click and a range on shift-click');
-  test.todo('REQ-WEB-HUNK-CONTROL: toggles a whole hunk from its header');
   test.todo('REQ-WEB-COMMENT: writes comments on a range and sends them');
   test.todo('REQ-WEB-NO-ADAPTER: shows how to have the agent fetch comments without an adapter');
   test.todo('REQ-WEB-SESSION-ENDED: shows that the session ended and stops accepting input');
