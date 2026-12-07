@@ -114,7 +114,34 @@ describe('Web UI', { timeout: 30_000 }, () => {
   });
 
   test.todo('REQ-WEB-LAYOUT: switches between unified and split layouts');
-  test.todo('REQ-WEB-COMMENT: writes comments on a range and sends them');
+  test('REQ-WEB-COMMENT: writes comments on a range, keeps them as drafts and sends them together', async () => {
+    const commentOn = (locator: Locator) =>
+      locator.getByRole('button', { name: 'Comment on this line' });
+    await row('del', 'a2').hover();
+    await commentOn(row('del', 'a2')).click();
+    await row('add', 'A2').hover();
+    await commentOn(row('add', 'A2')).click({ modifiers: ['Shift'] });
+    await page.getByLabel('Comment', { exact: true }).fill('Why rename a2?');
+    await page.getByRole('button', { name: 'Add comment' }).click();
+    await page.locator('tr.comment', { hasText: 'Why rename a2?' }).waitFor();
+
+    await row('context', 'a3').first().hover();
+    await commentOn(row('context', 'a3').first()).click();
+    await page.getByLabel('Comment', { exact: true }).fill('And this?');
+    await page.getByRole('button', { name: 'Add comment' }).click();
+    const panel = page.getByRole('region', { name: 'Comments' });
+    await panel.getByText('2 draft comments').waitFor();
+    expect(server.feedback.take()).toEqual([]);
+
+    await panel.getByRole('button', { name: 'Put in the prompt box' }).click();
+    await panel.getByText('0 draft comments').waitFor();
+    const [feedback, ...rest] = server.feedback.take();
+    expect(rest).toEqual([]);
+    expect(feedback?.mode).toBe('fill');
+    expect(feedback?.text).toContain('Why rename a2?');
+    expect(feedback?.text).toContain('And this?');
+    await expect(panel.locator('li.sent').count()).resolves.toBe(2);
+  });
   test.todo('REQ-WEB-NO-ADAPTER: shows how to have the agent fetch comments without an adapter');
   test.todo('REQ-WEB-SESSION-ENDED: shows that the session ended and stops accepting input');
 });

@@ -1,6 +1,7 @@
 import { startServer } from '@kaiko/server';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
+import { z } from 'zod';
 
 /**
  * Starts the app server and serves its tools over MCP on stdin and stdout. Nothing else may write
@@ -18,6 +19,30 @@ export const runMcp = async (version: string): Promise<void> => {
         'Returns the URL of the Kaiko Web UI, where the user reviews the diff line by line and writes comments.',
     },
     () => ({ content: [{ type: 'text', text: app.url }] }),
+  );
+
+  mcp.registerTool(
+    'kaiko_take_feedback',
+    {
+      title: 'Take Kaiko feedback',
+      description:
+        'Waits until review comments are sent from the Kaiko Web UI and returns them, with how the sender wants them delivered ("fill": put in the prompt box as a draft; "submit": send as a prompt). Returns an empty list when none arrive within the wait.',
+      inputSchema: {
+        wait_seconds: z
+          .number()
+          .min(0)
+          .max(55)
+          .optional()
+          .describe('How long to wait for feedback. Defaults to 20.'),
+      },
+    },
+    async ({ wait_seconds: waitSeconds }) => {
+      const feedback = await app.feedback.waitAndTake((waitSeconds ?? 20) * 1000);
+      return {
+        content: [{ type: 'text', text: JSON.stringify({ feedback }) }],
+        structuredContent: { feedback: feedback.map((item) => ({ ...item })) },
+      };
+    },
   );
 
   const transport = new StdioServerTransport();
