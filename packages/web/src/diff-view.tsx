@@ -1,77 +1,166 @@
-import type { File, Row } from '@kaiko/api';
-import { For, Index } from 'solid-js';
+import type { Comment, File, Row } from '@kaiko/api';
+import { createSignal, For, Index, Show } from 'solid-js';
+
+/** Rows `first ..= last` of the file being commented on. */
+export type CommentRange = { readonly first: number; readonly last: number };
 
 type Props = {
   readonly file: File;
   /** The row a shift-click extends a range from, if it is in this file. */
   readonly anchorRow: number | undefined;
-  onRowClick(row: number, shift: boolean): void;
-  onHunkToggle(hunk: number): void;
+  /** Comments placed on rows of this file. */
+  readonly comments: readonly Comment[];
+  /** The range a new comment is being written on, if it is in this file. */
+  readonly composing: CommentRange | undefined;
+  readonly onRowClick: (row: number, shift: boolean) => void;
+  readonly onHunkToggle: (hunk: number) => void;
+  readonly onCommentClick: (row: number, shift: boolean) => void;
+  readonly onCommentAdd: (body: string) => void;
+  readonly onCommentCancel: () => void;
+  readonly onCommentDelete: (id: string) => void;
 };
 
 const sign = (row: Row): string => (row.kind === 'add' ? '+' : row.kind === 'del' ? '-' : ' ');
 
-/** A file's diff in the unified layout: two line-number columns, the sign and the text. */
-export const DiffView = (props: Props) => (
-  <section class="diff">
-    <h2 class="file-header">
-      {props.file.path}
-      <span class="progress">
-        {props.file.progress.reviewed}/{props.file.progress.total}
-      </span>
-    </h2>
-    <table>
-      <colgroup>
-        <col class="mark" />
-        <col class="line" />
-        <col class="line" />
-        <col />
-      </colgroup>
-      <For each={props.file.hunks}>
-        {(hunk, hunkIndex) => (
-          <tbody>
-            <tr class="hunk">
-              <td colSpan={4}>
-                <button type="button" onClick={() => props.onHunkToggle(hunkIndex())}>
-                  Toggle hunk
-                </button>
-                <code>{hunk.header}</code>
-              </td>
-            </tr>
-            <Index each={props.file.rows.slice(hunk.firstRow, hunk.firstRow + hunk.rowCount)}>
-              {(row, offset) => {
-                const index = () => hunk.firstRow + offset;
-                return (
-                  <tr
-                    classList={{
-                      [row().kind]: true,
-                      reviewed: row().reviewed,
-                      untrackable: !row().trackable,
-                      checkable: row().checkable,
-                      anchor: props.anchorRow === index(),
-                    }}
-                    onClick={(event) => {
-                      if (row().checkable) {
-                        props.onRowClick(index(), event.shiftKey);
-                      }
-                    }}
-                  >
-                    <td class="mark">{row().reviewed ? '✓' : row().trackable ? '' : '?'}</td>
-                    <td class="line">{row().oldLine ?? ''}</td>
-                    <td class="line">{row().newLine ?? ''}</td>
-                    <td class="text">
-                      <code>
-                        {sign(row())}
-                        {row().text}
-                      </code>
-                    </td>
-                  </tr>
-                );
-              }}
-            </Index>
-          </tbody>
-        )}
-      </For>
-    </table>
-  </section>
+const Composer = (props: {
+  readonly onAdd: (body: string) => void;
+  readonly onCancel: () => void;
+}) => {
+  const [body, setBody] = createSignal('');
+  return (
+    <tr class="composer">
+      <td colSpan={5}>
+        <textarea
+          aria-label="Comment"
+          rows={3}
+          value={body()}
+          onInput={(event) => setBody(event.currentTarget.value)}
+          ref={(element) => queueMicrotask(() => element.focus())}
+        />
+        <div class="actions">
+          <button type="button" disabled={body().trim() === ''} onClick={() => props.onAdd(body())}>
+            Add comment
+          </button>
+          <button type="button" onClick={() => props.onCancel()}>
+            Cancel
+          </button>
+        </div>
+      </td>
+    </tr>
+  );
+};
+
+const CommentRow = (props: {
+  readonly comment: Comment;
+  readonly onDelete: (id: string) => void;
+}) => (
+  <tr class="comment">
+    <td colSpan={5}>
+      <div classList={{ 'comment-box': true, sent: props.comment.state === 'sent' }}>
+        <span class="state">{props.comment.state === 'sent' ? 'Sent' : 'Draft'}</span>
+        <p>{props.comment.body}</p>
+        <button type="button" onClick={() => props.onDelete(props.comment.id)}>
+          Delete
+        </button>
+      </div>
+    </td>
+  </tr>
 );
+
+/** A file's diff in the unified layout: two line-number columns, the sign and the text. */
+export const DiffView = (props: Props) => {
+  const commentsEndingAt = (row: number) =>
+    props.comments.filter(
+      (comment) => comment.location.kind === 'current' && comment.location.lastRow === row,
+    );
+  const inComposing = (row: number) =>
+    props.composing !== undefined && row >= props.composing.first && row <= props.composing.last;
+
+  return (
+    <section class="diff">
+      <h2 class="file-header">
+        {props.file.path}
+        <span class="progress">
+          {props.file.progress.reviewed}/{props.file.progress.total}
+        </span>
+      </h2>
+      <table>
+        <colgroup>
+          <col class="comment-col" />
+          <col class="mark" />
+          <col class="line" />
+          <col class="line" />
+          <col />
+        </colgroup>
+        <For each={props.file.hunks}>
+          {(hunk, hunkIndex) => (
+            <tbody>
+              <tr class="hunk">
+                <td colSpan={5}>
+                  <button type="button" onClick={() => props.onHunkToggle(hunkIndex())}>
+                    Toggle hunk
+                  </button>
+                  <code>{hunk.header}</code>
+                </td>
+              </tr>
+              <Index each={props.file.rows.slice(hunk.firstRow, hunk.firstRow + hunk.rowCount)}>
+                {(row, offset) => {
+                  const index = () => hunk.firstRow + offset;
+                  return (
+                    <>
+                      <tr
+                        classList={{
+                          [row().kind]: true,
+                          reviewed: row().reviewed,
+                          untrackable: !row().trackable,
+                          checkable: row().checkable,
+                          anchor: props.anchorRow === index(),
+                          composing: inComposing(index()),
+                        }}
+                        onClick={(event) => {
+                          if (row().checkable) {
+                            props.onRowClick(index(), event.shiftKey);
+                          }
+                        }}
+                      >
+                        <td class="comment-gutter">
+                          <button
+                            type="button"
+                            aria-label="Comment on this line"
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              props.onCommentClick(index(), event.shiftKey);
+                            }}
+                          >
+                            +
+                          </button>
+                        </td>
+                        <td class="mark">{row().reviewed ? '✓' : row().trackable ? '' : '?'}</td>
+                        <td class="line">{row().oldLine ?? ''}</td>
+                        <td class="line">{row().newLine ?? ''}</td>
+                        <td class="text">
+                          <code>
+                            {sign(row())}
+                            {row().text}
+                          </code>
+                        </td>
+                      </tr>
+                      <For each={commentsEndingAt(index())}>
+                        {(comment) => (
+                          <CommentRow comment={comment} onDelete={props.onCommentDelete} />
+                        )}
+                      </For>
+                      <Show when={props.composing?.last === index()}>
+                        <Composer onAdd={props.onCommentAdd} onCancel={props.onCommentCancel} />
+                      </Show>
+                    </>
+                  );
+                }}
+              </Index>
+            </tbody>
+          )}
+        </For>
+      </table>
+    </section>
+  );
+};
