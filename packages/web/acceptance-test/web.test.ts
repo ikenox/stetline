@@ -8,15 +8,6 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } fr
 // The Web UI's requirements, checked in a real browser against a real app server. The Web UI
 // must be built first (`pnpm test` does it).
 
-/**
- * The browser global that functions passed to `evaluate` call. They run in the page, but this
- * package is type-checked without the DOM library.
- */
-declare const getComputedStyle: (element: unknown) => {
-  readonly backgroundColor: string;
-  readonly opacity: string;
-};
-
 let browser: Browser;
 let repo: GitFixture;
 let server: KaikoServer;
