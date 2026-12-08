@@ -81,6 +81,10 @@ export const register: Register = (on) => {
     const url = textOf(await $.mcp.call(connected.server, 'kaiko_open'));
     try {
       await $.tool.call({ tool: 'mcp__Claude_Browser__preview_start', url });
+      // Opening a page does not bring the pane into view; show it so the person sees Kaiko.
+      await $.tool
+        .call({ tool: 'mcp__ccd_view__show_pane', pane: 'preview' })
+        .catch(() => undefined);
       return { text: `Opened Kaiko in the browser pane: ${url}` };
     } catch {
       await $.mcp.call(connected.server, 'kaiko_open', { open_browser: true });
