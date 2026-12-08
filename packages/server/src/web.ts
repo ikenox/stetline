@@ -27,6 +27,9 @@ export const startWebUi = async (server: HttpServer, base: string): Promise<WebU
     // Imports the config as it is (tsx, or Node's own type stripping), instead of bundling it
     // into a temporary file next to it.
     configLoader: 'native',
+    // Always the development build, also where NODE_ENV says otherwise (under Vitest, the config
+    // would leave out the Solid plugin).
+    mode: 'development',
     base,
     appType: 'spa',
     // The MCP server speaks on stdout; Vite logs info there, warnings and errors on stderr.

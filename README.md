@@ -47,6 +47,24 @@ mod も MCP サーバーも作業ツリーのコードで動く。mod は保存�
 
 プラグインのテストは `pnpm test:plugin`（`claude plugin test`）で回す。
 
+### 作業ツリーの Kaiko でレビューする（`/kaiko-dev`）
+
+`/kaiko` は、作業ツリーのセッションでもメインのチェックアウトのコードで動く（下の「Claude Code から使う」）。Claude Code は、プラグインの MCP サーバーをメインのチェックアウトで起動するため。デスクトップアプリには `--plugin-dir` もない。
+
+開発用のプラグイン `kaiko-dev`（`packages/claude-plugin-dev`）を入れると、`/kaiko-dev` で、セッションの作業ツリーのコードで動く Kaiko を開ける。作業ツリーで `tsx watch packages/cli/src/cli.ts --no-open --json` を起動し、出てきた URL をブラウザペインで開き、Web UI から送ったコメントをセッションに届ける。
+
+- Web UI は保存すると HMR で反映される。アプリサーバーなどは保存すると起動し直し、新しい URL が開き直される。
+- 作業ツリーに `pnpm install` してから使う。
+- もう一度 `/kaiko-dev` すると起動し直す。セッションを閉じると止まる。
+
+**そのブランチのコードを実行する**ので、自分で書いているブランチでだけ使う。他の人の変更は、ワークツリーにチェックアウトして `/kaiko` で見る（メインのチェックアウトにはチェックアウトしない。`/kaiko` そのものが、そのコードで動くことになる）。
+
+`kaiko-dev` は、リポジトリの設定では有効にしない。使う人が自分で入れる。
+
+```sh
+claude plugin install kaiko-dev@kaiko
+```
+
 ## Claude Code から使う
 
 このリポジトリを開いたセッションでは、[.claude/settings.json](.claude/settings.json) が `kaiko@kaiko` プラグインを有効にする。`/kaiko` でレビュー画面を開き、コメントはセッションの入力欄に届く。

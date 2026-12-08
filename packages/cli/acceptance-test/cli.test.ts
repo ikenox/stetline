@@ -1,6 +1,10 @@
-import { GitFixture } from '@kaiko/git/test-support';
+import type { ApiClient } from '@kaiko/api';
+import { GitFixture, lines } from '@kaiko/git/test-support';
+import { createORPCClient } from '@orpc/client';
+import { RPCLink } from '@orpc/client/fetch';
 import { spawn } from 'node:child_process';
 import { join } from 'node:path';
+import { createInterface } from 'node:readline';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 
 const root = join(import.meta.dirname, '../../..');
@@ -43,6 +47,32 @@ describe('kaiko', () => {
       const response = await fetch(await url);
       expect(response.status).toBe(200);
       expect(response.headers.get('content-type')).toContain('text/html');
+    } finally {
+      child.kill();
+    }
+  });
+
+  test('REQ-CLI-JSON: writes the URL, then each feedback sent from the Web UI, as JSON lines', async () => {
+    repo.setMainline(repo.commit('base', { 'a.ts': lines('a', 3) }));
+    repo.git('checkout', '--quiet', '-b', 'feature');
+    repo.commit('change', { 'a.ts': ['a1', 'A2', 'a3'] });
+    const child = spawn(
+      join(root, 'node_modules/.bin/tsx'),
+      [join(root, 'packages/cli/src/cli.ts'), '--no-open', '--json'],
+      { cwd: repo.dir },
+    );
+    try {
+      const output = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
+      const next = async (): Promise<string> => String((await output.next()).value);
+      const first = await next();
+      const url = /^\{"url":"(http:\/\/127\.0\.0\.1:\d+\/[^"]+)"\}$/.exec(first)?.[1];
+      expect(url).toBeDefined();
+      const api: ApiClient = createORPCClient(new RPCLink({ url: `${url}rpc` }));
+      await api.comments.add({ file: 0, first: 1, last: 1, body: 'Why this change?' });
+      await api.comments.submit({ mode: 'submit' });
+      const second: unknown = JSON.parse(await next());
+      expect(second).toMatchObject({ feedback: { mode: 'submit' } });
+      expect(JSON.stringify(second)).toContain('Why this change?');
     } finally {
       child.kill();
     }

@@ -14,7 +14,17 @@ let page: Page;
 
 beforeAll(async () => {
   browser = await chromium.launch();
-});
+  // The app server serves the Web UI from its source with Vite, which prepares the page's
+  // dependencies on the first load; load it once here so that each test starts from a quick load.
+  const warm = new GitFixture();
+  const warmServer = await startServer({ cwd: warm.dir });
+  const warmPage = await browser.newPage();
+  await warmPage.goto(warmServer.url);
+  await warmPage.getByRole('button', { name: 'File tree' }).waitFor();
+  await warmPage.close();
+  await warmServer.close();
+  warm.dispose();
+}, 60_000);
 
 afterAll(async () => {
   await browser.close();

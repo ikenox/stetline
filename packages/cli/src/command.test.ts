@@ -4,11 +4,19 @@ import { parseCommand } from './command';
 
 describe('parseCommand', () => {
   test('starts the app server and opens the browser by default', () => {
-    expect(parseCommand([])).toEqual({ kind: 'start', open: true });
+    expect(parseCommand([])).toEqual({ kind: 'start', open: true, json: false });
   });
 
   test('--no-open starts without opening the browser', () => {
-    expect(parseCommand(['--no-open'])).toEqual({ kind: 'start', open: false });
+    expect(parseCommand(['--no-open'])).toEqual({ kind: 'start', open: false, json: false });
+  });
+
+  test('--json writes the URL and the feedback as JSON lines', () => {
+    expect(parseCommand(['--no-open', '--json'])).toEqual({
+      kind: 'start',
+      open: false,
+      json: true,
+    });
   });
 
   test('mcp serves MCP tools', () => {

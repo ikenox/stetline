@@ -7,6 +7,11 @@
       "name": "kaiko",
       "source": "./packages/claude-plugin",
       "description": "Review a diff line by line in Kaiko, and get the review comments into this session."
+    },
+    {
+      "name": "kaiko-dev",
+      "source": "./packages/claude-plugin-dev",
+      "description": "For developing Kaiko: /kaiko-dev runs Kaiko from the session's working tree, so the review screen is the code being written."
     }
   ]
 }

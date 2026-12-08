@@ -1,0 +1,8 @@
+{
+  "name": "@kaiko/claude-plugin-dev",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "claude plugin test ."
+  }
+}
