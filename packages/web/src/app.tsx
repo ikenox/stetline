@@ -1,5 +1,6 @@
-import type { Review, Target } from '@kaiko/api';
-import { createSignal, For, Show } from 'solid-js';
+import type { FileDiff, Review, ReviewChange, Target } from '@kaiko/api';
+import { batch, createEffect, createSignal, For, Show } from 'solid-js';
+import { createStore, reconcile } from 'solid-js/store';
 
 import { api } from './api';
 import { CommentsPanel } from './comments-panel';
@@ -14,28 +15,128 @@ const TARGETS: readonly { readonly label: string; readonly target: Target }[] = 
 const sameTarget = (a: Target, b: Target): boolean => JSON.stringify(a) === JSON.stringify(b);
 
 export const App = () => {
-  const [review, setReview] = createSignal<Review>();
+  // The review without rows, and the rows of the files loaded so far. Both are stores updated in
+  // place, so a call redraws only what it changed.
+  const [state, setState] = createStore<{ review?: Review }>({});
+  const review = () => state.review;
+  const [diffs, setDiffs] = createStore<Record<number, FileDiff | undefined>>({});
+  // Whether each loaded row is reviewed, apart from the rows so that a toggle touches one flag.
+  const [reviewed, setReviewed] = createStore<Record<number, boolean[]>>({});
   const [error, setError] = createSignal<string>();
   const [selected, setSelected] = createSignal(0);
+  /** The row a shift-click extends a range from: the last row clicked without shift. */
+  const [anchor, setAnchor] = createSignal<{ readonly file: number; readonly row: number }>();
   /** The range a new comment is being written on: where the "+" was clicked, extended by shift. */
   const [composing, setComposing] = createSignal<{ readonly file: number } & CommentRange>();
 
-  /** Runs an API call and shows the review it returns, or its error. */
-  const run = async (call: () => Promise<Review>) => {
+  const fail = (thrown: unknown) =>
+    setError(thrown instanceof Error ? thrown.message : String(thrown));
+
+  /**
+   * Runs a call that returns the review. With `reload`, the target's rows may have changed
+   * (another target, a refresh, a reset), so loaded rows are dropped and loaded again.
+   */
+  const run = async (call: () => Promise<Review>, options: { readonly reload?: boolean } = {}) => {
     try {
-      setReview(await call());
+      const next = await call();
+      if (options.reload === true) {
+        setAnchor(undefined);
+        setDiffs(reconcile({}));
+        setReviewed(reconcile({}));
+      }
+      setState('review', reconcile(next));
       setError(undefined);
     } catch (thrown) {
-      setError(thrown instanceof Error ? thrown.message : String(thrown));
+      fail(thrown);
     }
   };
-  void run(() => api.review.get());
+
+  /** Runs a mark and updates only the rows it changed. */
+  const toggle = async (call: () => Promise<ReviewChange>) => {
+    try {
+      const { review: next, changes } = await call();
+      setState('review', reconcile(next));
+      batch(() => {
+        for (const change of changes) {
+          if (reviewed[change.file] === undefined) {
+            continue;
+          }
+          for (let row = change.first; row <= change.last; row++) {
+            setReviewed(change.file, row, change.reviewed);
+          }
+        }
+      });
+      setError(undefined);
+    } catch (thrown) {
+      fail(thrown);
+    }
+  };
+
+  void run(() => api.review.get(), { reload: true });
+
+  // Loads the rows of the file shown, once per review.
+  createEffect(() => {
+    const file = selected();
+    if (review()?.files[file] !== undefined && diffs[file] === undefined) {
+      api.review
+        .file({ file })
+        .then((diff) => {
+          setReviewed(
+            file,
+            diff.rows.map((row) => row.reviewed),
+          );
+          setDiffs(file, diff);
+        })
+        .catch(fail);
+    }
+  });
 
   const current = () => review()?.files[selected()];
   const commentsOf = (file: number) =>
     (review()?.comments ?? []).filter(
       (comment) => comment.location.kind === 'current' && comment.location.file === file,
     );
+  const isRowReviewed = (file: number, row: number) => reviewed[file]?.[row] ?? false;
+
+  /**
+   * A click on a change line toggles it and makes it the anchor; a shift-click sets every change
+   * line from the anchor (in the same file) to the clicked line's new state.
+   */
+  const clickRow = (row: number, shift: boolean) => {
+    const file = selected();
+    const reviewedNow = !isRowReviewed(file, row);
+    const from = anchor();
+    if (shift && from !== undefined && from.file === file) {
+      const first = Math.min(from.row, row);
+      const last = Math.max(from.row, row);
+      void toggle(() => api.review.mark({ file, first, last, reviewed: reviewedNow }));
+      return;
+    }
+    setAnchor({ file, row });
+    void toggle(() => api.review.mark({ file, first: row, last: row, reviewed: reviewedNow }));
+  };
+
+  /** Clears a hunk whose change lines are all reviewed, and marks every change line otherwise. */
+  const toggleHunk = (hunkIndex: number) => {
+    const file = selected();
+    const hunk = diffs[file]?.hunks[hunkIndex];
+    const rows = diffs[file]?.rows;
+    if (hunk === undefined || rows === undefined) {
+      return;
+    }
+    const last = hunk.firstRow + hunk.rowCount - 1;
+    let allReviewed = true;
+    let anyCheckable = false;
+    for (let row = hunk.firstRow; row <= last; row++) {
+      if (rows[row]?.checkable === true && rows[row]?.trackable === true) {
+        anyCheckable = true;
+        allReviewed &&= isRowReviewed(file, row);
+      }
+    }
+    const reviewedNow = !(anyCheckable && allReviewed);
+    void toggle(() => api.review.mark({ file, first: hunk.firstRow, last, reviewed: reviewedNow }));
+  };
+
   const startOrExtendComment = (row: number, shift: boolean) => {
     const file = selected();
     const started = composing();
@@ -66,14 +167,17 @@ export const App = () => {
               onClick={() => {
                 setSelected(0);
                 setComposing(undefined);
-                void run(() => api.review.open({ target: choice.target }));
+                void run(() => api.review.open({ target: choice.target }), { reload: true });
               }}
             >
               {choice.label}
             </button>
           )}
         </For>
-        <button type="button" onClick={() => void run(() => api.review.refresh())}>
+        <button
+          type="button"
+          onClick={() => void run(() => api.review.refresh(), { reload: true })}
+        >
           Refresh
         </button>
         <span class="label">{review()?.label}</span>
@@ -115,13 +219,11 @@ export const App = () => {
           {(file) => (
             <DiffView
               file={file()}
-              anchorRow={review()?.anchor?.file === selected() ? review()?.anchor?.row : undefined}
-              onRowClick={(row, shift) =>
-                void run(() => api.review.click({ file: selected(), row, shift }))
-              }
-              onHunkToggle={(hunk) =>
-                void run(() => api.review.toggleHunk({ file: selected(), hunk }))
-              }
+              diff={diffs[selected()]}
+              isReviewed={(row) => reviewed[selected()]?.[row] ?? false}
+              anchorRow={anchor()?.file === selected() ? anchor()?.row : undefined}
+              onRowClick={clickRow}
+              onHunkToggle={toggleHunk}
               comments={commentsOf(selected())}
               composing={composing()?.file === selected() ? composing() : undefined}
               onCommentClick={startOrExtendComment}

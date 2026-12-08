@@ -11,14 +11,7 @@ import type { Comment, CommentLocation } from '@kaiko/review';
 import { createComment, locateComment } from '@kaiko/review';
 import { formatFeedback } from '@kaiko/review';
 import type { Progress, Reviewed } from '@kaiko/review';
-import {
-  applyRange,
-  checkableKeys,
-  fileProgress,
-  setKeys,
-  toggleHunk,
-  toggleRow,
-} from '@kaiko/review';
+import { checkableKeys, markRows, fileProgress, setKeys } from '@kaiko/review';
 
 import { DiffCache } from './diff-cache';
 import type { Clock, FeedbackSink, LocalRepository, ReviewStore } from './ports';
@@ -72,7 +65,6 @@ export class ReviewSession {
   #loaded: Loaded;
   #reviewed: Reviewed;
   #comments: Comment[];
-  #anchor: { readonly file: number; readonly row: number } | undefined;
   #nextCommentId = 0;
 
   private constructor(
@@ -131,10 +123,6 @@ export class ReviewSession {
     return errors;
   }
 
-  get anchor(): { readonly file: number; readonly row: number } | undefined {
-    return this.#anchor;
-  }
-
   progress(fileIndex: number): Progress {
     return fileProgress(this.#reviewed, this.#file(fileIndex));
   }
@@ -147,33 +135,19 @@ export class ReviewSession {
   }
 
   /**
-   * A click on a change line (REQ-APP-RANGE-ANCHOR, REQ-APP-RANGE-SHIFT). Without `shift`, toggles the line
-   * and makes it the anchor. With `shift` and an anchor in the same file, applies the range.
+   * Marks the change lines among rows `first ..= last` of a file as reviewed, or clears them
+   * (REQ-APP-MARK).
    */
-  async clickRow(
-    fileIndex: number,
-    row: number,
-    options: { readonly shift?: boolean } = {},
-  ): Promise<void> {
-    const file = this.#file(fileIndex);
-    if (options.shift === true && this.#anchor !== undefined && this.#anchor.file === fileIndex) {
-      await this.#setReviewed(applyRange(this.#reviewed, file, this.#anchor.row, row));
-    } else {
-      await this.#setReviewed(toggleRow(this.#reviewed, file, row));
-      this.#anchor = { file: fileIndex, row };
-    }
-  }
-
-  /** REQ-APP-HUNK-TOGGLE. */
-  async toggleHunk(fileIndex: number, hunkIndex: number): Promise<void> {
-    await this.#setReviewed(toggleHunk(this.#reviewed, this.#file(fileIndex), hunkIndex));
+  async mark(fileIndex: number, first: number, last: number, reviewed: boolean): Promise<void> {
+    await this.#setReviewed(
+      markRows(this.#reviewed, this.#file(fileIndex), { first, last }, reviewed),
+    );
   }
 
   /** REQ-APP-RESET: clears the review state of every change line of the target. */
   async reset(): Promise<void> {
     const keys = this.#loaded.files.flatMap((file) => checkableKeys(file.rows));
     await this.#setReviewed(setKeys(this.#reviewed, keys, false));
-    this.#anchor = undefined;
   }
 
   /** REQ-APP-COMMENT-RANGE: adds a draft comment on rows `first ..= last` of a file. */
@@ -234,7 +208,6 @@ export class ReviewSession {
     this.#loaded = await load(this.#deps, this.#spec, now);
     this.#reviewed = await this.#deps.store.reviewedKeys();
     this.#comments = await this.#deps.store.comments(this.#loaded.worktree);
-    this.#anchor = undefined;
     await this.#touchDisplayed(now);
   }
 

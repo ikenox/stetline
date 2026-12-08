@@ -1,11 +1,15 @@
-import type { Comment, File, Row } from '@kaiko/api';
+import type { Comment, FileDiff, FileSummary, Row } from '@kaiko/api';
 import { createSignal, For, Index, Show } from 'solid-js';
 
 /** Rows `first ..= last` of the file being commented on. */
 export type CommentRange = { readonly first: number; readonly last: number };
 
 type Props = {
-  readonly file: File;
+  readonly file: FileSummary;
+  /** The file's rows, once loaded. */
+  readonly diff: FileDiff | undefined;
+  /** Whether a row is reviewed now (the rows carry the state they were loaded with). */
+  readonly isReviewed: (row: number) => boolean;
   /** The row a shift-click extends a range from, if it is in this file. */
   readonly anchorRow: number | undefined;
   /** Comments placed on rows of this file. */
@@ -92,7 +96,7 @@ export const DiffView = (props: Props) => {
           <col class="line" />
           <col />
         </colgroup>
-        <For each={props.file.hunks}>
+        <For each={props.diff?.hunks ?? []}>
           {(hunk, hunkIndex) => (
             <tbody>
               <tr class="hunk">
@@ -103,7 +107,9 @@ export const DiffView = (props: Props) => {
                   <code>{hunk.header}</code>
                 </td>
               </tr>
-              <Index each={props.file.rows.slice(hunk.firstRow, hunk.firstRow + hunk.rowCount)}>
+              <Index
+                each={(props.diff?.rows ?? []).slice(hunk.firstRow, hunk.firstRow + hunk.rowCount)}
+              >
                 {(row, offset) => {
                   const index = () => hunk.firstRow + offset;
                   return (
@@ -111,7 +117,7 @@ export const DiffView = (props: Props) => {
                       <tr
                         classList={{
                           [row().kind]: true,
-                          reviewed: row().reviewed,
+                          reviewed: props.isReviewed(index()),
                           untrackable: !row().trackable,
                           checkable: row().checkable,
                           anchor: props.anchorRow === index(),
@@ -135,7 +141,9 @@ export const DiffView = (props: Props) => {
                             +
                           </button>
                         </td>
-                        <td class="mark">{row().reviewed ? '✓' : row().trackable ? '' : '?'}</td>
+                        <td class="mark">
+                          {props.isReviewed(index()) ? '✓' : row().trackable ? '' : '?'}
+                        </td>
                         <td class="line">{row().oldLine ?? ''}</td>
                         <td class="line">{row().newLine ?? ''}</td>
                         <td class="text">

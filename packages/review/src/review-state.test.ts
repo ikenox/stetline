@@ -2,16 +2,14 @@ import type { DisplayedFile, Row } from '@kaiko/lineage';
 import { describe, expect, test } from 'vitest';
 
 import {
-  applyRange,
   checkableKeys,
   fileProgress,
   isCheckable,
   isFileComplete,
   isReviewed,
+  markRows,
   RowOutOfRangeError,
   setKeys,
-  toggleHunk,
-  toggleRow,
 } from './review-state';
 
 const add = (key: string | null): Row => ({
@@ -68,55 +66,44 @@ describe('setKeys', () => {
   });
 });
 
-describe('toggleRow', () => {
-  test('REQ-APP-LINE-TOGGLE: toggles a change line', () => {
-    const once = toggleRow(new Set(), file, 1);
-    expect([...once]).toEqual(['a']);
-    expect([...toggleRow(once, file, 1)]).toEqual([]);
+describe('markRows', () => {
+  test('REQ-APP-MARK: marks and clears the change lines of a range', () => {
+    const marked = markRows(new Set(), file, { first: 1, last: 6 }, true);
+    expect([...marked].toSorted()).toEqual(['a', 'b', 'c', 'd']);
+    expect([...markRows(marked, file, { first: 2, last: 4 }, false)].toSorted()).toEqual([
+      'a',
+      'd',
+    ]);
+  });
+
+  test('REQ-APP-MARK: a range of one row marks that row', () => {
+    expect([...markRows(new Set(), file, { first: 1, last: 1 }, true)]).toEqual(['a']);
   });
 
   test('leaves context and untrackable lines as they are', () => {
-    expect(toggleRow(new Set(), file, 0).size).toBe(0);
-    expect(toggleRow(new Set(), file, 5).size).toBe(0);
+    expect(markRows(new Set(), file, { first: 0, last: 0 }, true).size).toBe(0);
+    expect(markRows(new Set(), file, { first: 5, last: 5 }, true).size).toBe(0);
   });
 
-  test('throws for a row out of range', () => {
-    expect(() => toggleRow(new Set(), file, 99)).toThrow(RowOutOfRangeError);
-  });
-});
-
-describe('applyRange', () => {
-  test('REQ-APP-RANGE-SHIFT: sets the range to the new state of the clicked line', () => {
-    expect([...applyRange(new Set(), file, 1, 6)].toSorted()).toEqual(['a', 'b', 'c', 'd']);
-    expect([...applyRange(new Set(['a', 'b', 'c', 'd']), file, 1, 4)]).toEqual(['d']);
+  test('keeps lines that are already in the asked state, without mutating the input', () => {
+    const original = new Set(['a']);
+    expect([...markRows(original, file, { first: 1, last: 2 }, true)].toSorted()).toEqual([
+      'a',
+      'b',
+    ]);
+    expect([...original]).toEqual(['a']);
   });
 
-  test('REQ-APP-RANGE-SHIFT: works when the target is above the anchor', () => {
-    expect([...applyRange(new Set(), file, 4, 2)].toSorted()).toEqual(['b', 'c']);
-  });
-
-  test('REQ-APP-RANGE-SHIFT: follows the target even when the range is mixed', () => {
-    expect([...applyRange(new Set(['a']), file, 1, 2)].toSorted()).toEqual(['a', 'b']);
-    expect([...applyRange(new Set(['b']), file, 1, 2)]).toEqual([]);
-  });
-
-  test('REQ-APP-RANGE-FILE-SCOPE: rejects rows outside the file', () => {
-    expect(() => applyRange(new Set(), file, 1, 7)).toThrow(RowOutOfRangeError);
-    expect(() => applyRange(new Set(), file, -1, 2)).toThrow(RowOutOfRangeError);
-  });
-});
-
-describe('toggleHunk', () => {
-  test('REQ-APP-HUNK-TOGGLE: marks every change line of the hunk', () => {
-    expect([...toggleHunk(new Set(['a']), file, 0)].toSorted()).toEqual(['a', 'b']);
-  });
-
-  test('REQ-APP-HUNK-TOGGLE: clears the hunk when every change line is reviewed', () => {
-    expect([...toggleHunk(new Set(['a', 'b', 'c']), file, 0)]).toEqual(['c']);
-  });
-
-  test('throws for a hunk out of range', () => {
-    expect(() => toggleHunk(new Set(), file, 2)).toThrow(RowOutOfRangeError);
+  test('REQ-APP-MARK: rejects rows outside the file and reversed ranges', () => {
+    expect(() => markRows(new Set(), file, { first: 1, last: 7 }, true)).toThrow(
+      RowOutOfRangeError,
+    );
+    expect(() => markRows(new Set(), file, { first: -1, last: 2 }, true)).toThrow(
+      RowOutOfRangeError,
+    );
+    expect(() => markRows(new Set(), file, { first: 3, last: 2 }, true)).toThrow(
+      RowOutOfRangeError,
+    );
   });
 });
 

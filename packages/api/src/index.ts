@@ -31,16 +31,28 @@ export type Hunk = {
   readonly rowCount: number;
 };
 
-export type File = {
+/** A changed file as the file list shows it, without its rows. */
+export type FileSummary = {
   /** The new path, or the old path of a deleted file. */
   readonly path: string;
   readonly oldPath: string | null;
   readonly newPath: string | null;
   readonly status: 'added' | 'deleted' | 'modified' | 'renamed';
   readonly binary: boolean;
-  readonly hunks: readonly Hunk[];
-  readonly rows: readonly Row[];
+  /** How many rows the file's diff has, to size it before its rows are loaded. */
+  readonly rowCount: number;
   readonly progress: { readonly reviewed: number; readonly total: number };
+};
+
+/** A file's diff: its hunks and rows, loaded when the file is shown. */
+export type FileDiff = { readonly hunks: readonly Hunk[]; readonly rows: readonly Row[] };
+
+/** Rows `first ..= last` of a file whose review state a call changed to `reviewed`. */
+export type RowChange = {
+  readonly file: number;
+  readonly first: number;
+  readonly last: number;
+  readonly reviewed: boolean;
 };
 
 export type Comment = {
@@ -64,19 +76,25 @@ export type Comment = {
   };
 };
 
-/** Everything the Web UI shows for the target being reviewed. */
+/**
+ * The review of the target, without any file's rows: what the file list, the comments and the
+ * notices show. Rows are loaded per file with `review.file`.
+ */
 export type Review = {
   readonly target: Target;
   readonly label: string;
-  readonly files: readonly File[];
+  readonly files: readonly FileSummary[];
   readonly comments: readonly Comment[];
   /** Why lines cannot be tracked, and broken invariants. */
   readonly errors: readonly string[];
-  /** The row a shift-click extends a range from. */
-  readonly anchor: { readonly file: number; readonly row: number } | null;
 };
 
+/** What a mark changed: the review after it, and the rows whose state changed. */
+export type ReviewChange = { readonly review: Review; readonly changes: readonly RowChange[] };
+
 const review = type<Review>();
+const change = type<ReviewChange>();
+const fileDiff = type<FileDiff>();
 const sendMode = z.enum(['fill', 'submit']);
 const index = z.number().int().nonnegative();
 
@@ -85,16 +103,26 @@ const base = oc.errors({
   TARGET_UNAVAILABLE: {},
 });
 
-/** The API between the app server and the Web UI. Every call returns the review as it is after the call. */
+/**
+ * The API between the app server and the Web UI. Calls return the review as it is after the
+ * call, without rows; marks return only the rows they changed, so a call stays small however
+ * large the diff is.
+ */
 export const contract = {
   review: {
     get: base.output(review),
     open: base.input(z.object({ target: targetSchema })).output(review),
     refresh: base.output(review),
-    click: base
-      .input(z.object({ file: index, row: index, shift: z.boolean().default(false) }))
-      .output(review),
-    toggleHunk: base.input(z.object({ file: index, hunk: index })).output(review),
+    /** The rows of one file of the review. */
+    file: base.input(z.object({ file: index })).output(fileDiff),
+    /** Marks the change lines among rows `first ..= last` of a file as reviewed, or clears them. */
+    mark: base
+      .input(
+        z
+          .object({ file: index, first: index, last: index, reviewed: z.boolean() })
+          .refine((range) => range.first <= range.last, 'first must not be after last'),
+      )
+      .output(change),
     reset: base.output(review),
   },
   comments: {
