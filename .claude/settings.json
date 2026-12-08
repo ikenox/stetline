@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "enabledMcpjsonServers": ["kaiko-dev"],
+  "permissions": {
+    "allow": [
+      "mcp__kaiko-dev",
+      "Bash(pnpm install)",
+      "Bash(pnpm install --frozen-lockfile)",
+      "Bash(pnpm test)",
+      "Bash(pnpm test *)",
+      "Bash(pnpm test:plugin)",
+      "Bash(pnpm check)",
+      "Bash(pnpm check:*)",
+      "Bash(pnpm fix)",
+      "Bash(pnpm fix:*)",
+      "Bash(pnpm --filter @kaiko/web build)",
+      "Bash(pnpm exec vitest *)",
+      "Bash(pnpm vitest *)",
+      "Bash(node_modules/.bin/vitest *)",
+      "Bash(node_modules/.bin/oxlint *)",
+      "Bash(node_modules/.bin/oxfmt *)",
+      "Bash(node_modules/.bin/tsc *)",
+      "Bash(gh pr view *)",
+      "Bash(gh pr list *)"
+    ]
+  },
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "cd \"$CLAUDE_PROJECT_DIR\" && { [ -d node_modules ] || pnpm install --frozen-lockfile >&2; }",
+            "timeout": 300,
+            "statusMessage": "Installing dependencies"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Write|Edit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "f=$(jq -r '.tool_response.filePath // .tool_input.file_path'); case \"$f\" in \"$CLAUDE_PROJECT_DIR\"/*) cd \"$CLAUDE_PROJECT_DIR\" && node_modules/.bin/oxfmt --no-error-on-unmatched-pattern \"$f\" >/dev/null 2>&1 ;; esac; true",
+            "timeout": 30
+          }
+        ]
+      }
+    ]
+  }
+}
