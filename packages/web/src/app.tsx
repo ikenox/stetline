@@ -5,7 +5,7 @@ import { createStore, reconcile } from 'solid-js/store';
 import { api } from './api';
 import { CommentsPanel } from './comments-panel';
 import type { ClickKind, CommentRange } from './diff-view';
-import { DiffView, isDone } from './diff-view';
+import { DiffView, isDone, LineStat } from './diff-view';
 import { createFileTreeLayout } from './file-tree-layout';
 
 const TARGETS: readonly { readonly label: string; readonly target: Target }[] = [
@@ -321,6 +321,14 @@ export const App = () => {
           Refresh
         </button>
         <span class="label">{review()?.label}</span>
+        <Show when={review()}>
+          {(shown) => (
+            <LineStat
+              additions={shown().files.reduce((sum, file) => sum + file.additions, 0)}
+              deletions={shown().files.reduce((sum, file) => sum + file.deletions, 0)}
+            />
+          )}
+        </Show>
         <Show when={review()}>
           {(shown) => (
             <span class="worktree" aria-label="Working tree">

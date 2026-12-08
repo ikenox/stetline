@@ -31,7 +31,13 @@ describe('review API', () => {
     const review = await api.review.get();
     expect(review.target).toEqual({ kind: 'local', mode: 'mainline' });
     expect(review.files).toEqual([
-      expect.objectContaining({ path: 'a.ts', rowCount: 4, progress: { reviewed: 0, total: 2 } }),
+      expect.objectContaining({
+        path: 'a.ts',
+        rowCount: 4,
+        additions: 1,
+        deletions: 1,
+        progress: { reviewed: 0, total: 2 },
+      }),
     ]);
     expect(JSON.stringify(review)).not.toContain('A2');
     const diff = await api.review.file({ file: 0 });

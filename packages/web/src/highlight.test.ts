@@ -52,8 +52,8 @@ describe('tokensOfLine', () => {
     request: request(),
     lines: [
       [
-        { content: 'const', color: '#d73a49' },
-        { content: ' a', color: undefined },
+        { content: 'const', color: '#d73a49', dark: '#f97583' },
+        { content: ' a', color: undefined, dark: undefined },
       ],
       [],
     ],
@@ -91,6 +91,14 @@ describe('tokenize', () => {
       lines[line]?.find((token) => token.content.includes(content))?.color;
     expect(colorOf(1, 'const')).toBe(colorOf(0, '/*'));
     expect(colorOf(3, 'const')).not.toBe(colorOf(0, '/*'));
+  });
+
+  test('colors each token for the light and the dark color scheme', async () => {
+    const [line] = await tokenize('const a = 1;', 'ts');
+    const keyword = line?.find((token) => token.content === 'const');
+    expect(keyword?.color).toBeDefined();
+    expect(keyword?.dark).toBeDefined();
+    expect(keyword?.dark).not.toBe(keyword?.color);
   });
 });
 
