@@ -2,15 +2,15 @@ import { DiffCache } from '@kaiko/application';
 import { GitRepository } from '@kaiko/git';
 import { SqliteReviewStore } from '@kaiko/sqlite';
 import { RPCHandler } from '@orpc/server/fetch';
-import { readFile } from 'node:fs/promises';
-import { extname, join, normalize, sep } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import { serve } from 'srvx';
 import type { ServerMiddleware } from 'srvx';
 
 import { FeedbackQueue } from './feedback-queue';
 import { nodeCommandRunner } from './node-command-runner';
 import { createReviewApi } from './review-api';
+import { startWebUi } from './web';
+import type { WebUi } from './web';
 
 export { FeedbackQueue } from './feedback-queue';
 export type { Feedback } from './feedback-queue';
@@ -31,53 +31,7 @@ export type ServerOptions = {
    * one. Defaults to a queue of the server's own.
    */
   readonly feedback?: FeedbackQueue;
-  /** The built Web UI. Defaults to the web package's build output in this repository. */
-  readonly webDir?: string;
 };
-
-const DEFAULT_WEB_DIR = fileURLToPath(new URL('../../web/dist', import.meta.url));
-
-const CONTENT_TYPES: Readonly<Record<string, string>> = {
-  '.html': 'text/html; charset=utf-8',
-  '.js': 'text/javascript; charset=utf-8',
-  '.css': 'text/css; charset=utf-8',
-  '.svg': 'image/svg+xml',
-  '.json': 'application/json',
-  '.woff2': 'font/woff2',
-};
-
-/** Serves a file of the built Web UI, or its index.html for any other path. */
-const serveWeb = async (webDir: string, path: string): Promise<Response> => {
-  const relative = normalize(path === '' ? 'index.html' : path);
-  const file = join(webDir, relative);
-  if (relative.startsWith('..') || !file.startsWith(webDir + sep)) {
-    return new Response('Not Found', { status: 404 });
-  }
-  for (const candidate of [file, join(webDir, 'index.html')]) {
-    try {
-      const body = await readFile(candidate);
-      return new Response(body, {
-        headers: {
-          'content-type': CONTENT_TYPES[extname(candidate)] ?? 'application/octet-stream',
-          // Built assets carry a content hash in their names; index.html must always be fresh.
-          'cache-control': candidate.endsWith('index.html')
-            ? 'no-cache'
-            : 'public, max-age=31536000, immutable',
-        },
-      });
-    } catch {
-      // Not there: fall back to index.html, then to the placeholder.
-    }
-  }
-  return new Response(page, { headers: { 'content-type': 'text/html; charset=utf-8' } });
-};
-
-const page = `<!doctype html>
-<html lang="en">
-<head><meta charset="utf-8"><title>Kaiko</title></head>
-<body><h1>Kaiko</h1><p>The Web UI is not built. Run <code>pnpm --filter @kaiko/web build</code>.</p></body>
-</html>
-`;
 
 /**
  * Rejects requests whose Host header is not the address the server listens on, so that a page
@@ -99,7 +53,6 @@ const tokenCheck =
 /** Starts the app server on 127.0.0.1 with a random port and a new token. */
 export const startServer = async (options: ServerOptions): Promise<KaikoServer> => {
   const token = crypto.randomUUID();
-  const webDir = options.webDir ?? DEFAULT_WEB_DIR;
   const local = new GitRepository(nodeCommandRunner, options.cwd);
   const store = SqliteReviewStore.open(join(await local.dataDirectory(), 'kaiko.db'));
   const feedback = options.feedback ?? new FeedbackQueue();
@@ -115,6 +68,7 @@ export const startServer = async (options: ServerOptions): Promise<KaikoServer> 
   const rpcPrefix: `/${string}` = `/${token}/rpc`;
 
   let host = '';
+  let web: WebUi | undefined;
   const server = serve({
     hostname: '127.0.0.1',
     port: 0,
@@ -128,7 +82,10 @@ export const startServer = async (options: ServerOptions): Promise<KaikoServer> 
           return response;
         }
       }
-      return serveWeb(webDir, new URL(request.url).pathname.slice(`/${token}/`.length));
+      // The URL is handed out only once the Web UI is up.
+      return web === undefined
+        ? new Response('Service Unavailable', { status: 503 })
+        : web.handle(request);
     },
   });
   await server.ready();
@@ -137,10 +94,16 @@ export const startServer = async (options: ServerOptions): Promise<KaikoServer> 
     throw new Error('the server is not listening on a TCP port');
   }
   host = `127.0.0.1:${address.port}`;
+  const nodeServer = server.node?.server;
+  if (nodeServer === undefined || !('maxHeadersCount' in nodeServer)) {
+    throw new Error('the server is not a Node.js HTTP/1 server');
+  }
+  web = await startWebUi(nodeServer, `/${token}/`);
   return {
     url: `http://${host}/${token}/`,
     feedback,
     close: async () => {
+      await web?.close();
       await server.close(true);
       store.close();
     },

@@ -59,4 +59,13 @@ describe('server', () => {
     expect(await get(url, `evil.example:${url.port}`)).toBe(403);
     expect(await get(url, `localhost:${url.port}`)).toBe(403);
   });
+
+  test('REQ-SERVER-WEB-FROM-SOURCE: serves the Web UI from its source, with hot module replacement', async () => {
+    const url = new URL(server.url);
+    const page = await (await fetch(url)).text();
+    expect(page).toContain(`${url.pathname}@vite/client`);
+    const main = await fetch(new URL('src/main.tsx', url));
+    expect(main.status).toBe(200);
+    expect(main.headers.get('content-type')).toContain('javascript');
+  });
 });

@@ -8,7 +8,7 @@ diff を行単位でレビュー済みにしながら少しずつ消化してい
 
 ```sh
 pnpm install
-pnpm test    # Web UI をビルドしてから全テストを回す
+pnpm test    # 全テストを回す
 pnpm check   # lint・フォーマット・要件とテストの対応
 ```
 
@@ -20,8 +20,8 @@ pnpm check   # lint・フォーマット・要件とテストの対応
 pnpm dev
 ```
 
-- Web UI（`packages/web`）は、保存すると自動でビルドされ、開いている画面が再読み込みされる（`dev:web`）。
-- アプリサーバーなど（`packages/server` ほか）は、保存すると自動で起動し直す（`dev:server`）。起動し直すと URL（ポートとトークン）が変わるので、出し直された URL を開く。
+- Web UI（`packages/web`）は、アプリサーバーが Vite でソースから配信する。保存すると開いている画面に HMR で反映される。ビルドは要らない。
+- アプリサーバーなど（`packages/server` ほか）は、保存すると自動で起動し直す。起動し直すと URL（ポートとトークン）が変わるので、出し直された URL を開く。
 
 ### MCP サーバー
 
@@ -58,4 +58,4 @@ claude plugin marketplace add .
 claude plugin install kaiko@kaiko
 ```
 
-フォルダのマーケットプレイスから入れたプラグインは、コピーではなくそのフォルダ（`packages/claude-plugin`）から読まれ、依存もその `node_modules` から解決される。そのため `/kaiko` は、メインのチェックアウトに置いてあるコードで動き、作業ツリーでの変更は反映されない。メインのチェックアウトのコードが変わったら `/reload-plugins` で読み直す。
+フォルダのマーケットプレイスから入れたプラグインは、コピーではなくそのフォルダ（`packages/claude-plugin`）から読まれ、依存もその `node_modules` から解決される。そのため `/kaiko` は、メインのチェックアウトに置いてあるコードで動き、作業ツリーでの変更は反映されない。メインのチェックアウトのコードが変わったら `/reload-plugins` で読み直す。ただし Web UI はソースから配信されるので、`/reload-plugins` なしでも開いている画面に反映される。

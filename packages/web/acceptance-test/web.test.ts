@@ -5,8 +5,7 @@ import { chromium } from 'playwright';
 import type { Browser, Locator, Page } from 'playwright';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 
-// The Web UI's requirements, checked in a real browser against a real app server. The Web UI
-// must be built first (`pnpm test` does it).
+// The Web UI's requirements, checked in a real browser against a real app server.
 
 let browser: Browser;
 let repo: GitFixture;
