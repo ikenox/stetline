@@ -24,6 +24,8 @@ export const App = () => {
   const [reviewed, setReviewed] = createStore<Record<number, boolean[]>>({});
   const [error, setError] = createSignal<string>();
   const [selected, setSelected] = createSignal(0);
+  /** The row a shift-click extends a range from: the last row clicked without shift. */
+  const [anchor, setAnchor] = createSignal<{ readonly file: number; readonly row: number }>();
   /** The range a new comment is being written on: where the "+" was clicked, extended by shift. */
   const [composing, setComposing] = createSignal<{ readonly file: number } & CommentRange>();
 
@@ -38,6 +40,7 @@ export const App = () => {
     try {
       const next = await call();
       if (options.reload === true) {
+        setAnchor(undefined);
         setDiffs(reconcile({}));
         setReviewed(reconcile({}));
       }
@@ -48,7 +51,7 @@ export const App = () => {
     }
   };
 
-  /** Runs a toggle and marks only the rows it changed. */
+  /** Runs a mark and updates only the rows it changed. */
   const toggle = async (call: () => Promise<ReviewChange>) => {
     try {
       const { review: next, changes } = await call();
@@ -93,6 +96,47 @@ export const App = () => {
     (review()?.comments ?? []).filter(
       (comment) => comment.location.kind === 'current' && comment.location.file === file,
     );
+  const isRowReviewed = (file: number, row: number) => reviewed[file]?.[row] ?? false;
+
+  /**
+   * A click on a change line toggles it and makes it the anchor; a shift-click sets every change
+   * line from the anchor (in the same file) to the clicked line's new state.
+   */
+  const clickRow = (row: number, shift: boolean) => {
+    const file = selected();
+    const reviewedNow = !isRowReviewed(file, row);
+    const from = anchor();
+    if (shift && from !== undefined && from.file === file) {
+      const first = Math.min(from.row, row);
+      const last = Math.max(from.row, row);
+      void toggle(() => api.review.mark({ file, first, last, reviewed: reviewedNow }));
+      return;
+    }
+    setAnchor({ file, row });
+    void toggle(() => api.review.mark({ file, first: row, last: row, reviewed: reviewedNow }));
+  };
+
+  /** Clears a hunk whose change lines are all reviewed, and marks every change line otherwise. */
+  const toggleHunk = (hunkIndex: number) => {
+    const file = selected();
+    const hunk = diffs[file]?.hunks[hunkIndex];
+    const rows = diffs[file]?.rows;
+    if (hunk === undefined || rows === undefined) {
+      return;
+    }
+    const last = hunk.firstRow + hunk.rowCount - 1;
+    let allReviewed = true;
+    let anyCheckable = false;
+    for (let row = hunk.firstRow; row <= last; row++) {
+      if (rows[row]?.checkable === true && rows[row]?.trackable === true) {
+        anyCheckable = true;
+        allReviewed &&= isRowReviewed(file, row);
+      }
+    }
+    const reviewedNow = !(anyCheckable && allReviewed);
+    void toggle(() => api.review.mark({ file, first: hunk.firstRow, last, reviewed: reviewedNow }));
+  };
+
   const startOrExtendComment = (row: number, shift: boolean) => {
     const file = selected();
     const started = composing();
@@ -177,13 +221,9 @@ export const App = () => {
               file={file()}
               diff={diffs[selected()]}
               isReviewed={(row) => reviewed[selected()]?.[row] ?? false}
-              anchorRow={review()?.anchor?.file === selected() ? review()?.anchor?.row : undefined}
-              onRowClick={(row, shift) =>
-                void toggle(() => api.review.click({ file: selected(), row, shift }))
-              }
-              onHunkToggle={(hunk) =>
-                void toggle(() => api.review.toggleHunk({ file: selected(), hunk }))
-              }
+              anchorRow={anchor()?.file === selected() ? anchor()?.row : undefined}
+              onRowClick={clickRow}
+              onHunkToggle={toggleHunk}
               comments={commentsOf(selected())}
               composing={composing()?.file === selected() ? composing() : undefined}
               onCommentClick={startOrExtendComment}

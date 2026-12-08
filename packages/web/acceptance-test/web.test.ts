@@ -85,6 +85,16 @@ describe('Web UI', { timeout: 30_000 }, () => {
     await expect(fileProgress('a.ts')).resolves.toBe('2/2');
   });
 
+  test('REQ-WEB-CLICK: a shift-click whose anchor is in another file toggles only that line', async () => {
+    await row('add', 'A2').click();
+    await page.locator('tr.add.reviewed', { hasText: 'A2' }).waitFor();
+    await page.locator('nav.files button', { hasText: 'b.ts' }).click();
+    await row('add', 'b1').click({ modifiers: ['Shift'] });
+    await page.locator('tr.add.reviewed', { hasText: 'b1' }).waitFor();
+    await expect(fileProgress('a.ts')).resolves.toBe('1/2');
+    await expect(fileProgress('b.ts')).resolves.toBe('1/1');
+  });
+
   test('REQ-WEB-LINE-VISUAL: marks reviewed lines and leaves the others plain', async () => {
     await row('add', 'A2').click();
     const reviewed = page.locator('tr.add.reviewed', { hasText: 'A2' });

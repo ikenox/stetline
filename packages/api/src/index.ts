@@ -87,11 +87,9 @@ export type Review = {
   readonly comments: readonly Comment[];
   /** Why lines cannot be tracked, and broken invariants. */
   readonly errors: readonly string[];
-  /** The row a shift-click extends a range from. */
-  readonly anchor: { readonly file: number; readonly row: number } | null;
 };
 
-/** What a toggle changed: the review after it, and the rows whose state changed. */
+/** What a mark changed: the review after it, and the rows whose state changed. */
 export type ReviewChange = { readonly review: Review; readonly changes: readonly RowChange[] };
 
 const review = type<Review>();
@@ -107,7 +105,7 @@ const base = oc.errors({
 
 /**
  * The API between the app server and the Web UI. Calls return the review as it is after the
- * call, without rows; toggles return only the rows they changed, so a call stays small however
+ * call, without rows; marks return only the rows they changed, so a call stays small however
  * large the diff is.
  */
 export const contract = {
@@ -117,10 +115,14 @@ export const contract = {
     refresh: base.output(review),
     /** The rows of one file of the review. */
     file: base.input(z.object({ file: index })).output(fileDiff),
-    click: base
-      .input(z.object({ file: index, row: index, shift: z.boolean().default(false) }))
+    /** Marks the change lines among rows `first ..= last` of a file as reviewed, or clears them. */
+    mark: base
+      .input(
+        z
+          .object({ file: index, first: index, last: index, reviewed: z.boolean() })
+          .refine((range) => range.first <= range.last, 'first must not be after last'),
+      )
       .output(change),
-    toggleHunk: base.input(z.object({ file: index, hunk: index })).output(change),
     reset: base.output(review),
   },
   comments: {

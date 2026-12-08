@@ -42,23 +42,37 @@ describe('review API', () => {
     ]);
   });
 
-  test('a toggle returns only the rows it changed, and the change is kept in the database', async () => {
-    const row = (await api.review.file({ file: 0 })).rows.findIndex((r) => r.text === 'A2');
-    const after = await api.review.click({ file: 0, row });
+  test('a mark returns only the rows it changed, and the change is kept in the database', async () => {
+    const rows = (await api.review.file({ file: 0 })).rows;
+    const row = rows.findIndex((r) => r.text === 'A2');
+    const after = await api.review.mark({ file: 0, first: row, last: row, reviewed: true });
     expect(after.changes).toEqual([{ file: 0, first: row, last: row, reviewed: true }]);
-    expect(after.review.anchor).toEqual({ file: 0, row });
     expect(after.review.files[0]?.progress).toEqual({ reviewed: 1, total: 2 });
 
-    const hunk = await api.review.toggleHunk({ file: 0, hunk: 0 });
-    expect(hunk.changes).toEqual([{ file: 0, first: row - 1, last: row - 1, reviewed: true }]);
-    const cleared = await api.review.toggleHunk({ file: 0, hunk: 0 });
+    const all = await api.review.mark({ file: 0, first: 0, last: rows.length - 1, reviewed: true });
+    expect(all.changes).toEqual([{ file: 0, first: row - 1, last: row - 1, reviewed: true }]);
+    const cleared = await api.review.mark({
+      file: 0,
+      first: 0,
+      last: rows.length - 1,
+      reviewed: false,
+    });
     expect(cleared.changes).toEqual([{ file: 0, first: row - 1, last: row, reviewed: false }]);
-    await api.review.click({ file: 0, row });
+    await api.review.mark({ file: 0, first: row, last: row, reviewed: true });
 
     await server.close();
     server = await startServer({ cwd: repo.dir });
     api = createORPCClient(new RPCLink({ url: `${server.url}rpc` }));
     expect((await api.review.file({ file: 0 })).rows[row]?.reviewed).toBe(true);
+  });
+
+  test('rejects a mark outside the file or with a reversed range', async () => {
+    await expect(
+      api.review.mark({ file: 0, first: 0, last: 99, reviewed: true }),
+    ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+    await expect(
+      api.review.mark({ file: 0, first: 2, last: 1, reviewed: true }),
+    ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
   });
 
   test('rejects a file out of range', async () => {
@@ -83,8 +97,8 @@ describe('review API', () => {
   });
 
   test('rejects invalid input', async () => {
-    await expect(api.review.click({ file: -1, row: 0 })).rejects.toMatchObject({
-      code: 'BAD_REQUEST',
-    });
+    await expect(
+      api.review.mark({ file: -1, first: 0, last: 0, reviewed: true }),
+    ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
   });
 });

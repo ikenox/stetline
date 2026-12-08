@@ -13,6 +13,7 @@ import type { CommentView, Dependencies } from '@kaiko/application';
 import { ReviewSession, TargetUnavailableError } from '@kaiko/application';
 import { MainlineUnknownError } from '@kaiko/git';
 import type { DisplayedFile, DisplayedHunk } from '@kaiko/lineage';
+import { RowOutOfRangeError } from '@kaiko/review';
 import { implement, ORPCError } from '@orpc/server';
 
 const DEFAULT_TARGET: Target = { kind: 'local', mode: 'mainline' };
@@ -102,7 +103,6 @@ const toReview = (session: ReviewSession): Review => ({
   files: session.files.map((file, index) => toSummary(session, file, index)),
   comments: session.comments.map((comment) => toComment(comment, session.files)),
   errors: session.errors,
-  anchor: session.anchor ?? null,
 });
 
 /** The API of one app server: one review at a time, of the repository the server was started in. */
@@ -124,14 +124,21 @@ export const createReviewApi = (deps: Dependencies) => {
   };
   const session = async (): Promise<ReviewSession> => current ?? open(DEFAULT_TARGET);
 
-  /** Runs a toggle on one file and returns the review with the rows of that file it changed. */
+  /** Runs a mark on one file and returns the review with the rows of that file it changed. */
   const change = async (
     reviewing: ReviewSession,
     fileIndex: number,
-    toggle: (reviewing: ReviewSession) => Promise<void>,
+    apply: (reviewing: ReviewSession) => Promise<void>,
   ): Promise<ReviewChange> => {
     const before = new Set(reviewing.reviewed);
-    await toggle(reviewing);
+    try {
+      await apply(reviewing);
+    } catch (error) {
+      if (error instanceof RowOutOfRangeError || error instanceof RangeError) {
+        throw new ORPCError('BAD_REQUEST', { message: error.message });
+      }
+      throw error;
+    }
     const file = reviewing.files[fileIndex];
     return {
       review: toReview(reviewing),
@@ -156,14 +163,9 @@ export const createReviewApi = (deps: Dependencies) => {
         }
         return toFileDiff(reviewing, file);
       }),
-      click: os.review.click.handler(async ({ input }) =>
+      mark: os.review.mark.handler(async ({ input }) =>
         change(await session(), input.file, (reviewing) =>
-          reviewing.clickRow(input.file, input.row, { shift: input.shift }),
-        ),
-      ),
-      toggleHunk: os.review.toggleHunk.handler(async ({ input }) =>
-        change(await session(), input.file, (reviewing) =>
-          reviewing.toggleHunk(input.file, input.hunk),
+          reviewing.mark(input.file, input.first, input.last, input.reviewed),
         ),
       ),
       reset: os.review.reset.handler(async () => {
