@@ -90,6 +90,10 @@ export type Source =
 export type Review = {
   readonly target: Target;
   readonly label: string;
+  /** The root of the working tree under review. */
+  readonly worktree: string;
+  /** The branch checked out in the working tree, or null when HEAD is detached. */
+  readonly branch: string | null;
   /**
    * The commits or trees the diff is between, by full object name: a file's old side is
    * `oldPath` of `old`, its new side `newPath` of `new`.

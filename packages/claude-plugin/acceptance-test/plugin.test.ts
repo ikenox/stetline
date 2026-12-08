@@ -11,13 +11,17 @@ type Feedback = { readonly text: string; readonly mode: 'fill' | 'submit' };
  * Stands in for the engine beneath the plugin: Kaiko's MCP server, which hands out `feedback`
  * once, and records the plugin's calls.
  */
-const engine = (on: On, options: { feedback?: readonly Feedback[]; browserPane?: boolean }) => {
+const engine = (
+  on: On,
+  options: { feedback?: readonly Feedback[]; browserPane?: boolean; cwd?: string },
+) => {
   const calls: { tool: string; args: Record<string, unknown> }[] = [];
   const filled: string[] = [];
   const submitted: string[] = [];
   const opened: string[] = [];
   let pending = [...(options.feedback ?? [])];
   on('session.start', (_, e) => ({ cwd: e.cwd }));
+  on('session.cwd', () => ({ value: options.cwd ?? '/repo' }));
   on('command.register', (_, e) => ({ value: { command: e.name } }));
   on('mcp.connect', () => ({ value: { isConnected: true, server: SERVER } }));
   on('mcp.call', (_, e) => {
@@ -74,7 +78,18 @@ test('REQ-PLUGIN-OPEN: without the browser pane, /kaiko has the server open the 
   const seen = engine(on, { browserPane: false });
   await start($);
   await runKaiko($);
-  expect(seen.calls).toContainEqual({ tool: 'kaiko_open', args: { open_browser: true } });
+  expect(seen.calls).toContainEqual({
+    tool: 'kaiko_open',
+    args: { cwd: '/repo', open_browser: true },
+  });
+});
+
+test('REQ-PLUGIN-WORKTREE: /kaiko shows the working tree the session works in', async ($, on) => {
+  const worktree = '/repo/.claude/worktrees/topic';
+  const seen = engine(on, { browserPane: true, cwd: worktree });
+  await start($);
+  await runKaiko($);
+  expect(seen.calls).toContainEqual({ tool: 'kaiko_open', args: { cwd: worktree } });
 });
 
 test('REQ-PLUGIN-FILL, REQ-PLUGIN-SUBMIT: feedback goes into the prompt box or is sent, as asked', async ($, on) => {

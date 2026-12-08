@@ -11,6 +11,7 @@ const repositoryWith = (content: FileContent) => {
   const unused = () => Promise.reject(new Error('not used'));
   const local: LocalRepository = {
     root: unused,
+    branch: unused,
     head: unused,
     mainline: unused,
     mergeBase: unused,

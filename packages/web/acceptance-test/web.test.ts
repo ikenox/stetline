@@ -151,6 +151,12 @@ describe('Web UI', { timeout: 30_000 }, () => {
     await row('add', 'c1').waitFor();
   });
 
+  test('REQ-WEB-WORKTREE: shows the working tree and its branch', async () => {
+    await expect(page.getByLabel('Working tree').textContent()).resolves.toBe(
+      `${repo.git('rev-parse', '--show-toplevel')} · feature`,
+    );
+  });
+
   test.todo('REQ-WEB-LAYOUT: switches between unified and split layouts');
   test('REQ-WEB-COMMENT: writes comments on a range, keeps them as drafts and sends them together', async () => {
     const commentOn = (locator: Locator) =>

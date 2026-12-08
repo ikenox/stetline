@@ -27,6 +27,12 @@ button {
 .toolbar .label {
   color: #59636e;
 }
+.toolbar .worktree {
+  margin-left: auto;
+  color: #59636e;
+  font-family: ui-monospace, monospace;
+  font-size: 12px;
+}
 .error {
   background: #fff8c5;
   padding: 6px 12px;

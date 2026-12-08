@@ -35,6 +35,8 @@ export type TargetDependencies = {
 export type LoadedTarget = {
   /** The working tree's root, which owns comments and snapshots. */
   readonly worktree: string;
+  /** The branch checked out in the working tree, or null when HEAD is detached. */
+  readonly branch: string | null;
   readonly label: string;
   /** The state ids of the old (O) and new (T) sides of the displayed diff. */
   readonly ends: { readonly old: string; readonly new: string };
@@ -57,6 +59,7 @@ export const loadTarget = async (
 ): Promise<LoadedTarget> => {
   const { local } = deps;
   const worktree = await local.root();
+  const branch = await local.branch();
   const head = await local.head();
   const base = await local.mergeBase(await local.mainline(), head);
   const commits: readonly Commit[] = await local.commits(base, head);
@@ -105,6 +108,7 @@ export const loadTarget = async (
   const display = knownDiff(await local.diff(old, newTree), `${old}..${newTree}`);
   return finish({
     worktree,
+    branch,
     label,
     ends: { old, new: newState },
     revisions: { old, new: newTree },
@@ -138,6 +142,7 @@ const commitByPrefix = (commits: readonly Commit[], prefix: string): Commit => {
 
 const finish = (params: {
   readonly worktree: string;
+  readonly branch: string | null;
   readonly label: string;
   readonly ends: { readonly old: string; readonly new: string };
   readonly revisions: { readonly old: string; readonly new: string };
@@ -152,6 +157,7 @@ const finish = (params: {
   });
   return {
     worktree: params.worktree,
+    branch: params.branch,
     label: params.label,
     ends: params.ends,
     revisions: params.revisions,

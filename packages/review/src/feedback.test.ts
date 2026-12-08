@@ -22,11 +22,17 @@ const comment = (overrides: Partial<Comment['origin']>, body = 'Fix this'): Comm
   },
 });
 
+const target = (label: string, branch: string | null = 'feature') => ({
+  label,
+  worktree: '/repo',
+  branch,
+});
+
 describe('formatFeedback', () => {
-  test('REQ-APP-COMMENT-FORMAT: names the target, file, lines, excerpt, state and comment', () => {
-    expect(formatFeedback({ label: 'owner/repo#1 (Title)' }, [comment({})])).toBe(
+  test('REQ-APP-COMMENT-FORMAT: names the target, working tree, branch, file, lines, excerpt, state and comment', () => {
+    expect(formatFeedback(target('owner/repo#1 (Title)'), [comment({})])).toBe(
       [
-        'Review comments on owner/repo#1 (Title). Please address each of them.',
+        'Review comments on owner/repo#1 (Title), in the working tree /repo (branch feature). Please address each of them.',
         '',
         '## 1. src/a.ts (new L2, old L2-L3)',
         '',
@@ -44,15 +50,19 @@ describe('formatFeedback', () => {
   });
 
   test('REQ-APP-COMMENT-FORMAT: omits a side the range does not touch and names the working tree', () => {
-    const text = formatFeedback({ label: 'x' }, [
-      comment({ oldLines: null, state: 'snapshot:t:h' }),
-    ]);
+    const text = formatFeedback(target('x'), [comment({ oldLines: null, state: 'snapshot:t:h' })]);
     expect(text).toContain('## 1. src/a.ts (new L2)');
     expect(text).toContain('Reviewed state: the working tree (uncommitted changes)');
   });
 
+  test('REQ-APP-COMMENT-FORMAT: says when HEAD is detached', () => {
+    expect(formatFeedback(target('x', null), [comment({})])).toContain(
+      'in the working tree /repo (detached HEAD)',
+    );
+  });
+
   test('REQ-APP-COMMENT-BATCH: numbers several comments in one message', () => {
-    const text = formatFeedback({ label: 'x' }, [
+    const text = formatFeedback(target('x'), [
       comment({}, 'first'),
       comment({ path: 'b.ts' }, 'second'),
     ]);

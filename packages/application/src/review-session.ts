@@ -61,6 +61,16 @@ export class ReviewSession {
     return this.#loaded.label;
   }
 
+  /** The root of the working tree under review. */
+  get worktree(): string {
+    return this.#loaded.worktree;
+  }
+
+  /** The branch checked out in the working tree, or null when HEAD is detached. */
+  get branch(): string | null {
+    return this.#loaded.branch;
+  }
+
   get spec(): TargetSpec {
     return this.#spec;
   }
@@ -181,7 +191,10 @@ export class ReviewSession {
   }
 
   async #send(mode: 'fill' | 'submit', comments: readonly Comment[]): Promise<void> {
-    const text = formatFeedback({ label: this.#loaded.label }, comments);
+    const text = formatFeedback(
+      { label: this.#loaded.label, worktree: this.#loaded.worktree, branch: this.#loaded.branch },
+      comments,
+    );
     if (mode === 'fill') {
       await this.#deps.feedback.fill(text);
     } else {

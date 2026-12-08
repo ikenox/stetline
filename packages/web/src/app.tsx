@@ -188,6 +188,13 @@ export const App = () => {
           Refresh
         </button>
         <span class="label">{review()?.label}</span>
+        <Show when={review()}>
+          {(shown) => (
+            <span class="worktree" aria-label="Working tree">
+              {shown().worktree} · {shown().branch ?? 'detached HEAD'}
+            </span>
+          )}
+        </Show>
       </header>
       <CommentsPanel
         comments={review()?.comments ?? []}
