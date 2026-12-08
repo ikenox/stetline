@@ -79,6 +79,11 @@ export class ReviewSession {
     return this.#loaded.files;
   }
 
+  /** The objects (commits or trees) the displayed diff is between, to read its files from. */
+  get revisions(): { readonly old: string; readonly new: string } {
+    return this.#loaded.revisions;
+  }
+
   get reviewed(): Reviewed {
     return this.#reviewed;
   }

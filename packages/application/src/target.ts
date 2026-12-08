@@ -40,6 +40,8 @@ export type LoadedTarget = {
   readonly label: string;
   /** The state ids of the old (O) and new (T) sides of the displayed diff. */
   readonly ends: { readonly old: string; readonly new: string };
+  /** The objects (commits or trees) the displayed diff is between, by full name. */
+  readonly revisions: { readonly old: string; readonly new: string };
   readonly files: readonly DisplayedFile[];
   readonly violations: readonly InvariantViolation[];
   readonly untrackableReason: string | undefined;
@@ -104,7 +106,15 @@ export const loadTarget = async (
     hasLocalCommit: () => Promise.resolve(true),
   });
   const display = knownDiff(await local.diff(old, newTree), `${old}..${newTree}`);
-  return finish({ worktree, branch, label, ends: { old, new: newState }, display, graph });
+  return finish({
+    worktree,
+    branch,
+    label,
+    ends: { old, new: newState },
+    revisions: { old, new: newTree },
+    display,
+    graph,
+  });
 };
 
 const knownDiff = (diff: EdgeDiff, what: string): readonly FileDiff[] => {
@@ -135,6 +145,7 @@ const finish = (params: {
   readonly branch: string | null;
   readonly label: string;
   readonly ends: { readonly old: string; readonly new: string };
+  readonly revisions: { readonly old: string; readonly new: string };
   readonly display: readonly FileDiff[];
   readonly graph: Graph;
 }): LoadedTarget => {
@@ -149,6 +160,7 @@ const finish = (params: {
     branch: params.branch,
     label: params.label,
     ends: params.ends,
+    revisions: params.revisions,
     files,
     violations,
     untrackableReason,

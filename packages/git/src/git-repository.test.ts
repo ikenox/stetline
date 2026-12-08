@@ -96,4 +96,29 @@ describe('GitRepository', () => {
     const first = await git.snapshot();
     expect(await git.snapshot()).toBe(first);
   });
+
+  test('readFile reads a file of a commit or a tree by its path from the root', async () => {
+    const sha = repo.commit('one', { 'a.ts': ['a1', 'a2'], 'dir/b c*.ts': ['b'] });
+    expect(await git.readFile(sha, 'a.ts', 100)).toEqual({ kind: 'text', text: 'a1\na2\n' });
+    expect(await git.readFile(sha, 'dir/b c*.ts', 100)).toEqual({ kind: 'text', text: 'b\n' });
+    repo.write({ 'a.ts': ['changed'] });
+    const tree = await git.snapshot();
+    expect(await git.readFile(tree, 'a.ts', 100)).toEqual({ kind: 'text', text: 'changed\n' });
+    const sub = new GitRepository(nodeRunner, `${repo.dir}/dir`);
+    expect(await sub.readFile(sha, 'a.ts', 100)).toEqual({ kind: 'text', text: 'a1\na2\n' });
+  });
+
+  test('readFile does not read a file longer than the limit', async () => {
+    const sha = repo.commit('one', { 'a.ts': ['12345'] });
+    expect(await git.readFile(sha, 'a.ts', 6)).toEqual({ kind: 'text', text: '12345\n' });
+    expect(await git.readFile(sha, 'a.ts', 5)).toEqual({ kind: 'too-large' });
+  });
+
+  test('readFile reports what is not a file as missing', async () => {
+    const sha = repo.commit('one', { 'dir/a.ts': ['a'], 'b.ts': ['b'] });
+    expect(await git.readFile(sha, 'nothing.ts', 100)).toEqual({ kind: 'missing' });
+    expect(await git.readFile(sha, 'dir', 100)).toEqual({ kind: 'missing' });
+    expect(await git.readFile(sha, '*.ts', 100)).toEqual({ kind: 'missing' });
+    expect(await git.readFile('f'.repeat(40), 'b.ts', 100)).toEqual({ kind: 'missing' });
+  });
 });

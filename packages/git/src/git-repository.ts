@@ -1,4 +1,9 @@
-import type { CommandResult, CommandRunner, LocalRepository } from '@kaiko/application';
+import type {
+  CommandResult,
+  CommandRunner,
+  FileContent,
+  LocalRepository,
+} from '@kaiko/application';
 import { parseUnifiedDiff } from '@kaiko/lineage';
 import type { Ancestry, Commit, SnapshotRef } from '@kaiko/lineage';
 import type { EdgeDiff } from '@kaiko/lineage';
@@ -158,6 +163,36 @@ export class GitRepository implements LocalRepository {
 
   async hasCommit(sha: string): Promise<boolean> {
     return (await this.#run(['cat-file', '-e', `${sha}^{commit}`])).exitCode === 0;
+  }
+
+  async readFile(revision: string, path: string, maxBytes: number): Promise<FileContent> {
+    // `ls-tree` names the entry and its size without reading the content. The path is taken
+    // literally, unquoted (`-z`), and from the root rather than the current directory.
+    const listed = await this.#run([
+      '--literal-pathspecs',
+      'ls-tree',
+      '-z',
+      '-l',
+      '--full-tree',
+      revision,
+      '--',
+      path,
+    ]);
+    if (listed.exitCode !== 0) {
+      // The revision is not an object of this repository.
+      return { kind: 'missing' };
+    }
+    const entry = listed.stdout
+      .split('\0')
+      .map((record) => /^\d+ (\w+) ([0-9a-f]+) +(-|\d+)\t([\s\S]*)$/.exec(record))
+      .find((match) => match?.[4] === path);
+    if (entry === undefined || entry === null || entry[1] !== 'blob') {
+      return { kind: 'missing' };
+    }
+    if (Number(entry[3]) > maxBytes) {
+      return { kind: 'too-large' };
+    }
+    return { kind: 'text', text: await this.#git(['cat-file', 'blob', entry[2] ?? '']) };
   }
 
   async #resolve(revision: string): Promise<string> {
