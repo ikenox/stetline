@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "test": "pnpm --filter @kaiko/web build && vitest run --coverage",
+    "test:plugin": "pnpm --filter @kaiko/claude-plugin test",
     "test:watch": "vitest",
     "dev": "tsx watch packages/cli/src/cli.ts",
     "dev:web": "pnpm --filter @kaiko/web exec vite build --watch",
