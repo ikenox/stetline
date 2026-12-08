@@ -220,6 +220,32 @@ describe('Web UI', { timeout: 30_000 }, () => {
     await row('add', 'c1').waitFor();
   });
 
+  test('REQ-WEB-LINE-STAT: shows the lines added and deleted per file and in all', async () => {
+    const stat = (scope: Locator) => scope.locator('.line-stat').first().textContent();
+    await expect(stat(page.locator('.file-header', { hasText: 'a.ts' }))).resolves.toBe('+1-1');
+    await expect(stat(page.locator('.file-header', { hasText: 'b.ts' }))).resolves.toBe('+1-0');
+    await expect(stat(page.locator('header.toolbar'))).resolves.toBe('+2-1');
+  });
+
+  test('REQ-WEB-DARK-MODE: follows the color scheme of the OS', async () => {
+    const pageBackground = () =>
+      page.locator('body').evaluate((element) => getComputedStyle(element).backgroundColor);
+    repo.write({ 'e.ts': ['const e = 1;'] });
+    await page.getByRole('button', { name: 'Uncommitted changes' }).click();
+    const keyword = row('add', 'const e').locator('td.text span', { hasText: 'const' });
+    await keyword.waitFor();
+    const colorOf = () => keyword.evaluate((element) => getComputedStyle(element).color);
+
+    await page.emulateMedia({ colorScheme: 'light' });
+    const light = { background: await pageBackground(), keyword: await colorOf() };
+    await page.emulateMedia({ colorScheme: 'dark' });
+    const dark = { background: await pageBackground(), keyword: await colorOf() };
+
+    expect(light.background).toBe('rgb(255, 255, 255)');
+    expect(dark.background).not.toBe(light.background);
+    expect(dark.keyword).not.toBe(light.keyword);
+  });
+
   test('REQ-WEB-WORKTREE: shows the working tree and its branch', async () => {
     await expect(page.getByLabel('Working tree').textContent()).resolves.toBe(
       `${repo.git('rev-parse', '--show-toplevel')} · feature`,

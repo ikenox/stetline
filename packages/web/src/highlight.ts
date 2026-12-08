@@ -3,8 +3,12 @@ import type { HighlighterCore } from 'shiki/core';
 import type { BundledLanguage } from 'shiki/langs';
 import { bundledLanguages } from 'shiki/langs';
 
-/** A highlighted piece of a line. */
-export type Token = { readonly content: string; readonly color: string | undefined };
+/** A highlighted piece of a line, with its color in the light and in the dark color scheme. */
+export type Token = {
+  readonly content: string;
+  readonly color: string | undefined;
+  readonly dark: string | undefined;
+};
 
 /** One side of a file to highlight: lines `1 ..= lines` of `path` of `revision`. */
 export type SourceRequest = {
@@ -64,7 +68,7 @@ export const tokensOfLine = (
   return content === text || `${content}\r` === text ? tokens : undefined;
 };
 
-const THEME = 'github-light';
+const THEMES = { light: 'github-light', dark: 'github-dark' } as const;
 
 let highlighter: Promise<HighlighterCore> | undefined;
 
@@ -74,14 +78,19 @@ let highlighter: Promise<HighlighterCore> | undefined;
  */
 const getHighlighter = (): Promise<HighlighterCore> => {
   highlighter ??= (async () => {
-    const [{ createHighlighterCore }, { createJavaScriptRegexEngine }, { default: theme }] =
-      await Promise.all([
-        import('shiki/core'),
-        import('shiki/engine/javascript'),
-        import('shiki/themes/github-light.mjs'),
-      ]);
+    const [
+      { createHighlighterCore },
+      { createJavaScriptRegexEngine },
+      { default: light },
+      { default: dark },
+    ] = await Promise.all([
+      import('shiki/core'),
+      import('shiki/engine/javascript'),
+      import('shiki/themes/github-light.mjs'),
+      import('shiki/themes/github-dark.mjs'),
+    ]);
     return createHighlighterCore({
-      themes: [theme],
+      themes: [light, dark],
       langs: [],
       engine: createJavaScriptRegexEngine(),
     });
@@ -97,8 +106,14 @@ export const tokenize = async (
   const instance = await getHighlighter();
   await instance.loadLanguage(bundledLanguages[language]);
   return instance
-    .codeToTokensBase(text, { lang: language, theme: THEME })
-    .map((line) => line.map((token) => ({ content: token.content, color: token.color })));
+    .codeToTokensWithThemes(text, { lang: language, themes: THEMES })
+    .map((line) =>
+      line.map((token) => ({
+        content: token.content,
+        color: token.variants['light']?.color,
+        dark: token.variants['dark']?.color,
+      })),
+    );
 };
 
 /** How many highlighted sources are kept. A source never changes, so it is kept as it is. */

@@ -3,3 +3,59 @@
 diff を行単位でレビュー済みにしながら少しずつ消化していくための、ローカルで動くレビューアプリ。
 
 開発中。要件・設計は [docs/](docs/README.md) を参照。
+
+## 開発
+
+```sh
+pnpm install
+pnpm test    # Web UI をビルドしてから全テストを回す
+pnpm check   # lint・フォーマット・要件とテストの対応
+```
+
+### Web UI とアプリサーバー
+
+作業ツリーで `pnpm dev` を動かしておく。出てきた URL を開けば、あとは保存するだけで反映される。
+
+```sh
+pnpm dev
+```
+
+- Web UI（`packages/web`）は、保存すると自動でビルドされ、開いている画面が再読み込みされる（`dev:web`）。
+- アプリサーバーなど（`packages/server` ほか）は、保存すると自動で起動し直す（`dev:server`）。起動し直すと URL（ポートとトークン）が変わるので、出し直された URL を開く。
+
+### MCP サーバー
+
+MCP サーバー（`packages/cli/src/cli.ts mcp`）は標準入出力で話すので、手で起動するだけでは試せない。
+
+- テスト: [packages/cli/acceptance-test/mcp.test.ts](packages/cli/acceptance-test/mcp.test.ts) が MCP のクライアントから起動してツールを呼ぶ。ツールを変えるときはここにテストを足して `pnpm vitest packages/cli` で回す。
+- 手で呼ぶ: MCP Inspector の画面からツールを呼べる。
+  ```sh
+  npx @modelcontextprotocol/inspector node_modules/.bin/tsx packages/cli/src/cli.ts mcp
+  ```
+
+`tsx watch` では動かせない。tsx は標準入力の改行で起動し直し、ログを標準出力に出すため、MCP の通信が壊れる。変更は MCP サーバーを起動し直して反映する。
+
+### Claude Code のプラグイン（`/kaiko`）
+
+プラグイン（`packages/claude-plugin`）は、mod（`hooks/register.ts`）と、CLI を `kaiko mcp` で起動する `.mcp.json` でできている。作業ツリーのプラグインを試すときは、作業ツリーで次のようにセッションを始める。
+
+```sh
+claude --plugin-dir ./packages/claude-plugin
+```
+
+mod も MCP サーバーも作業ツリーのコードで動く。mod は保存すると読み直される。MCP サーバーは `/reload-plugins` かセッションの開き直しで起動し直す。インストール済みの `kaiko@kaiko` とぶつかるときは、そのセッションでは `kaiko@kaiko` を無効にする。
+
+プラグインのテストは `pnpm test:plugin`（`claude plugin test`）で回す。
+
+## Claude Code から使う
+
+このリポジトリを開いたセッションでは、[.claude/settings.json](.claude/settings.json) が `kaiko@kaiko` プラグインを有効にする。`/kaiko` でレビュー画面を開き、コメントはセッションの入力欄に届く。
+
+プラグインは、メインのチェックアウトをマーケットプレイスとして一度だけ登録しておく。
+
+```sh
+claude plugin marketplace add .
+claude plugin install kaiko@kaiko
+```
+
+フォルダのマーケットプレイスから入れたプラグインは、コピーではなくそのフォルダ（`packages/claude-plugin`）から読まれ、依存もその `node_modules` から解決される。そのため `/kaiko` は、メインのチェックアウトに置いてあるコードで動き、作業ツリーでの変更は反映されない。メインのチェックアウトのコードが変わったら `/reload-plugins` で読み直す。

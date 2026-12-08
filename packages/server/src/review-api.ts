@@ -33,6 +33,8 @@ const toSummary = (session: ReviewSession, file: DisplayedFile, index: number): 
   status: file.status,
   binary: file.binary,
   rowCount: file.rows.length,
+  additions: file.rows.filter((row) => row.kind === 'add').length,
+  deletions: file.rows.filter((row) => row.kind === 'del').length,
   progress: (({ reviewed, total }) => ({ reviewed, total }))(session.progress(index)),
 });
 

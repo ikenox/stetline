@@ -41,6 +41,9 @@ export type FileSummary = {
   readonly binary: boolean;
   /** How many rows the file's diff has, to size it before its rows are loaded. */
   readonly rowCount: number;
+  /** How many lines the file's diff adds and deletes. */
+  readonly additions: number;
+  readonly deletions: number;
   readonly progress: { readonly reviewed: number; readonly total: number };
 };
 

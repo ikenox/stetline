@@ -85,12 +85,25 @@ const sideRequest = (
   return lines === 0 ? undefined : { revision, path, lines, language };
 };
 
+/** How many lines a diff adds and deletes, as `+3 -1`. */
+export const LineStat = (props: { readonly additions: number; readonly deletions: number }) => (
+  <span class="line-stat" aria-label={`${props.additions} additions, ${props.deletions} deletions`}>
+    <span class="additions">+{props.additions}</span>
+    <span class="deletions">-{props.deletions}</span>
+  </span>
+);
+
 const Code = (props: { readonly tokens: readonly Token[] | undefined; readonly text: string }) => (
   <Show when={props.tokens} fallback={props.text}>
     {(tokens) => (
       <For each={tokens()}>
         {(token) => (
-          <span style={token.color === undefined ? undefined : { color: token.color }}>
+          <span
+            style={{
+              ...(token.color === undefined ? {} : { '--light': token.color }),
+              ...(token.dark === undefined ? {} : { '--dark': token.dark }),
+            }}
+          >
             {token.content}
           </span>
         )}
@@ -189,6 +202,7 @@ export const DiffView = (props: Props) => {
           {props.collapsed ? '▸' : '▾'}
         </button>
         <span class="path">{props.file.path}</span>
+        <LineStat additions={props.file.additions} deletions={props.file.deletions} />
         <span class="progress">
           {props.file.progress.reviewed}/{props.file.progress.total}
         </span>
