@@ -1,7 +1,13 @@
 import type { Comment } from './comments';
 
 /** A human-readable description of the reviewed target, e.g. a pull request or the working tree. */
-export type TargetDescription = { readonly label: string };
+export type TargetDescription = {
+  readonly label: string;
+  /** The root of the working tree the target was reviewed in. */
+  readonly worktree: string;
+  /** The branch checked out in that working tree, or null when HEAD is detached. */
+  readonly branch: string | null;
+};
 
 const MARKERS = { context: ' ', add: '+', del: '-' } as const;
 
@@ -18,7 +24,7 @@ const describeState = (state: string): string =>
 
 /**
  * Formats review comments as one feedback message (REQ-APP-COMMENT-BATCH, REQ-APP-COMMENT-FORMAT): for
- * each comment, the file, the line ranges on both sides, the sign of the lines, an excerpt, the
+ * the working tree and its branch, then for each comment, the file, the line ranges on both sides, the sign of the lines, an excerpt, the
  * reviewed state and the comment itself.
  */
 export const formatFeedback = (target: TargetDescription, comments: readonly Comment[]): string => {
@@ -44,7 +50,9 @@ export const formatFeedback = (target: TargetDescription, comments: readonly Com
     ].join('\n');
   });
   return [
-    `Review comments on ${target.label}. Please address each of them.`,
+    `Review comments on ${target.label}, in the working tree ${target.worktree} (${
+      target.branch === null ? 'detached HEAD' : `branch ${target.branch}`
+    }). Please address each of them.`,
     '',
     sections.join('\n\n'),
   ].join('\n');

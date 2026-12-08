@@ -83,6 +83,10 @@ export type Comment = {
 export type Review = {
   readonly target: Target;
   readonly label: string;
+  /** The root of the working tree under review. */
+  readonly worktree: string;
+  /** The branch checked out in the working tree, or null when HEAD is detached. */
+  readonly branch: string | null;
   readonly files: readonly FileSummary[];
   readonly comments: readonly Comment[];
   /** Why lines cannot be tracked, and broken invariants. */

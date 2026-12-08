@@ -26,6 +26,11 @@ export type KaikoServer = {
 export type ServerOptions = {
   /** A directory inside the git repository to review. */
   readonly cwd: string;
+  /**
+   * Where feedback sent from the Web UI goes. Servers that report to the same agent session share
+   * one. Defaults to a queue of the server's own.
+   */
+  readonly feedback?: FeedbackQueue;
   /** The built Web UI. Defaults to the web package's build output in this repository. */
   readonly webDir?: string;
 };
@@ -97,7 +102,7 @@ export const startServer = async (options: ServerOptions): Promise<KaikoServer> 
   const webDir = options.webDir ?? DEFAULT_WEB_DIR;
   const local = new GitRepository(nodeCommandRunner, options.cwd);
   const store = SqliteReviewStore.open(join(await local.dataDirectory(), 'kaiko.db'));
-  const feedback = new FeedbackQueue();
+  const feedback = options.feedback ?? new FeedbackQueue();
   const rpc = new RPCHandler(
     createReviewApi({
       local,

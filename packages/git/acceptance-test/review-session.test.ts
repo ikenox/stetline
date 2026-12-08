@@ -456,12 +456,15 @@ describe('comments', () => {
     expect(env.deps.feedback.filled).toEqual([]);
   });
 
-  test('REQ-APP-COMMENT-FORMAT: the message names the file, lines, signs, excerpt, state and comment', async () => {
+  test('REQ-APP-COMMENT-FORMAT: the message names the working tree, branch, file, lines, signs, excerpt, state and comment', async () => {
     const head = env.repo.git('rev-parse', 'HEAD');
     const session = await open({ kind: 'commits', from: head, to: head });
     await comment(session, 'Why rename these?');
     await session.submitComments('fill');
     const message = env.deps.feedback.filled[0] ?? '';
+    expect(message).toContain(
+      `in the working tree ${env.repo.git('rev-parse', '--show-toplevel')} (branch feature)`,
+    );
     expect(message).toContain('a.ts (new L2-L3, old L2-L3)');
     expect(message).toContain(['```diff', '-a2', '-a3', '+A2', '+A3', '```'].join('\n'));
     expect(message).toContain(`commit ${head}`);

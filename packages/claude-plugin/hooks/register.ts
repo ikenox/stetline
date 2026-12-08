@@ -72,13 +72,16 @@ export const register: Register = (on) => {
     return started;
   });
 
-  // /kaiko: opens the Web UI in the desktop app's browser pane, or else in the default browser.
+  // /kaiko: opens the Web UI of the session's working tree (which follows a move to a worktree
+  // and /cd, unlike the MCP server's own directory) in the desktop app's browser pane, or else in
+  // the default browser.
   on('command.run', { command: 'kaiko' }, async ($) => {
     const connected = await $.mcp.connect(SERVER);
     if (!connected.isConnected) {
       return { text: `Kaiko is not connected: ${connected.message}` };
     }
-    const url = textOf(await $.mcp.call(connected.server, 'kaiko_open'));
+    const cwd = await $.session.cwd();
+    const url = textOf(await $.mcp.call(connected.server, 'kaiko_open', { cwd }));
     try {
       await $.tool.call({ tool: 'mcp__Claude_Browser__preview_start', url });
       // Opening a page does not bring the pane into view; show it so the person sees Kaiko.
@@ -87,7 +90,7 @@ export const register: Register = (on) => {
         .catch(() => undefined);
       return { text: `Opened Kaiko in the browser pane: ${url}` };
     } catch {
-      await $.mcp.call(connected.server, 'kaiko_open', { open_browser: true });
+      await $.mcp.call(connected.server, 'kaiko_open', { cwd, open_browser: true });
       return { text: `Opened Kaiko in the default browser: ${url}` };
     }
   });

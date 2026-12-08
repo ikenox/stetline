@@ -100,6 +100,8 @@ const toComment = (comment: CommentView, files: readonly DisplayedFile[]): Comme
 const toReview = (session: ReviewSession): Review => ({
   target: session.spec,
   label: session.label,
+  worktree: session.worktree,
+  branch: session.branch,
   files: session.files.map((file, index) => toSummary(session, file, index)),
   comments: session.comments.map((comment) => toComment(comment, session.files)),
   errors: session.errors,

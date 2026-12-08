@@ -36,6 +36,14 @@ describe('GitRepository', () => {
     expect(await git.root()).toBe(repo.git('rev-parse', '--show-toplevel'));
   });
 
+  test('branch names the checked-out branch, or null on a detached HEAD', async () => {
+    const sha = repo.commit('one', { 'a.ts': ['a'] });
+    repo.git('checkout', '--quiet', '-b', 'feature');
+    expect(await git.branch()).toBe('feature');
+    repo.git('checkout', '--quiet', '--detach', sha);
+    expect(await git.branch()).toBeNull();
+  });
+
   test('commits lists commits with their parents from the oldest', async () => {
     const base = repo.commit('base', { 'a.ts': ['a'] });
     const one = repo.commit('one', { 'a.ts': ['b'] });

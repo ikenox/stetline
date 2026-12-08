@@ -71,6 +71,8 @@ export interface Clock {
 export interface LocalRepository {
   /** The absolute path of the working tree's top-level directory. */
   root(): Promise<string>;
+  /** The checked-out branch's short name, or null when HEAD is detached. */
+  branch(): Promise<string | null>;
   head(): Promise<string>;
   /** The commit of the mainline (the remote's default branch). */
   mainline(): Promise<string>;

@@ -51,6 +51,11 @@ export class GitRepository implements LocalRepository {
     return (await this.#git(['rev-parse', '--show-toplevel'])).trim();
   }
 
+  async branch(): Promise<string | null> {
+    const result = await this.#run(['symbolic-ref', '--quiet', '--short', 'HEAD']);
+    return result.exitCode === 0 ? result.stdout.trim() : null;
+  }
+
   /** The directory for Kaiko's data, shared by every working tree of the repository. */
   async dataDirectory(): Promise<string> {
     const common = await this.#git(['rev-parse', '--path-format=absolute', '--git-common-dir']);

@@ -51,6 +51,7 @@ const setup = (
   const records: SnapshotRecord[] = [];
   const local: LocalRepository = {
     root: () => Promise.resolve('/repo'),
+    branch: () => Promise.resolve('feature'),
     head: () => Promise.resolve(head),
     mainline: () => Promise.resolve(sha('99')),
     mergeBase: () => Promise.resolve(BASE),
