@@ -19,4 +19,6 @@ claude plugin marketplace add .
 claude plugin install kaiko@kaiko
 ```
 
+Web UI を変えるときは、作業ツリーで `pnpm dev:web` を動かしておく。保存するとビルドし直され、開いている画面が自動で再読み込みされる。
+
 フォルダのマーケットプレイスから入れたプラグインは、コピーではなくそのフォルダ（`packages/claude-plugin`）から読まれ、依存もその `node_modules` から解決される。そのため `/kaiko` は、メインのチェックアウトで出しているブランチのコードで動く。変更したら `/reload-plugins` で読み直す。
