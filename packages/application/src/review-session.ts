@@ -2,7 +2,9 @@ import type { FileDiff } from '@kaiko/lineage';
 import type { DisplayedFile, InvariantViolation } from '@kaiko/lineage';
 import { buildDisplay } from '@kaiko/lineage';
 import type { Commit, SnapshotRecord, SnapshotRef } from '@kaiko/lineage';
-import { buildGraph, snapshotId } from '@kaiko/lineage';
+import { buildGraph } from '@kaiko/lineage';
+import type { Target } from '@kaiko/lineage';
+import { displayedDiff, observeWorkingTree } from '@kaiko/lineage';
 import type { EdgeDiff } from '@kaiko/lineage';
 import { BirthResolver } from '@kaiko/lineage';
 import type { Comment, CommentLocation } from '@kaiko/review';
@@ -301,14 +303,16 @@ const load = async (deps: Dependencies, spec: TargetSpec, now: number): Promise<
   const base = await local.mergeBase(await local.mainline(), head);
   const commits: readonly Commit[] = await local.commits(base, head);
 
-  let old: string;
-  let next: string;
-  let snapshot: SnapshotRecord | undefined;
+  let target: Target;
   let label: string;
   if (spec.kind === 'local') {
-    snapshot = await recordSnapshot(deps, worktree, { tree: await local.snapshot(), head }, now);
-    old = spec.mode === 'head' ? head : base;
-    next = snapshot.tree;
+    const snapshot = await recordSnapshot(
+      deps,
+      worktree,
+      { tree: await local.snapshot(), head },
+      now,
+    );
+    target = { kind: 'working-tree', against: spec.mode, snapshot };
     label =
       spec.mode === 'head'
         ? 'the uncommitted changes of the working tree'
@@ -316,17 +320,17 @@ const load = async (deps: Dependencies, spec: TargetSpec, now: number): Promise<
   } else {
     const from = commitByPrefix(commits, spec.from);
     const to = commitByPrefix(commits, spec.to);
-    const parent = from.parents[0];
-    if (parent === undefined) {
-      throw new TargetUnavailableError(`commit ${from.sha} has no parent`);
-    }
-    old = parent;
-    next = to.sha;
+    target = { kind: 'commits', from, to };
     label =
       from.sha === to.sha
         ? `commit ${short(from.sha)}`
         : `commits ${short(from.sha)}..${short(to.sha)}`;
   }
+  const ends = displayedDiff(target, { head, base });
+  if (ends.kind === 'unavailable') {
+    throw new TargetUnavailableError(ends.reason);
+  }
+  const { old, newTree, newState } = ends.diff;
 
   const cache = deps.diffCache ?? new DiffCache();
   const diff = (from: string, to: string) => cache.get(from, to, () => local.diff(from, to));
@@ -334,38 +338,27 @@ const load = async (deps: Dependencies, spec: TargetSpec, now: number): Promise<
     commits,
     displayOld: old,
     snapshots: await deps.store.snapshots(worktree),
-    ...(snapshot === undefined ? {} : { displaySnapshot: snapshot }),
+    ...(target.kind === 'working-tree' ? { displaySnapshot: target.snapshot } : {}),
     ancestry: (a, b) => local.ancestry(a, b),
     commitDiff: diff,
     localDiff: diff,
     hasLocalCommit: () => Promise.resolve(true),
   });
-  const display = knownDiff(await local.diff(old, next), `${old}..${next}`);
-  return finish({
-    worktree,
-    label,
-    ends: { old, new: snapshot === undefined ? next : snapshotId(snapshot) },
-    display,
-    graph,
-  });
+  const display = knownDiff(await local.diff(old, newTree), `${old}..${newTree}`);
+  return finish({ worktree, label, ends: { old, new: newState }, display, graph });
 };
 
-/**
- * Records a snapshot unless it is the same as the last one observed on the same HEAD, and keeps
- * it reachable.
- */
+/** Records the observed working tree as a snapshot unless it is the same as the last one, and keeps it reachable. */
 const recordSnapshot = async (
   deps: Dependencies,
   worktree: string,
   ref: SnapshotRef,
   now: number,
 ): Promise<SnapshotRecord> => {
-  const last = (await deps.store.snapshots(worktree))
-    .filter((snapshot) => snapshot.head === ref.head)
-    .at(-1);
-  if (last !== undefined && last.tree === ref.tree) {
-    await deps.store.touchSnapshot(worktree, last.seq, now);
-    return { ...last, observedAt: now };
+  const observation = observeWorkingTree(await deps.store.snapshots(worktree), ref);
+  if (observation.kind === 'same') {
+    await deps.store.touchSnapshot(worktree, observation.snapshot.seq, now);
+    return { ...observation.snapshot, observedAt: now };
   }
   await deps.local.retain(ref);
   return deps.store.addSnapshot(worktree, ref, now);
