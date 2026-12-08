@@ -10,6 +10,11 @@ export type CommentOrigin = {
   readonly excerpt: readonly { readonly kind: Row['kind']; readonly text: string }[];
   /** The displayed new-side state, e.g. a commit SHA or a working tree snapshot. */
   readonly state: string;
+  /**
+   * The branch checked out in the working tree, or null on a detached HEAD. A comment without it
+   * belongs to every branch of its working tree.
+   */
+  readonly branch?: string | null;
 };
 
 export type Comment = {
@@ -45,6 +50,7 @@ export const createComment = (params: {
   readonly last: number;
   readonly body: string;
   readonly state: string;
+  readonly branch: string | null;
 }): Comment => {
   const { file, first, last } = params;
   if (first > last || first < 0 || last >= file.rows.length) {
@@ -62,9 +68,17 @@ export const createComment = (params: {
       newLines: lineSpan(rows.map((row) => row.newLine)),
       excerpt: rows.map((row) => ({ kind: row.kind, text: row.text })),
       state: params.state,
+      branch: params.branch,
     },
   };
 };
+
+/**
+ * Whether a comment belongs to the branch checked out in its working tree (null: a detached HEAD),
+ * so that comments on other branches of the same working tree are not shown (REQ-APP-COMMENT-BRANCH).
+ */
+export const isOnBranch = (comment: Comment, branch: string | null): boolean =>
+  comment.origin.branch === undefined || comment.origin.branch === branch;
 
 const lineSpan = (lines: readonly (number | null)[]): readonly [number, number] | null => {
   const present = lines.filter((line): line is number => line !== null);

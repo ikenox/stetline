@@ -54,18 +54,14 @@ export const CommentsPanel = (props: Props) => {
                 </Show>
                 <span class="state">{comment.state === 'sent' ? 'Sent' : 'Draft'}</span>
                 <span class="body">{comment.body}</span>
-                <Show
-                  when={comment.state === 'sent'}
-                  fallback={
-                    <button type="button" onClick={() => props.onDelete(comment.id)}>
-                      Delete
-                    </button>
-                  }
-                >
+                <Show when={comment.state === 'sent'}>
                   <button type="button" onClick={() => props.onResend(comment.id, 'fill')}>
                     Resend
                   </button>
                 </Show>
+                <button type="button" onClick={() => props.onDelete(comment.id)}>
+                  Delete
+                </button>
               </li>
             )}
           </For>
