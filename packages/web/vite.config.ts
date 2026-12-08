@@ -7,6 +7,11 @@ export default defineConfig(({ mode }) => ({
   plugins: mode === 'test' ? [] : [solid()],
   // The page is served under a per-launch token (/<token>/), so assets are referenced relatively.
   base: './',
-  build: { outDir: 'dist', emptyOutDir: true },
+  build: {
+    outDir: 'dist',
+    emptyOutDir: true,
+    // The largest chunks are grammars for syntax highlighting, each loaded only for its language.
+    chunkSizeWarningLimit: 1024,
+  },
   test: { environment: 'node' },
 }));

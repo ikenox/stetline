@@ -73,6 +73,7 @@ const setup = (
       );
     },
     hasCommit: () => Promise.resolve(true),
+    readFile: () => Promise.resolve({ kind: 'missing' }),
   };
   const store = {
     snapshots: () => Promise.resolve([...records]),
@@ -96,6 +97,7 @@ describe('loadTarget', () => {
     expect(loaded.worktree).toBe('/repo');
     expect(loaded.label).toBe('the uncommitted changes of the working tree');
     expect(loaded.ends).toEqual({ old: C2, new: snapshotId({ tree: TREE, head: C2 }) });
+    expect(loaded.revisions).toEqual({ old: C2, new: TREE });
     expect(loaded.files.map((file) => file.path)).toEqual(['a.txt']);
     expect(loaded.files[0]?.rows[0]?.key).not.toBeNull();
     expect(loaded.untrackableReason).toBeUndefined();
@@ -107,6 +109,7 @@ describe('loadTarget', () => {
     const loaded = await loadTarget(deps, { kind: 'local', mode: 'mainline' }, 10);
     expect(loaded.label).toBe('the changes of the current branch, including uncommitted changes');
     expect(loaded.ends).toEqual({ old: BASE, new: snapshotId({ tree: TREE, head: C2 }) });
+    expect(loaded.revisions).toEqual({ old: BASE, new: TREE });
   });
 
   test('shows one commit, given by a SHA prefix in any case, without recording a snapshot', async () => {
@@ -114,6 +117,7 @@ describe('loadTarget', () => {
     const loaded = await loadTarget(deps, { kind: 'commits', from: 'B2', to: 'b2' }, 10);
     expect(loaded.label).toBe('commit b200000');
     expect(loaded.ends).toEqual({ old: C1, new: C2 });
+    expect(loaded.revisions).toEqual({ old: C1, new: C2 });
     expect(records).toEqual([]);
   });
 

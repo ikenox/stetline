@@ -10,7 +10,7 @@ import type {
 } from '@kaiko/api';
 import { contract } from '@kaiko/api';
 import type { CommentView, Dependencies } from '@kaiko/application';
-import { ReviewSession, TargetUnavailableError } from '@kaiko/application';
+import { readSource, ReviewSession, TargetUnavailableError } from '@kaiko/application';
 import { MainlineUnknownError } from '@kaiko/git';
 import type { DisplayedFile, DisplayedHunk } from '@kaiko/lineage';
 import { RowOutOfRangeError } from '@kaiko/review';
@@ -100,6 +100,7 @@ const toComment = (comment: CommentView, files: readonly DisplayedFile[]): Comme
 const toReview = (session: ReviewSession): Review => ({
   target: session.spec,
   label: session.label,
+  revisions: session.revisions,
   files: session.files.map((file, index) => toSummary(session, file, index)),
   comments: session.comments.map((comment) => toComment(comment, session.files)),
   errors: session.errors,
@@ -195,6 +196,11 @@ export const createReviewApi = (deps: Dependencies) => {
         await reviewing.resendComment(input.id, input.mode);
         return toReview(reviewing);
       }),
+    },
+    source: {
+      read: os.source.read.handler(({ input }) =>
+        readSource(deps.local, input.revision, input.path, input.lines),
+      ),
     },
   });
 };

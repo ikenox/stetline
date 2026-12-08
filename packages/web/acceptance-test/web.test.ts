@@ -60,6 +60,34 @@ describe('Web UI', { timeout: 30_000 }, () => {
     await expect(backgroundOf(row('del', 'a2'))).resolves.not.toBe(await backgroundOf(added));
   });
 
+  test('REQ-WEB-HIGHLIGHT: highlights a hunk in the context of the whole file', async () => {
+    // The hunk starts inside a block comment that opens before it.
+    const comment = ['/*', ...lines('x', 8), '*/'];
+    repo.commit('add c', { 'c.ts': [...comment, 'const y = 1;'] });
+    repo.write({ 'c.ts': [...comment.slice(0, 6), 'X6', ...comment.slice(7), 'const y = 2;'] });
+    await page.getByRole('button', { name: 'Uncommitted changes' }).click();
+    await page.locator('.file-header', { hasText: 'c.ts' }).waitFor();
+    await expect(page.locator('tr.hunk code').first().textContent()).resolves.toMatch(/^@@ -4,/);
+    const tokenColor = (locator: Locator, text: string) =>
+      locator
+        .locator('td.text span', { hasText: text })
+        .first()
+        .evaluate((element) => getComputedStyle(element).color);
+    const inComment = row('add', 'X6');
+    await inComment.locator('td.text span').first().waitFor();
+    const commentColor = await tokenColor(row('context', '*/'), '*/');
+    await expect(tokenColor(inComment, 'X6')).resolves.toBe(commentColor);
+    await expect(tokenColor(row('del', 'x6'), 'x6')).resolves.toBe(commentColor);
+    await expect(tokenColor(row('add', 'const y'), 'const')).resolves.not.toBe(commentColor);
+
+    // A file whose name names no language is shown plain.
+    repo.write({ 'd.unknown-language': ['d1'] });
+    await page.getByRole('button', { name: 'Refresh' }).click();
+    await page.locator('nav.files button', { hasText: 'd.unknown-language' }).click();
+    await row('add', 'd1').waitFor();
+    await expect(row('add', 'd1').locator('td.text span').count()).resolves.toBe(0);
+  });
+
   test('REQ-WEB-FILE-NAV: lists the files with their progress and shows the one chosen', async () => {
     await expect(page.locator('nav.files .path').allTextContents()).resolves.toEqual([
       'a.ts',
