@@ -30,7 +30,7 @@ const repositoryWith = (content: FileContent) => {
 };
 
 describe('readSource', () => {
-  test('REQ-WEB-HIGHLIGHT: reads the file from its first line to the last line asked for', async () => {
+  test('reads the file from its first line to the last line asked for', async () => {
     const { local, calls } = repositoryWith({ kind: 'text', text: 'one\ntwo\nthree\nfour\n' });
     await expect(readSource(local, SHA, 'dir/a.ts', 2)).resolves.toEqual({
       kind: 'text',

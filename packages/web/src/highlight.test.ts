@@ -59,7 +59,7 @@ describe('tokensOfLine', () => {
     ],
   };
 
-  test('REQ-WEB-HIGHLIGHT: gives the tokens of a line by its number from 1', () => {
+  test('gives the tokens of a line by its number from 1', () => {
     expect(tokensOfLine(highlighted, 1, 'const a')).toBe(highlighted.lines[0]);
     expect(tokensOfLine(highlighted, 2, '')).toBe(highlighted.lines[1]);
   });
