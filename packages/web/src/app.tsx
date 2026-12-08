@@ -1,11 +1,12 @@
 import type { FileDiff, Review, ReviewChange, Target } from '@kaiko/api';
-import { batch, createEffect, createSignal, For, Show } from 'solid-js';
+import { batch, createSignal, For, onCleanup, Show } from 'solid-js';
 import { createStore, reconcile } from 'solid-js/store';
 
 import { api } from './api';
 import { CommentsPanel } from './comments-panel';
-import type { CommentRange } from './diff-view';
-import { DiffView } from './diff-view';
+import type { ClickKind, CommentRange } from './diff-view';
+import { DiffView, isDone } from './diff-view';
+import { createFileTreeLayout } from './file-tree-layout';
 
 const TARGETS: readonly { readonly label: string; readonly target: Target }[] = [
   { label: 'Branch changes', target: { kind: 'local', mode: 'mainline' } },
@@ -23,11 +24,30 @@ export const App = () => {
   // Whether each loaded row is reviewed, apart from the rows so that a toggle touches one flag.
   const [reviewed, setReviewed] = createStore<Record<number, boolean[]>>({});
   const [error, setError] = createSignal<string>();
-  const [selected, setSelected] = createSignal(0);
+  /** The file at the top of the view, highlighted in the file list. */
+  const [current, setCurrent] = createSignal(0);
   /** The row a shift-click extends a range from: the last row clicked without shift. */
   const [anchor, setAnchor] = createSignal<{ readonly file: number; readonly row: number }>();
   /** The range a new comment is being written on: where the "+" was clicked, extended by shift. */
   const [composing, setComposing] = createSignal<{ readonly file: number } & CommentRange>();
+
+  const layout = createFileTreeLayout();
+  /** Resizes the file list while its edge is dragged. */
+  const startResize = (event: PointerEvent & { readonly currentTarget: HTMLElement }) => {
+    event.preventDefault();
+    const handle = event.currentTarget;
+    handle.setPointerCapture(event.pointerId);
+    const left = handle.parentElement?.getBoundingClientRect().left ?? 0;
+    const move = (moved: PointerEvent) => layout.resize(moved.clientX - left);
+    const stop = () => {
+      handle.removeEventListener('pointermove', move);
+      handle.removeEventListener('pointerup', stop);
+      handle.removeEventListener('pointercancel', stop);
+    };
+    handle.addEventListener('pointermove', move);
+    handle.addEventListener('pointerup', stop);
+    handle.addEventListener('pointercancel', stop);
+  };
 
   const fail = (thrown: unknown) =>
     setError(thrown instanceof Error ? thrown.message : String(thrown));
@@ -41,10 +61,20 @@ export const App = () => {
       const next = await call();
       if (options.reload === true) {
         setAnchor(undefined);
+        setComposing(undefined);
+        loading.clear();
         setDiffs(reconcile({}));
         setReviewed(reconcile({}));
+        setChosen(reconcile({}));
       }
       setState('review', reconcile(next));
+      if (options.reload === true) {
+        // Files already near the view do not cross its edge again: observe them anew to reload.
+        for (const element of sections.keys()) {
+          nearView.unobserve(element);
+          nearView.observe(element);
+        }
+      }
       setError(undefined);
     } catch (thrown) {
       fail(thrown);
@@ -72,32 +102,83 @@ export const App = () => {
     }
   };
 
-  void run(() => api.review.get(), { reload: true });
-
-  // Loads the rows of the file shown, once per review.
-  createEffect(() => {
-    const file = selected();
-    if (review()?.files[file] !== undefined && diffs[file] === undefined) {
-      api.review
-        .file({ file })
-        .then((diff) => {
+  /** Files whose rows are loaded or on their way, since the review was last loaded. */
+  const loading = new Set<number>();
+  /** Loads the rows of a file once per review, when it comes near the view. */
+  const load = (file: number) => {
+    if (loading.has(file) || review()?.files[file] === undefined) {
+      return;
+    }
+    loading.add(file);
+    api.review
+      .file({ file })
+      .then((diff) => {
+        if (!loading.has(file)) {
+          return; // The review was loaded again meanwhile.
+        }
+        batch(() => {
           setReviewed(
             file,
             diff.rows.map((row) => row.reviewed),
           );
           setDiffs(file, diff);
-        })
-        .catch(fail);
-    }
-  });
+        });
+      })
+      .catch((thrown: unknown) => {
+        loading.delete(file);
+        fail(thrown);
+      });
+  };
 
-  /** The file shown, with the revisions its sides are read from. */
-  const current = () => {
-    const shown = review();
-    const file = shown?.files[selected()];
-    return shown === undefined || file === undefined
-      ? undefined
-      : { file, revisions: shown.revisions };
+  const sections = new Map<Element, number>();
+  // Rows are loaded a little before a file scrolls into view, so that it is ready when seen.
+  const nearView = new IntersectionObserver(
+    (entries) => {
+      for (const entry of entries) {
+        const file = sections.get(entry.target);
+        if (entry.isIntersecting && file !== undefined) {
+          load(file);
+        }
+      }
+    },
+    { rootMargin: '1500px 0px' },
+  );
+  onCleanup(() => nearView.disconnect());
+  const observe = (element: HTMLElement, file: number) => {
+    sections.set(element, file);
+    nearView.observe(element);
+    onCleanup(() => {
+      sections.delete(element);
+      nearView.unobserve(element);
+    });
+  };
+
+  /** Follows which file is at the top of the view. */
+  const followScroll = () => {
+    let top = 0;
+    for (const [element, file] of sections) {
+      if (element.getBoundingClientRect().top <= 1 && file > top) {
+        top = file;
+      }
+    }
+    setCurrent(top);
+  };
+  let scheduled = false;
+  const onScroll = () => {
+    if (!scheduled) {
+      scheduled = true;
+      requestAnimationFrame(() => {
+        scheduled = false;
+        followScroll();
+      });
+    }
+  };
+  window.addEventListener('scroll', onScroll, { passive: true });
+  onCleanup(() => window.removeEventListener('scroll', onScroll));
+
+  const scrollToFile = (file: number) => {
+    document.getElementById(`file-${file}`)?.scrollIntoView({ block: 'start' });
+    setCurrent(file);
   };
   const commentsOf = (file: number) =>
     (review()?.comments ?? []).filter(
@@ -106,26 +187,37 @@ export const App = () => {
   const isRowReviewed = (file: number, row: number) => reviewed[file]?.[row] ?? false;
 
   /**
-   * A click on a change line toggles it and makes it the anchor; a shift-click sets every change
-   * line from the anchor (in the same file) to the clicked line's new state.
+   * Files opened or closed by hand, with whether they were reviewed then. A file is collapsed
+   * once every change line is reviewed, until it is opened by hand; a change of its state undoes
+   * the choice.
    */
-  const clickRow = (row: number, shift: boolean) => {
-    const file = selected();
-    const reviewedNow = !isRowReviewed(file, row);
-    const from = anchor();
-    if (shift && from !== undefined && from.file === file) {
-      const first = Math.min(from.row, row);
-      const last = Math.max(from.row, row);
-      void toggle(() => api.review.mark({ file, first, last, reviewed: reviewedNow }));
+  const [chosen, setChosen] = createStore<
+    Record<number, { readonly collapsed: boolean; readonly done: boolean } | undefined>
+  >({});
+  const isCollapsed = (file: number): boolean => {
+    const summary = review()?.files[file];
+    if (summary === undefined) {
+      return false;
+    }
+    const done = isDone(summary);
+    const choice = chosen[file];
+    return choice !== undefined && choice.done === done ? choice.collapsed : done;
+  };
+
+  /** Marks every change line of a file reviewed, or clears them all when all are. */
+  const toggleFile = (file: number) => {
+    const summary = review()?.files[file];
+    if (summary === undefined || summary.rowCount === 0) {
       return;
     }
-    setAnchor({ file, row });
-    void toggle(() => api.review.mark({ file, first: row, last: row, reviewed: reviewedNow }));
+    const reviewedNow = !isDone(summary);
+    void toggle(() =>
+      api.review.mark({ file, first: 0, last: summary.rowCount - 1, reviewed: reviewedNow }),
+    );
   };
 
   /** Clears a hunk whose change lines are all reviewed, and marks every change line otherwise. */
-  const toggleHunk = (hunkIndex: number) => {
-    const file = selected();
+  const toggleHunk = (file: number, hunkIndex: number) => {
     const hunk = diffs[file]?.hunks[hunkIndex];
     const rows = diffs[file]?.rows;
     if (hunk === undefined || rows === undefined) {
@@ -144,8 +236,39 @@ export const App = () => {
     void toggle(() => api.review.mark({ file, first: hunk.firstRow, last, reviewed: reviewedNow }));
   };
 
-  const startOrExtendComment = (row: number, shift: boolean) => {
-    const file = selected();
+  /**
+   * A click on a row of a hunk toggles the hunk; a Cmd- or Ctrl-click on a change line toggles
+   * that line. Either makes the row the anchor, and a shift-click sets every change line from the
+   * anchor (in the same file) to the clicked line's new state.
+   */
+  const clickRow = (file: number, row: number, kind: ClickKind) => {
+    const rows = diffs[file]?.rows;
+    const from = anchor();
+    if (kind === 'hunk') {
+      setAnchor({ file, row });
+      const hunk = diffs[file]?.hunks.findIndex(
+        (candidate) => row >= candidate.firstRow && row < candidate.firstRow + candidate.rowCount,
+      );
+      if (hunk !== undefined && hunk !== -1) {
+        toggleHunk(file, hunk);
+      }
+      return;
+    }
+    if (rows?.[row]?.checkable !== true) {
+      return;
+    }
+    const reviewedNow = !isRowReviewed(file, row);
+    if (kind === 'range' && from !== undefined && from.file === file) {
+      const first = Math.min(from.row, row);
+      const last = Math.max(from.row, row);
+      void toggle(() => api.review.mark({ file, first, last, reviewed: reviewedNow }));
+      return;
+    }
+    setAnchor({ file, row });
+    void toggle(() => api.review.mark({ file, first: row, last: row, reviewed: reviewedNow }));
+  };
+
+  const startOrExtendComment = (file: number, row: number, shift: boolean) => {
     const started = composing();
     if (shift && started !== undefined && started.file === file) {
       setComposing({
@@ -157,6 +280,8 @@ export const App = () => {
       setComposing({ file, first: row, last: row });
     }
   };
+  void run(() => api.review.get(), { reload: true });
+
   const isShown = (target: Target): boolean => {
     const shown = review();
     return shown !== undefined && sameTarget(shown.target, target);
@@ -165,6 +290,15 @@ export const App = () => {
   return (
     <div class="app">
       <header class="toolbar">
+        <button
+          type="button"
+          class="files-toggle"
+          aria-label="File tree"
+          aria-pressed={layout.open()}
+          onClick={() => layout.toggle()}
+        >
+          ☰
+        </button>
         <strong>Kaiko</strong>
         <For each={TARGETS}>
           {(choice) => (
@@ -172,8 +306,7 @@ export const App = () => {
               type="button"
               classList={{ active: isShown(choice.target) }}
               onClick={() => {
-                setSelected(0);
-                setComposing(undefined);
+                window.scrollTo({ top: 0 });
                 void run(() => api.review.open({ target: choice.target }), { reload: true });
               }}
             >
@@ -206,61 +339,87 @@ export const App = () => {
       <Show when={error()}>{(message) => <div class="error">{message()}</div>}</Show>
       <For each={review()?.errors ?? []}>{(message) => <div class="error">{message}</div>}</For>
       <div class="main">
-        <nav class="files">
-          <For each={review()?.files ?? []}>
-            {(file, index) => (
-              <button
-                type="button"
-                classList={{
-                  file: true,
-                  active: index() === selected(),
-                  done: file.progress.total > 0 && file.progress.reviewed === file.progress.total,
-                }}
-                onClick={() => {
-                  setSelected(index());
-                  setComposing(undefined);
-                }}
-              >
-                <span class="path">{file.path}</span>
-                <span class="progress">
-                  {file.progress.reviewed}/{file.progress.total}
-                </span>
-              </button>
-            )}
-          </For>
-        </nav>
-        <Show when={current()} fallback={<p class="empty">No changes.</p>}>
-          {(shown) => (
-            <DiffView
-              file={shown().file}
-              revisions={shown().revisions}
-              diff={diffs[selected()]}
-              isReviewed={(row) => reviewed[selected()]?.[row] ?? false}
-              anchorRow={anchor()?.file === selected() ? anchor()?.row : undefined}
-              onRowClick={clickRow}
-              onHunkToggle={toggleHunk}
-              comments={commentsOf(selected())}
-              composing={composing()?.file === selected() ? composing() : undefined}
-              onCommentClick={startOrExtendComment}
-              onCommentCancel={() => setComposing(undefined)}
-              onCommentAdd={(body) => {
-                const range = composing();
-                if (range !== undefined) {
-                  setComposing(undefined);
-                  void run(() =>
-                    api.comments.add({
-                      file: range.file,
-                      first: range.first,
-                      last: range.last,
-                      body,
-                    }),
-                  );
-                }
-              }}
-              onCommentDelete={(id) => void run(() => api.comments.delete({ id }))}
-            />
-          )}
+        <Show when={layout.open()}>
+          <nav class="files" style={{ width: `${layout.width()}px` }}>
+            <For each={review()?.files ?? []}>
+              {(file, index) => (
+                <button
+                  type="button"
+                  classList={{
+                    file: true,
+                    active: index() === current(),
+                    done: file.progress.total > 0 && file.progress.reviewed === file.progress.total,
+                  }}
+                  onClick={() => scrollToFile(index())}
+                >
+                  <span class="path">{file.path}</span>
+                  <span class="progress">
+                    {file.progress.reviewed}/{file.progress.total}
+                  </span>
+                </button>
+              )}
+            </For>
+          </nav>
+          <div
+            class="resizer"
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="Resize the file tree"
+            onPointerDown={startResize}
+          />
         </Show>
+        <div class="diffs">
+          <Show when={review()?.files.length !== 0} fallback={<p class="empty">No changes.</p>}>
+            <For each={review()?.files ?? []}>
+              {(file, index) => (
+                <div
+                  id={`file-${index()}`}
+                  class="file-section"
+                  ref={(element) => observe(element, index())}
+                  style={
+                    diffs[index()] === undefined && !isCollapsed(index())
+                      ? { 'min-height': `${file.rowCount * 20 + 40}px` }
+                      : undefined
+                  }
+                >
+                  <DiffView
+                    file={file}
+                    revisions={review()?.revisions ?? { old: '', new: '' }}
+                    diff={diffs[index()]}
+                    isReviewed={(row) => isRowReviewed(index(), row)}
+                    anchorRow={anchor()?.file === index() ? anchor()?.row : undefined}
+                    collapsed={isCollapsed(index())}
+                    onCollapsedChange={(collapsed) =>
+                      setChosen(index(), { collapsed, done: isDone(file) })
+                    }
+                    onFileToggle={() => toggleFile(index())}
+                    onRowClick={(row, kind) => clickRow(index(), row, kind)}
+                    onHunkToggle={(hunk) => toggleHunk(index(), hunk)}
+                    comments={commentsOf(index())}
+                    composing={composing()?.file === index() ? composing() : undefined}
+                    onCommentClick={(row, shift) => startOrExtendComment(index(), row, shift)}
+                    onCommentCancel={() => setComposing(undefined)}
+                    onCommentAdd={(body) => {
+                      const range = composing();
+                      if (range !== undefined) {
+                        setComposing(undefined);
+                        void run(() =>
+                          api.comments.add({
+                            file: range.file,
+                            first: range.first,
+                            last: range.last,
+                            body,
+                          }),
+                        );
+                      }
+                    }}
+                    onCommentDelete={(id) => void run(() => api.comments.delete({ id }))}
+                  />
+                </div>
+              )}
+            </For>
+          </Show>
+        </div>
       </div>
     </div>
   );

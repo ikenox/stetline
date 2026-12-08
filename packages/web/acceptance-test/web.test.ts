@@ -29,6 +29,8 @@ beforeEach(async () => {
   server = await startServer({ cwd: repo.dir });
   page = await browser.newPage();
   await page.goto(server.url);
+  // The file tree starts closed; the tests use it to see each file's progress.
+  await page.getByRole('button', { name: 'File tree' }).click();
   await page.locator('nav.files').getByText('a.ts').waitFor();
 });
 
@@ -43,6 +45,13 @@ const row = (kind: 'add' | 'del' | 'context', text: string): Locator =>
 
 const backgroundOf = (locator: Locator): Promise<unknown> =>
   locator.evaluate((element) => getComputedStyle(element).backgroundColor);
+
+/** Opens a file that collapsed once all of it was reviewed (REQ-WEB-FILE-COLLAPSE). */
+const expand = (path: string) =>
+  page
+    .locator('.file-header', { hasText: path })
+    .getByRole('button', { name: 'Expand file' })
+    .click();
 
 const fileProgress = (path: string): Promise<string | null> =>
   page.locator('nav.files button', { hasText: path }).locator('.progress').textContent();
@@ -88,43 +97,110 @@ describe('Web UI', { timeout: 30_000 }, () => {
     await expect(row('add', 'd1').locator('td.text span').count()).resolves.toBe(0);
   });
 
-  test('REQ-WEB-FILE-NAV: lists the files with their progress and shows the one chosen', async () => {
+  test('REQ-WEB-FILE-NAV: shows every file one after another and scrolls to the one chosen', async () => {
     await expect(page.locator('nav.files .path').allTextContents()).resolves.toEqual([
       'a.ts',
       'b.ts',
     ]);
     await expect(fileProgress('a.ts')).resolves.toBe('0/2');
-    await page.locator('nav.files button', { hasText: 'b.ts' }).click();
-    await expect(page.locator('.file-header').textContent()).resolves.toContain('b.ts');
+    await row('add', 'A2').waitFor();
     await row('add', 'b1').waitFor();
+    await expect(page.locator('.file-header .path').allTextContents()).resolves.toEqual([
+      'a.ts',
+      'b.ts',
+    ]);
+    await page.locator('nav.files button', { hasText: 'b.ts' }).click();
+    await page.locator('nav.files button.active', { hasText: 'b.ts' }).waitFor();
+    await expect(
+      row('add', 'b1').evaluate((element) => {
+        const { top, bottom } = element.getBoundingClientRect();
+        return top >= 0 && bottom <= window.innerHeight;
+      }),
+    ).resolves.toBe(true);
   });
 
-  test('REQ-WEB-CLICK: toggles a line on click and a range on shift-click', async () => {
-    await row('del', 'a2').click();
+  test('REQ-WEB-FILE-NAV-LAYOUT: collapses and resizes the file tree, and keeps both on reload', async () => {
+    const files = page.locator('nav.files');
+    const widthOf = () => files.evaluate((element) => element.getBoundingClientRect().width);
+    const handle = page.getByRole('separator', { name: 'Resize the file tree' });
+    const box = await handle.boundingBox();
+    if (box === null) {
+      throw new Error('the resize handle is not shown');
+    }
+    await page.mouse.move(box.x + 2, box.y + 10);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 102, box.y + 10, { steps: 4 });
+    await page.mouse.up();
+    const widened = await widthOf();
+    expect(widened).toBeGreaterThan(350);
+
+    await page.getByRole('button', { name: 'File tree' }).click();
+    await files.waitFor({ state: 'detached' });
+    await page.reload();
+    await row('add', 'A2').waitFor();
+    await expect(files.count()).resolves.toBe(0);
+
+    await page.getByRole('button', { name: 'File tree' }).click();
+    await expect.poll(widthOf).toBe(widened);
+  });
+
+  test('REQ-WEB-FILE-MARK: marks and clears a whole file from its header', async () => {
+    const box = page
+      .locator('section.diff', { has: page.locator('.file-header', { hasText: 'a.ts' }) })
+      .getByRole('checkbox', { name: 'Reviewed' });
+    await box.click();
+    await expect.poll(() => fileProgress('a.ts')).toBe('2/2');
+    await expect(box.isChecked()).resolves.toBe(true);
+    await box.click();
+    await expect.poll(() => fileProgress('a.ts')).toBe('0/2');
+    await expect(box.isChecked()).resolves.toBe(false);
+  });
+
+  test('REQ-WEB-FILE-COLLAPSE: collapses a file once all of it is reviewed, and opens it by hand', async () => {
+    await row('add', 'b1').click();
+    await row('add', 'b1').waitFor({ state: 'detached' });
+    await row('add', 'A2').waitFor();
+    const header = page.locator('.file-header', { hasText: 'b.ts' });
+    await header.getByRole('button', { name: 'Expand file' }).click();
+    await page.locator('tr.add.reviewed', { hasText: 'b1' }).waitFor();
+    await header.getByRole('button', { name: 'Collapse file' }).click();
+    await row('add', 'b1').waitFor({ state: 'detached' });
+  });
+
+  test('REQ-WEB-CLICK: toggles a whole hunk on a click on its rows or header', async () => {
+    await row('context', 'a1').first().click();
+    await expect.poll(() => fileProgress('a.ts')).toBe('2/2');
+    await expand('a.ts');
+    await row('add', 'A2').click();
+    await expect.poll(() => fileProgress('a.ts')).toBe('0/2');
+    await page.locator('tr.hunk').first().click();
+    await expect.poll(() => fileProgress('a.ts')).toBe('2/2');
+  });
+
+  test('REQ-WEB-CLICK: toggles a line on a Cmd- or Ctrl-click and a range on shift-click', async () => {
+    await row('del', 'a2').click({ modifiers: ['ControlOrMeta'] });
     await page.locator('tr.del.reviewed', { hasText: 'a2' }).waitFor();
     await expect(fileProgress('a.ts')).resolves.toBe('1/2');
 
-    await row('del', 'a2').click();
+    await row('del', 'a2').click({ modifiers: ['ControlOrMeta'] });
     await page.locator('tr.del:not(.reviewed)', { hasText: 'a2' }).waitFor();
 
-    await row('del', 'a2').click();
+    await row('del', 'a2').click({ modifiers: ['ControlOrMeta'] });
     await row('add', 'A2').click({ modifiers: ['Shift'] });
-    await page.locator('tr.add.reviewed', { hasText: 'A2' }).waitFor();
-    await expect(fileProgress('a.ts')).resolves.toBe('2/2');
+    await expect.poll(() => fileProgress('a.ts')).toBe('2/2');
   });
 
   test('REQ-WEB-CLICK: a shift-click whose anchor is in another file toggles only that line', async () => {
-    await row('add', 'A2').click();
+    await row('add', 'A2').click({ modifiers: ['ControlOrMeta'] });
     await page.locator('tr.add.reviewed', { hasText: 'A2' }).waitFor();
     await page.locator('nav.files button', { hasText: 'b.ts' }).click();
     await row('add', 'b1').click({ modifiers: ['Shift'] });
-    await page.locator('tr.add.reviewed', { hasText: 'b1' }).waitFor();
+    await expect.poll(() => fileProgress('b.ts')).toBe('1/1');
     await expect(fileProgress('a.ts')).resolves.toBe('1/2');
-    await expect(fileProgress('b.ts')).resolves.toBe('1/1');
   });
 
   test('REQ-WEB-LINE-VISUAL: marks reviewed lines and leaves the others plain', async () => {
-    await row('add', 'A2').click();
+    await row('add', 'A2').click({ modifiers: ['ControlOrMeta'] });
     const reviewed = page.locator('tr.add.reviewed', { hasText: 'A2' });
     await reviewed.waitFor();
     await expect(reviewed.locator('td.mark').textContent()).resolves.toBe('✓');
@@ -135,13 +211,6 @@ describe('Web UI', { timeout: 30_000 }, () => {
   });
 
   test.todo('REQ-WEB-LINE-VISUAL: marks untrackable lines and does not let them be checked');
-
-  test('REQ-WEB-HUNK-CONTROL: toggles a whole hunk from its header', async () => {
-    await page.getByRole('button', { name: 'Toggle hunk' }).click();
-    await expect.poll(() => fileProgress('a.ts')).toBe('2/2');
-    await page.getByRole('button', { name: 'Toggle hunk' }).click();
-    await expect.poll(() => fileProgress('a.ts')).toBe('0/2');
-  });
 
   test('REQ-WEB-REFRESH: shows edits to the working tree after reloading', async () => {
     await page.getByRole('button', { name: 'Uncommitted changes' }).click();
@@ -185,6 +254,18 @@ describe('Web UI', { timeout: 30_000 }, () => {
     expect(feedback?.text).toContain('Why rename a2?');
     expect(feedback?.text).toContain('And this?');
     await expect(panel.locator('li.sent').count()).resolves.toBe(2);
+  });
+
+  test('REQ-WEB-COMMENT-DELETE: deletes a sent comment from the list', async () => {
+    await row('add', 'A2').hover();
+    await row('add', 'A2').getByRole('button', { name: 'Comment on this line' }).click();
+    await page.getByLabel('Comment', { exact: true }).fill('Sent and done');
+    await page.getByRole('button', { name: 'Add comment' }).click();
+    const panel = page.getByRole('region', { name: 'Comments' });
+    await panel.getByRole('button', { name: 'Put in the prompt box' }).click();
+    await panel.locator('li.sent').waitFor();
+    await panel.getByRole('button', { name: 'Delete' }).click();
+    await panel.waitFor({ state: 'detached' });
   });
   test.todo('REQ-WEB-NO-ADAPTER: shows how to have the agent fetch comments without an adapter');
   test.todo('REQ-WEB-SESSION-ENDED: shows that the session ended and stops accepting input');

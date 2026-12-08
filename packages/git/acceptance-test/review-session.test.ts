@@ -511,6 +511,35 @@ describe('comments', () => {
     expect(env.deps.feedback.filled).toHaveLength(2);
     expect((await open()).comments[0]?.state).toBe('sent');
   });
+
+  test('REQ-APP-COMMENT-DELETE: sent and outdated comments can be deleted', async () => {
+    const session = await open();
+    const sent = await comment(session, 'sent');
+    await session.submitComments('fill');
+    env.repo.commit('rewrite', { 'a.ts': replace(replace(lines('a', 10), 1, 'A2'), 2, 'B3') });
+    const reopened = await open();
+    expect(reopened.comments[0]).toMatchObject({ state: 'sent', location: { kind: 'outdated' } });
+    await reopened.deleteComment(sent);
+    expect(reopened.comments).toEqual([]);
+    expect((await open()).comments).toEqual([]);
+  });
+
+  test('REQ-APP-COMMENT-BRANCH: comments belong to the branch they were written on', async () => {
+    await comment(await open(), 'on feature');
+    env.repo.git('checkout', '--quiet', '-b', 'other', env.base);
+    expect((await open()).comments).toEqual([]);
+    env.repo.git('checkout', '--quiet', 'feature');
+    expect((await open()).comments.map((shown) => shown.body)).toEqual(['on feature']);
+  });
+
+  test('REQ-APP-COMMENT-BRANCH: comments written on a detached HEAD show on a detached HEAD only', async () => {
+    env.repo.git('checkout', '--quiet', '--detach');
+    await comment(await open(), 'detached');
+    env.repo.git('checkout', '--quiet', 'feature');
+    expect((await open()).comments).toEqual([]);
+    env.repo.git('checkout', '--quiet', '--detach', env.base);
+    expect((await open()).comments.map((shown) => shown.body)).toEqual(['detached']);
+  });
 });
 
 describe('reset and retention', () => {

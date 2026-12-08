@@ -9,6 +9,15 @@ import { highlight, languageOf, sameRequest, tokensOfLine } from './highlight';
 /** Rows `first ..= last` of the file being commented on. */
 export type CommentRange = { readonly first: number; readonly last: number };
 
+/** How a row was clicked: with Shift to extend a range, with Cmd or Ctrl to pick one line. */
+export type ClickKind = 'hunk' | 'line' | 'range';
+
+const clickKind = (event: MouseEvent): ClickKind =>
+  event.shiftKey ? 'range' : event.metaKey || event.ctrlKey ? 'line' : 'hunk';
+
+/** Whether the click ended a text selection, which should not change the review. */
+const isSelecting = (): boolean => window.getSelection()?.isCollapsed === false;
+
 type Props = {
   readonly file: FileSummary;
   /** The commits or trees the diff is between, to read the file's sides from. */
@@ -23,13 +32,22 @@ type Props = {
   readonly comments: readonly Comment[];
   /** The range a new comment is being written on, if it is in this file. */
   readonly composing: CommentRange | undefined;
-  readonly onRowClick: (row: number, shift: boolean) => void;
+  /** Whether only the header is shown. */
+  readonly collapsed: boolean;
+  readonly onCollapsedChange: (collapsed: boolean) => void;
+  /** Marks every change line of the file reviewed, or clears them all when all are. */
+  readonly onFileToggle: () => void;
+  readonly onRowClick: (row: number, kind: ClickKind) => void;
   readonly onHunkToggle: (hunk: number) => void;
   readonly onCommentClick: (row: number, shift: boolean) => void;
   readonly onCommentAdd: (body: string) => void;
   readonly onCommentCancel: () => void;
   readonly onCommentDelete: (id: string) => void;
 };
+
+/** Whether every change line of a file that has any is reviewed. */
+export const isDone = (file: FileSummary): boolean =>
+  file.progress.total > 0 && file.progress.reviewed === file.progress.total;
 
 const sign = (row: Row): string => (row.kind === 'add' ? '+' : row.kind === 'del' ? '-' : ' ');
 
@@ -161,92 +179,129 @@ export const DiffView = (props: Props) => {
   return (
     <section class="diff">
       <h2 class="file-header">
-        {props.file.path}
+        <button
+          type="button"
+          class="collapse"
+          aria-label={props.collapsed ? 'Expand file' : 'Collapse file'}
+          aria-expanded={!props.collapsed}
+          onClick={() => props.onCollapsedChange(!props.collapsed)}
+        >
+          {props.collapsed ? '▸' : '▾'}
+        </button>
+        <span class="path">{props.file.path}</span>
         <span class="progress">
           {props.file.progress.reviewed}/{props.file.progress.total}
         </span>
+        <label class="viewed">
+          <input
+            type="checkbox"
+            checked={isDone(props.file)}
+            disabled={props.file.progress.total === 0}
+            onChange={(event) => {
+              // The box follows the review's progress, not the click.
+              event.currentTarget.checked = isDone(props.file);
+              props.onFileToggle();
+            }}
+          />
+          Reviewed
+        </label>
       </h2>
-      <table>
-        <colgroup>
-          <col class="comment-col" />
-          <col class="mark" />
-          <col class="line" />
-          <col class="line" />
-          <col />
-        </colgroup>
-        <For each={props.diff?.hunks ?? []}>
-          {(hunk, hunkIndex) => (
-            <tbody>
-              <tr class="hunk">
-                <td colSpan={5}>
-                  <button type="button" onClick={() => props.onHunkToggle(hunkIndex())}>
-                    Toggle hunk
-                  </button>
-                  <code>{hunk.header}</code>
-                </td>
-              </tr>
-              <Index
-                each={(props.diff?.rows ?? []).slice(hunk.firstRow, hunk.firstRow + hunk.rowCount)}
-              >
-                {(row, offset) => {
-                  const index = () => hunk.firstRow + offset;
-                  return (
-                    <>
-                      <tr
-                        classList={{
-                          [row().kind]: true,
-                          reviewed: props.isReviewed(index()),
-                          untrackable: !row().trackable,
-                          checkable: row().checkable,
-                          anchor: props.anchorRow === index(),
-                          composing: inComposing(index()),
-                        }}
-                        onClick={(event) => {
-                          if (row().checkable) {
-                            props.onRowClick(index(), event.shiftKey);
-                          }
-                        }}
-                      >
-                        <td class="comment-gutter">
-                          <button
-                            type="button"
-                            aria-label="Comment on this line"
-                            onClick={(event) => {
-                              event.stopPropagation();
-                              props.onCommentClick(index(), event.shiftKey);
-                            }}
-                          >
-                            +
-                          </button>
-                        </td>
-                        <td class="mark">
-                          {props.isReviewed(index()) ? '✓' : row().trackable ? '' : '?'}
-                        </td>
-                        <td class="line">{row().oldLine ?? ''}</td>
-                        <td class="line">{row().newLine ?? ''}</td>
-                        <td class="text">
-                          <code>
-                            {sign(row())}
-                            <Code tokens={tokensOf(row())} text={row().text} />
-                          </code>
-                        </td>
-                      </tr>
-                      <For each={commentsEndingAt(index())}>
-                        {(comment) => (
-                          <CommentRow comment={comment} onDelete={props.onCommentDelete} />
-                        )}
-                      </For>
-                      <Show when={props.composing?.last === index()}>
-                        <Composer onAdd={props.onCommentAdd} onCancel={props.onCommentCancel} />
-                      </Show>
-                    </>
-                  );
-                }}
-              </Index>
-            </tbody>
-          )}
-        </For>
-      </table>
+      <Show when={!props.collapsed}>
+        <table>
+          <colgroup>
+            <col class="comment-col" />
+            <col class="mark" />
+            <col class="line" />
+            <col class="line" />
+            <col />
+          </colgroup>
+          <For each={props.diff?.hunks ?? []}>
+            {(hunk, hunkIndex) => (
+              <tbody>
+                <tr
+                  class="hunk"
+                  onClick={() => {
+                    if (!isSelecting()) {
+                      props.onHunkToggle(hunkIndex());
+                    }
+                  }}
+                >
+                  <td colSpan={5}>
+                    <code>{hunk.header}</code>
+                  </td>
+                </tr>
+                <Index
+                  each={(props.diff?.rows ?? []).slice(
+                    hunk.firstRow,
+                    hunk.firstRow + hunk.rowCount,
+                  )}
+                >
+                  {(row, offset) => {
+                    const index = () => hunk.firstRow + offset;
+                    return (
+                      <>
+                        <tr
+                          classList={{
+                            [row().kind]: true,
+                            reviewed: props.isReviewed(index()),
+                            untrackable: !row().trackable,
+                            checkable: row().checkable,
+                            anchor: props.anchorRow === index(),
+                            composing: inComposing(index()),
+                          }}
+                          onMouseDown={(event) => {
+                            // A shift-click extends a range of rows, not the text selection.
+                            if (event.shiftKey) {
+                              event.preventDefault();
+                            }
+                          }}
+                          onClick={(event) => {
+                            if (!isSelecting()) {
+                              props.onRowClick(index(), clickKind(event));
+                            }
+                          }}
+                        >
+                          <td class="comment-gutter">
+                            <button
+                              type="button"
+                              aria-label="Comment on this line"
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                props.onCommentClick(index(), event.shiftKey);
+                              }}
+                            >
+                              +
+                            </button>
+                          </td>
+                          <td class="mark">
+                            {props.isReviewed(index()) ? '✓' : row().trackable ? '' : '?'}
+                          </td>
+                          <td class="line">{row().oldLine ?? ''}</td>
+                          <td class="line">{row().newLine ?? ''}</td>
+                          <td class="text">
+                            <code>
+                              {sign(row())}
+                              <Code tokens={tokensOf(row())} text={row().text} />
+                            </code>
+                          </td>
+                        </tr>
+                        <For each={commentsEndingAt(index())}>
+                          {(comment) => (
+                            <CommentRow comment={comment} onDelete={props.onCommentDelete} />
+                          )}
+                        </For>
+                        <Show when={props.composing?.last === index()}>
+                          <Composer onAdd={props.onCommentAdd} onCancel={props.onCommentCancel} />
+                        </Show>
+                      </>
+                    );
+                  }}
+                </Index>
+              </tbody>
+            )}
+          </For>
+        </table>
+      </Show>
     </section>
   );
 };

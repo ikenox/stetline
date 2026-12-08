@@ -52,6 +52,8 @@
 - **REQ-APP-COMMENT-ANCHOR**: コメントの位置は、その範囲の行の誕生で記録する。新しいコミットや編集が来ても、その行が変わっていなければ、コメントは正しい行に付いたまま残る。
 - **REQ-APP-COMMENT-OUTDATED**: 範囲内の行が表示 diff の T から消えたら（書き換えられたら）、そのコメントは Outdated になる。
 - **REQ-APP-COMMENT-SENT**: 送ったコメントは「送信済み」として残し、再送できる。
+- **REQ-APP-COMMENT-DELETE**: 下書き・送信済み・Outdated のどのコメントも削除できる。
+- **REQ-APP-COMMENT-BRANCH**: コメントは、書いたときの作業ツリーとブランチに属する。同じ作業ツリーでも、別のブランチをチェックアウトしているあいだは表示しない。detached HEAD で書いたコメントは、その作業ツリーが detached HEAD のときに表示する。
 
 ## 保存
 

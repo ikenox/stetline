@@ -1,6 +1,6 @@
 import type { DisplayedFile } from '@kaiko/lineage';
 import type { Comment, CommentLocation } from '@kaiko/review';
-import { createComment, locateComment } from '@kaiko/review';
+import { createComment, isOnBranch, locateComment } from '@kaiko/review';
 import { formatFeedback } from '@kaiko/review';
 import type { Progress, Reviewed } from '@kaiko/review';
 import { checkableKeys, markRows, fileProgress, setKeys } from '@kaiko/review';
@@ -21,6 +21,15 @@ export type Dependencies = {
 };
 
 export type CommentView = Comment & { readonly location: CommentLocation };
+
+/** The comments of the loaded target's working tree that belong to its checked-out branch. */
+const commentsOf = async (
+  deps: Pick<Dependencies, 'store'>,
+  loaded: LoadedTarget,
+): Promise<Comment[]> =>
+  (await deps.store.comments(loaded.worktree)).filter((comment) =>
+    isOnBranch(comment, loaded.branch),
+  );
 
 /** A review of one target: its displayed diff, review state and comments. */
 export class ReviewSession {
@@ -51,7 +60,7 @@ export class ReviewSession {
     await prune(deps, now);
     const loaded = await loadTarget(deps, spec, now);
     const reviewed = await deps.store.reviewedKeys();
-    const comments = await deps.store.comments(loaded.worktree);
+    const comments = await commentsOf(deps, loaded);
     const session = new ReviewSession(deps, spec, loaded, reviewed, comments);
     await session.#touchDisplayed(now);
     return session;
@@ -140,6 +149,7 @@ export class ReviewSession {
       last,
       body,
       state: this.#loaded.ends.new,
+      branch: this.#loaded.branch,
     });
     this.#comments = [...this.#comments, comment];
     await this.#deps.store.saveComment(this.#loaded.worktree, comment, now);
@@ -186,7 +196,7 @@ export class ReviewSession {
     const now = await this.#deps.clock.now();
     this.#loaded = await loadTarget(this.#deps, this.#spec, now);
     this.#reviewed = await this.#deps.store.reviewedKeys();
-    this.#comments = await this.#deps.store.comments(this.#loaded.worktree);
+    this.#comments = await commentsOf(this.#deps, this.#loaded);
     await this.#touchDisplayed(now);
   }
 
