@@ -67,6 +67,14 @@ export interface Clock {
   now(): Promise<number>;
 }
 
+/** A file of a tree-ish object, as `LocalRepository.readFile` finds it. */
+export type FileContent =
+  | { readonly kind: 'text'; readonly text: string }
+  /** The file is longer than the limit it was read with; its content is not read. */
+  | { readonly kind: 'too-large' }
+  /** There is no file at the path, or it is not a blob (a directory or a submodule). */
+  | { readonly kind: 'missing' };
+
 /** Access to the local git repository. */
 export interface LocalRepository {
   /** The absolute path of the working tree's top-level directory. */
@@ -86,4 +94,6 @@ export interface LocalRepository {
   diff(from: string, to: string): Promise<EdgeDiff>;
   ancestry(a: string, b: string): Promise<Ancestry>;
   hasCommit(sha: string): Promise<boolean>;
+  /** The file at `path` (from the repository root) of a tree-ish object, if it is at most `maxBytes` long. */
+  readFile(revision: string, path: string, maxBytes: number): Promise<FileContent>;
 }

@@ -31,7 +31,14 @@ export const App = () => {
   };
   void run(() => api.review.get());
 
-  const current = () => review()?.files[selected()];
+  /** The file shown, with the revisions its sides are read from. */
+  const current = () => {
+    const shown = review();
+    const file = shown?.files[selected()];
+    return shown === undefined || file === undefined
+      ? undefined
+      : { file, revisions: shown.revisions };
+  };
   const commentsOf = (file: number) =>
     (review()?.comments ?? []).filter(
       (comment) => comment.location.kind === 'current' && comment.location.file === file,
@@ -112,9 +119,10 @@ export const App = () => {
           </For>
         </nav>
         <Show when={current()} fallback={<p class="empty">No changes.</p>}>
-          {(file) => (
+          {(shown) => (
             <DiffView
-              file={file()}
+              file={shown().file}
+              revisions={shown().revisions}
               anchorRow={review()?.anchor?.file === selected() ? review()?.anchor?.row : undefined}
               onRowClick={(row, shift) =>
                 void run(() => api.review.click({ file: selected(), row, shift }))

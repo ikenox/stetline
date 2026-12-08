@@ -63,6 +63,21 @@ describe('review API', () => {
     expect(feedback?.text).toContain('Why?');
   });
 
+  test('reads the sides of a file from the revisions of the review', async () => {
+    const { revisions, files } = await api.review.get();
+    const [file] = files;
+    expect(revisions.old).toBe(repo.git('rev-parse', 'origin/main'));
+    const read = (revision: string, lines: number) =>
+      api.source.read({ revision, path: file?.path ?? '', lines });
+    await expect(read(revisions.old, 2)).resolves.toEqual({ kind: 'text', text: 'a1\na2' });
+    await expect(read(revisions.new, 3)).resolves.toEqual({ kind: 'text', text: 'a1\nA2\na3' });
+    await expect(
+      api.source.read({ revision: revisions.new, path: 'nothing.ts', lines: 1 }),
+    ).resolves.toEqual({ kind: 'missing' });
+    await expect(read('HEAD', 1)).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+    await expect(read(revisions.new, 0)).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+  });
+
   test('reports a target that cannot be shown', async () => {
     await expect(
       api.review.open({ target: { kind: 'commits', from: 'ffff', to: 'ffff' } }),

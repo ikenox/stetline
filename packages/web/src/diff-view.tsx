@@ -1,11 +1,18 @@
 import type { Comment, File, Row } from '@kaiko/api';
-import { createSignal, For, Index, Show } from 'solid-js';
+import type { Accessor } from 'solid-js';
+import { createMemo, createResource, createSignal, For, Index, Show } from 'solid-js';
+
+import { api } from './api';
+import type { Highlighted, SourceRequest, Token } from './highlight';
+import { highlight, languageOf, sameRequest, tokensOfLine } from './highlight';
 
 /** Rows `first ..= last` of the file being commented on. */
 export type CommentRange = { readonly first: number; readonly last: number };
 
 type Props = {
   readonly file: File;
+  /** The commits or trees the diff is between, to read the file's sides from. */
+  readonly revisions: { readonly old: string; readonly new: string };
   /** The row a shift-click extends a range from, if it is in this file. */
   readonly anchorRow: number | undefined;
   /** Comments placed on rows of this file. */
@@ -21,6 +28,53 @@ type Props = {
 };
 
 const sign = (row: Row): string => (row.kind === 'add' ? '+' : row.kind === 'del' ? '-' : ' ');
+
+/**
+ * The highlighted lines of one side of the file (REQ-WEB-HIGHLIGHT): the file read from its first
+ * line to the last line shown, so that a hunk is highlighted in the context of the whole file.
+ */
+const createHighlighted = (
+  request: Accessor<SourceRequest | undefined>,
+): Accessor<Highlighted | undefined> => {
+  const current = createMemo(request, undefined, { equals: sameRequest });
+  const [highlighted] = createResource(current, (next) =>
+    highlight(next, ({ revision, path, lines }) => api.source.read({ revision, path, lines })),
+  );
+  // Tokens of the side shown before are not used while those of this side are on their way.
+  return () => {
+    const value = highlighted.latest;
+    return value !== undefined && sameRequest(value.request, current()) ? value : undefined;
+  };
+};
+
+/** The request for one side of a file, or `undefined` when there is nothing to highlight. */
+const sideRequest = (
+  file: File,
+  revision: string,
+  path: string | null,
+  lineOf: (row: Row) => number | null,
+): SourceRequest | undefined => {
+  const language = path === null ? undefined : languageOf(path);
+  if (file.binary || path === null || language === undefined) {
+    return undefined;
+  }
+  const lines = Math.max(0, ...file.rows.map((row) => lineOf(row) ?? 0));
+  return lines === 0 ? undefined : { revision, path, lines, language };
+};
+
+const Code = (props: { readonly tokens: readonly Token[] | undefined; readonly text: string }) => (
+  <Show when={props.tokens} fallback={props.text}>
+    {(tokens) => (
+      <For each={tokens()}>
+        {(token) => (
+          <span style={token.color === undefined ? undefined : { color: token.color }}>
+            {token.content}
+          </span>
+        )}
+      </For>
+    )}
+  </Show>
+);
 
 const Composer = (props: {
   readonly onAdd: (body: string) => void;
@@ -75,6 +129,17 @@ export const DiffView = (props: Props) => {
     );
   const inComposing = (row: number) =>
     props.composing !== undefined && row >= props.composing.first && row <= props.composing.last;
+  const oldSide = createHighlighted(() =>
+    sideRequest(props.file, props.revisions.old, props.file.oldPath, (row) => row.oldLine),
+  );
+  const newSide = createHighlighted(() =>
+    sideRequest(props.file, props.revisions.new, props.file.newPath, (row) => row.newLine),
+  );
+  /** A deleted line is on the old side; added and context lines are on the new side. */
+  const tokensOf = (row: Row) =>
+    row.kind === 'del'
+      ? tokensOfLine(oldSide(), row.oldLine, row.text)
+      : tokensOfLine(newSide(), row.newLine, row.text);
 
   return (
     <section class="diff">
@@ -141,7 +206,7 @@ export const DiffView = (props: Props) => {
                         <td class="text">
                           <code>
                             {sign(row())}
-                            {row().text}
+                            <Code tokens={tokensOf(row())} text={row().text} />
                           </code>
                         </td>
                       </tr>

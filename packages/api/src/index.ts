@@ -64,10 +64,22 @@ export type Comment = {
   };
 };
 
+/** The first lines of a file of a commit or a tree (REQ-WEB-HIGHLIGHT). */
+export type Source =
+  | { readonly kind: 'text'; readonly text: string }
+  /** The file is too large to be read for highlighting. */
+  | { readonly kind: 'too-large' }
+  | { readonly kind: 'missing' };
+
 /** Everything the Web UI shows for the target being reviewed. */
 export type Review = {
   readonly target: Target;
   readonly label: string;
+  /**
+   * The commits or trees the diff is between, by full object name: a file's old side is
+   * `oldPath` of `old`, its new side `newPath` of `new`.
+   */
+  readonly revisions: { readonly old: string; readonly new: string };
   readonly files: readonly File[];
   readonly comments: readonly Comment[];
   /** Why lines cannot be tracked, and broken invariants. */
@@ -79,6 +91,8 @@ export type Review = {
 const review = type<Review>();
 const sendMode = z.enum(['fill', 'submit']);
 const index = z.number().int().nonnegative();
+/** A full object name, whose content never changes. */
+const objectName = z.string().regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/);
 
 const base = oc.errors({
   /** The target cannot be shown, e.g. the mainline is unknown or a commit is not on the branch. */
@@ -104,6 +118,21 @@ export const contract = {
     delete: base.input(z.object({ id: z.string() })).output(review),
     submit: base.input(z.object({ mode: sendMode })).output(review),
     resend: base.input(z.object({ id: z.string(), mode: sendMode })).output(review),
+  },
+  source: {
+    /**
+     * Lines `1 ..= lines` of the file at `path` of `revision`. The same input always returns the
+     * same output, whatever is being reviewed.
+     */
+    read: oc
+      .input(
+        z.object({
+          revision: objectName,
+          path: z.string().min(1),
+          lines: z.number().int().positive(),
+        }),
+      )
+      .output(type<Source>()),
   },
 };
 
