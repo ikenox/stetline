@@ -54,5 +54,5 @@
       "rules": { "import/no-nodejs-modules": "off" }
     }
   ],
-  "ignorePatterns": ["packages/claude-plugin/**"]
+  "ignorePatterns": ["vendor/**"]
 }

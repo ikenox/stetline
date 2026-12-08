@@ -8,5 +8,6 @@ coverage
 
 dist
 
-# Types Claude Code writes when it loads the plugin
+
+# Types Claude Code may write beside the plugin when it loads it
 packages/claude-plugin/.claude-plugin/types/

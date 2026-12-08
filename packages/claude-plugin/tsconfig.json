@@ -10,6 +10,7 @@
     "noEmit": true,
     "skipLibCheck": true
   },
-  // .claude-plugin/types is written by Claude Code when it loads the plugin.
-  "include": [".claude-plugin/types", "hooks"]
+  // The plugin API's types come from the copy in vendor/claude-code (Claude Code does not publish
+  // them on npm).
+  "include": ["../../vendor/claude-code", "hooks"]
 }
