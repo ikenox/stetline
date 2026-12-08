@@ -101,15 +101,10 @@ const isReviewedAt = (
   return key !== null && key !== undefined && session.reviewed.has(key);
 };
 
-const click = async (
-  session: ReviewSession,
-  path: string,
-  kind: 'add' | 'del',
-  text: string,
-  shift = false,
-) => {
+/** Toggles one change line, as a click in the Web UI does. */
+const click = async (session: ReviewSession, path: string, kind: 'add' | 'del', text: string) => {
   const { file, row } = at(session, path, kind, text);
-  await session.clickRow(file, row, { shift });
+  await session.mark(file, row, row, !isReviewedAt(session, path, kind, text));
 };
 
 const changes = (session: ReviewSession, path: string) =>
@@ -121,7 +116,7 @@ const reviewAll = async (session: ReviewSession) => {
   for (const [file, displayed] of session.files.entries()) {
     for (const [row, candidate] of displayed.rows.entries()) {
       if (candidate.key !== null && !session.reviewed.has(candidate.key)) {
-        await session.clickRow(file, row);
+        await session.mark(file, row, row, true);
       }
     }
   }
@@ -180,7 +175,7 @@ describe('review targets', () => {
 });
 
 describe('line review', () => {
-  test('REQ-APP-LINE-TOGGLE: toggles a change line and keeps it across sessions', async () => {
+  test('REQ-APP-MARK: marks and clears a change line and keeps it across sessions', async () => {
     env.repo.commit('change', { 'a.ts': replace(lines('a', 10), 1, 'A2') });
     const session = await open();
     await click(session, 'a.ts', 'add', 'A2');
@@ -197,14 +192,14 @@ describe('line review', () => {
     const session = await open();
     const { file, row } = at(session, 'a.ts', 'add', 'A2');
     expect(session.files[file]?.rows[row]?.trackable).toBe(false);
-    await session.clickRow(file, row);
+    await session.mark(file, row, row, true);
     expect(session.reviewed.size).toBe(0);
     // The deleted line comes from the merge base, which needs no unknown edge, so it stays trackable.
     expect(session.progress(file)).toEqual({ reviewed: 0, total: 1, untrackable: 1 });
   });
 });
 
-describe('range selection', () => {
+describe('ranges', () => {
   beforeEach(() => {
     env.repo.commit('change', {
       'a.ts': ['x1', 'x2', 'x3', 'x4', ...lines('a', 10)],
@@ -212,35 +207,26 @@ describe('range selection', () => {
     });
   });
 
-  test('REQ-APP-RANGE-ANCHOR: a click toggles the line and becomes the anchor', async () => {
+  const states = (session: ReviewSession, texts: readonly string[]) =>
+    texts.map((text) => isReviewedAt(session, 'a.ts', 'add', text));
+
+  test('REQ-APP-MARK: marks and clears every change line of a range of a file', async () => {
     const session = await open();
-    await click(session, 'a.ts', 'add', 'x1');
-    expect(session.anchor).toEqual(at(session, 'a.ts', 'add', 'x1'));
-    expect(isReviewedAt(session, 'a.ts', 'add', 'x1')).toBe(true);
+    const file = fileIndex(session, 'a.ts');
+    const first = at(session, 'a.ts', 'add', 'x1').row;
+    const third = at(session, 'a.ts', 'add', 'x3').row;
+    await session.mark(file, first, third, true);
+    expect(states(session, ['x1', 'x2', 'x3', 'x4'])).toEqual([true, true, true, false]);
+    await session.mark(file, first + 1, third, false);
+    expect(states(session, ['x1', 'x2', 'x3'])).toEqual([true, false, false]);
+    expect(isReviewedAt(session, 'b.ts', 'add', 'b1')).toBe(false);
+    expect(states(await open(), ['x1', 'x2', 'x3'])).toEqual([true, false, false]);
   });
 
-  test('REQ-APP-RANGE-SHIFT: shift+click sets every line from the anchor to the new state of the clicked line', async () => {
+  test('REQ-APP-MARK: rejects a range outside the file', async () => {
     const session = await open();
-    await click(session, 'a.ts', 'add', 'x1');
-    await click(session, 'a.ts', 'add', 'x3', true);
-    expect(
-      ['x1', 'x2', 'x3', 'x4'].map((text) => isReviewedAt(session, 'a.ts', 'add', text)),
-    ).toEqual([true, true, true, false]);
-    await click(session, 'a.ts', 'add', 'x2', true);
-    expect(['x1', 'x2', 'x3'].map((text) => isReviewedAt(session, 'a.ts', 'add', text))).toEqual([
-      false,
-      false,
-      true,
-    ]);
-  });
-
-  test('REQ-APP-RANGE-FILE-SCOPE: an anchor in another file does not extend a range', async () => {
-    const session = await open();
-    await click(session, 'a.ts', 'add', 'x1');
-    await click(session, 'b.ts', 'add', 'b1', true);
-    expect(isReviewedAt(session, 'b.ts', 'add', 'b1')).toBe(true);
-    expect(isReviewedAt(session, 'a.ts', 'add', 'x2')).toBe(false);
-    expect(session.anchor).toEqual(at(session, 'b.ts', 'add', 'b1'));
+    const file = fileIndex(session, 'b.ts');
+    await expect(session.mark(file, 0, 99, true)).rejects.toThrow();
   });
 });
 
@@ -251,17 +237,6 @@ describe('hunks and progress', () => {
     env.repo.git('checkout', '--quiet', 'feature');
     env.repo.git('merge', '--quiet', '--ff-only', 'main');
     env.repo.commit('two hunks', { 'a.ts': replace(replace(lines('a', 20), 1, 'A2'), 17, 'A18') });
-  });
-
-  test('REQ-APP-HUNK-TOGGLE: marks and clears a whole hunk', async () => {
-    const session = await open();
-    const file = fileIndex(session, 'a.ts');
-    await session.toggleHunk(file, 0);
-    expect(isReviewedAt(session, 'a.ts', 'del', 'a2')).toBe(true);
-    expect(isReviewedAt(session, 'a.ts', 'add', 'A2')).toBe(true);
-    expect(isReviewedAt(session, 'a.ts', 'add', 'A18')).toBe(false);
-    await session.toggleHunk(file, 0);
-    expect(isReviewedAt(session, 'a.ts', 'add', 'A2')).toBe(false);
   });
 
   test('REQ-APP-FILE-PROGRESS: counts reviewed change lines of a file', async () => {

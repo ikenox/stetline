@@ -1,9 +1,9 @@
-import type { Comment, File } from '@kaiko/api';
+import type { Comment, FileSummary } from '@kaiko/api';
 import { For, Show } from 'solid-js';
 
 type Props = {
   readonly comments: readonly Comment[];
-  readonly files: readonly File[];
+  readonly files: readonly FileSummary[];
   readonly onSend: (mode: 'fill' | 'submit') => void;
   readonly onResend: (id: string, mode: 'fill' | 'submit') => void;
   readonly onDelete: (id: string) => void;

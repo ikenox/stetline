@@ -46,50 +46,22 @@ const rowAt = (file: DisplayedFile, index: number): Row => {
   return row;
 };
 
-/** Toggles one change line (REQ-APP-LINE-TOGGLE). Context and untrackable lines are left as they are. */
-export const toggleRow = (reviewed: Reviewed, file: DisplayedFile, index: number): Reviewed => {
-  const row = rowAt(file, index);
-  if (!isCheckable(row)) {
-    return reviewed;
-  }
-  return setKeys(reviewed, [row.key], !reviewed.has(row.key));
-};
-
 /**
- * Sets every change line between `anchor` and `target` (inclusive, in either order, within the
- * file) to the new state of the target line: the opposite of its current state (REQ-APP-RANGE-SHIFT,
- * REQ-APP-RANGE-FILE-SCOPE).
+ * Marks the change lines among rows `first ..= last` of a file as reviewed, or clears them
+ * (REQ-APP-MARK). Context and untrackable lines are left as they are.
  */
-export const applyRange = (
+export const markRows = (
   reviewed: Reviewed,
   file: DisplayedFile,
-  anchor: number,
-  target: number,
+  range: { readonly first: number; readonly last: number },
+  on: boolean,
 ): Reviewed => {
-  rowAt(file, anchor);
-  const targetRow = rowAt(file, target);
-  const on = !isReviewed(reviewed, targetRow);
-  const from = Math.min(anchor, target);
-  const to = Math.max(anchor, target);
-  return setKeys(reviewed, checkableKeys(file.rows.slice(from, to + 1)), on);
-};
-
-/**
- * Toggles a whole hunk (REQ-APP-HUNK-TOGGLE): clears it when every change line in it is reviewed,
- * otherwise marks every change line reviewed.
- */
-export const toggleHunk = (
-  reviewed: Reviewed,
-  file: DisplayedFile,
-  hunkIndex: number,
-): Reviewed => {
-  const hunk = file.hunks[hunkIndex];
-  if (hunk === undefined) {
-    throw new RowOutOfRangeError(`hunk ${hunkIndex} is out of range for ${file.path}`);
+  if (range.first > range.last) {
+    throw new RowOutOfRangeError(`rows ${range.first}..${range.last} are not a range`);
   }
-  const keys = checkableKeys(file.rows.slice(hunk.firstRow, hunk.firstRow + hunk.rowCount));
-  const allReviewed = keys.length > 0 && keys.every((key) => reviewed.has(key));
-  return setKeys(reviewed, keys, !allReviewed);
+  rowAt(file, range.first);
+  rowAt(file, range.last);
+  return setKeys(reviewed, checkableKeys(file.rows.slice(range.first, range.last + 1)), on);
 };
 
 /** Keys of the checkable change lines among `rows`. */

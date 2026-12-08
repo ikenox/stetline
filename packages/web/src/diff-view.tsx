@@ -1,4 +1,4 @@
-import type { Comment, File, Row } from '@kaiko/api';
+import type { Comment, FileDiff, FileSummary, Row } from '@kaiko/api';
 import type { Accessor } from 'solid-js';
 import { createMemo, createResource, createSignal, For, Index, Show } from 'solid-js';
 
@@ -10,9 +10,13 @@ import { highlight, languageOf, sameRequest, tokensOfLine } from './highlight';
 export type CommentRange = { readonly first: number; readonly last: number };
 
 type Props = {
-  readonly file: File;
+  readonly file: FileSummary;
   /** The commits or trees the diff is between, to read the file's sides from. */
   readonly revisions: { readonly old: string; readonly new: string };
+  /** The file's rows, once loaded. */
+  readonly diff: FileDiff | undefined;
+  /** Whether a row is reviewed now (the rows carry the state they were loaded with). */
+  readonly isReviewed: (row: number) => boolean;
   /** The row a shift-click extends a range from, if it is in this file. */
   readonly anchorRow: number | undefined;
   /** Comments placed on rows of this file. */
@@ -49,16 +53,17 @@ const createHighlighted = (
 
 /** The request for one side of a file, or `undefined` when there is nothing to highlight. */
 const sideRequest = (
-  file: File,
+  file: FileSummary,
+  diff: FileDiff | undefined,
   revision: string,
   path: string | null,
   lineOf: (row: Row) => number | null,
 ): SourceRequest | undefined => {
   const language = path === null ? undefined : languageOf(path);
-  if (file.binary || path === null || language === undefined) {
+  if (file.binary || diff === undefined || path === null || language === undefined) {
     return undefined;
   }
-  const lines = Math.max(0, ...file.rows.map((row) => lineOf(row) ?? 0));
+  const lines = diff.rows.reduce((last, row) => Math.max(last, lineOf(row) ?? 0), 0);
   return lines === 0 ? undefined : { revision, path, lines, language };
 };
 
@@ -130,10 +135,22 @@ export const DiffView = (props: Props) => {
   const inComposing = (row: number) =>
     props.composing !== undefined && row >= props.composing.first && row <= props.composing.last;
   const oldSide = createHighlighted(() =>
-    sideRequest(props.file, props.revisions.old, props.file.oldPath, (row) => row.oldLine),
+    sideRequest(
+      props.file,
+      props.diff,
+      props.revisions.old,
+      props.file.oldPath,
+      (row) => row.oldLine,
+    ),
   );
   const newSide = createHighlighted(() =>
-    sideRequest(props.file, props.revisions.new, props.file.newPath, (row) => row.newLine),
+    sideRequest(
+      props.file,
+      props.diff,
+      props.revisions.new,
+      props.file.newPath,
+      (row) => row.newLine,
+    ),
   );
   /** A deleted line is on the old side; added and context lines are on the new side. */
   const tokensOf = (row: Row) =>
@@ -157,7 +174,7 @@ export const DiffView = (props: Props) => {
           <col class="line" />
           <col />
         </colgroup>
-        <For each={props.file.hunks}>
+        <For each={props.diff?.hunks ?? []}>
           {(hunk, hunkIndex) => (
             <tbody>
               <tr class="hunk">
@@ -168,7 +185,9 @@ export const DiffView = (props: Props) => {
                   <code>{hunk.header}</code>
                 </td>
               </tr>
-              <Index each={props.file.rows.slice(hunk.firstRow, hunk.firstRow + hunk.rowCount)}>
+              <Index
+                each={(props.diff?.rows ?? []).slice(hunk.firstRow, hunk.firstRow + hunk.rowCount)}
+              >
                 {(row, offset) => {
                   const index = () => hunk.firstRow + offset;
                   return (
@@ -176,7 +195,7 @@ export const DiffView = (props: Props) => {
                       <tr
                         classList={{
                           [row().kind]: true,
-                          reviewed: row().reviewed,
+                          reviewed: props.isReviewed(index()),
                           untrackable: !row().trackable,
                           checkable: row().checkable,
                           anchor: props.anchorRow === index(),
@@ -200,7 +219,9 @@ export const DiffView = (props: Props) => {
                             +
                           </button>
                         </td>
-                        <td class="mark">{row().reviewed ? '✓' : row().trackable ? '' : '?'}</td>
+                        <td class="mark">
+                          {props.isReviewed(index()) ? '✓' : row().trackable ? '' : '?'}
+                        </td>
                         <td class="line">{row().oldLine ?? ''}</td>
                         <td class="line">{row().newLine ?? ''}</td>
                         <td class="text">

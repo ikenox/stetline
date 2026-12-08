@@ -1,0 +1,162 @@
+import type { FileDiff, Graph } from '@kaiko/lineage';
+import type { DisplayedFile, InvariantViolation } from '@kaiko/lineage';
+import { buildDisplay } from '@kaiko/lineage';
+import type { Commit } from '@kaiko/lineage';
+import { buildGraph } from '@kaiko/lineage';
+import type { Target } from '@kaiko/lineage';
+import { displayedDiff } from '@kaiko/lineage';
+import type { EdgeDiff } from '@kaiko/lineage';
+import { BirthResolver } from '@kaiko/lineage';
+
+import { DiffCache } from './diff-cache';
+import type { LocalRepository } from './ports';
+import type { SnapshotDependencies } from './snapshot';
+import { recordSnapshot } from './snapshot';
+
+/** What to review (REQ-APP-TARGET-LOCAL-HEAD, REQ-APP-TARGET-LOCAL-MAINLINE, REQ-APP-TARGET-COMMITS). */
+export type TargetSpec =
+  /** The working tree against HEAD, or the branch and the working tree against the mainline. */
+  | { readonly kind: 'local'; readonly mode: 'head' | 'mainline' }
+  /** Commits `from ..= to` of the current branch, given by their SHAs or SHA prefixes. */
+  | { readonly kind: 'commits'; readonly from: string; readonly to: string };
+
+export class TargetUnavailableError extends Error {
+  override readonly name = 'TargetUnavailableError';
+}
+
+export type TargetDependencies = {
+  readonly store: SnapshotDependencies['store'];
+  readonly local: LocalRepository;
+  /** Caches edge diffs between sessions. */
+  readonly diffCache?: DiffCache;
+};
+
+/** A target as displayed: its diff with the review key of every change line. */
+export type LoadedTarget = {
+  /** The working tree's root, which owns comments and snapshots. */
+  readonly worktree: string;
+  readonly label: string;
+  /** The state ids of the old (O) and new (T) sides of the displayed diff. */
+  readonly ends: { readonly old: string; readonly new: string };
+  /** The objects (commits or trees) the displayed diff is between, by full name. */
+  readonly revisions: { readonly old: string; readonly new: string };
+  readonly files: readonly DisplayedFile[];
+  readonly violations: readonly InvariantViolation[];
+  readonly untrackableReason: string | undefined;
+};
+
+/**
+ * Loads a target, recording a snapshot when it displays the working tree. Every target of a
+ * repository shares one tracking graph: the commits of the current branch since the mainline, so
+ * that the review state is shared between the views (REQ-APP-SHARE-RANGE).
+ */
+export const loadTarget = async (
+  deps: TargetDependencies,
+  spec: TargetSpec,
+  now: number,
+): Promise<LoadedTarget> => {
+  const { local } = deps;
+  const worktree = await local.root();
+  const head = await local.head();
+  const base = await local.mergeBase(await local.mainline(), head);
+  const commits: readonly Commit[] = await local.commits(base, head);
+
+  let target: Target;
+  let label: string;
+  if (spec.kind === 'local') {
+    const snapshot = await recordSnapshot(
+      deps,
+      worktree,
+      { tree: await local.snapshot(), head },
+      now,
+    );
+    target = { kind: 'working-tree', against: spec.mode, snapshot };
+    label =
+      spec.mode === 'head'
+        ? 'the uncommitted changes of the working tree'
+        : 'the changes of the current branch, including uncommitted changes';
+  } else {
+    const from = commitByPrefix(commits, spec.from);
+    const to = commitByPrefix(commits, spec.to);
+    target = { kind: 'commits', from, to };
+    label =
+      from.sha === to.sha
+        ? `commit ${short(from.sha)}`
+        : `commits ${short(from.sha)}..${short(to.sha)}`;
+  }
+  const ends = displayedDiff(target, { head, base });
+  if (ends.kind === 'unavailable') {
+    throw new TargetUnavailableError(ends.reason);
+  }
+  const { old, newTree, newState } = ends.diff;
+
+  const cache = deps.diffCache ?? new DiffCache();
+  const diff = (from: string, to: string) => cache.get(from, to, () => local.diff(from, to));
+  const graph = await buildGraph({
+    commits,
+    displayOld: old,
+    snapshots: await deps.store.snapshots(worktree),
+    ...(target.kind === 'working-tree' ? { displaySnapshot: target.snapshot } : {}),
+    ancestry: (a, b) => local.ancestry(a, b),
+    commitDiff: diff,
+    localDiff: diff,
+    hasLocalCommit: () => Promise.resolve(true),
+  });
+  const display = knownDiff(await local.diff(old, newTree), `${old}..${newTree}`);
+  return finish({
+    worktree,
+    label,
+    ends: { old, new: newState },
+    revisions: { old, new: newTree },
+    display,
+    graph,
+  });
+};
+
+const knownDiff = (diff: EdgeDiff, what: string): readonly FileDiff[] => {
+  if (diff.kind === 'unknown') {
+    throw new TargetUnavailableError(`the diff of ${what} is not available: ${diff.reason}`);
+  }
+  return diff.files;
+};
+
+const short = (sha: string) => sha.slice(0, 7);
+
+/** The one commit of the current branch whose SHA starts with `prefix`. */
+const commitByPrefix = (commits: readonly Commit[], prefix: string): Commit => {
+  const matches = commits.filter((commit) => commit.sha.startsWith(prefix.toLowerCase()));
+  const [match] = matches;
+  if (match === undefined || matches.length > 1) {
+    throw new TargetUnavailableError(
+      matches.length > 1
+        ? `${prefix} matches several commits of the current branch`
+        : `${prefix} is not a commit of the current branch since the mainline`,
+    );
+  }
+  return match;
+};
+
+const finish = (params: {
+  readonly worktree: string;
+  readonly label: string;
+  readonly ends: { readonly old: string; readonly new: string };
+  readonly revisions: { readonly old: string; readonly new: string };
+  readonly display: readonly FileDiff[];
+  readonly graph: Graph;
+}): LoadedTarget => {
+  const untrackableReason =
+    params.graph.kind === 'precondition-failed' ? params.graph.reason : undefined;
+  const resolver = new BirthResolver(params.graph.kind === 'ok' ? params.graph.nodes : []);
+  const { files, violations } = buildDisplay(params.display, resolver, params.ends, {
+    untrackable: untrackableReason !== undefined,
+  });
+  return {
+    worktree: params.worktree,
+    label: params.label,
+    ends: params.ends,
+    revisions: params.revisions,
+    files,
+    violations,
+    untrackableReason,
+  };
+};
