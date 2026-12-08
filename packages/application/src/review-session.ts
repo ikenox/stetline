@@ -1,27 +1,15 @@
-import type { FileDiff } from '@kaiko/lineage';
-import type { DisplayedFile, InvariantViolation } from '@kaiko/lineage';
-import { buildDisplay } from '@kaiko/lineage';
-import type { Commit, SnapshotRecord, SnapshotRef } from '@kaiko/lineage';
-import { buildGraph } from '@kaiko/lineage';
-import type { Target } from '@kaiko/lineage';
-import { displayedDiff, observeWorkingTree } from '@kaiko/lineage';
-import type { EdgeDiff } from '@kaiko/lineage';
-import { BirthResolver } from '@kaiko/lineage';
+import type { DisplayedFile } from '@kaiko/lineage';
 import type { Comment, CommentLocation } from '@kaiko/review';
 import { createComment, locateComment } from '@kaiko/review';
 import { formatFeedback } from '@kaiko/review';
 import type { Progress, Reviewed } from '@kaiko/review';
 import { checkableKeys, markRows, fileProgress, setKeys } from '@kaiko/review';
 
-import { DiffCache } from './diff-cache';
+import type { DiffCache } from './diff-cache';
 import type { Clock, FeedbackSink, LocalRepository, ReviewStore } from './ports';
-
-/** What to review (REQ-APP-TARGET-LOCAL-HEAD, REQ-APP-TARGET-LOCAL-MAINLINE, REQ-APP-TARGET-COMMITS). */
-export type TargetSpec =
-  /** The working tree against HEAD, or the branch and the working tree against the mainline. */
-  | { readonly kind: 'local'; readonly mode: 'head' | 'mainline' }
-  /** Commits `from ..= to` of the current branch, given by their SHAs or SHA prefixes. */
-  | { readonly kind: 'commits'; readonly from: string; readonly to: string };
+import { prune } from './retention';
+import type { LoadedTarget, TargetSpec } from './target';
+import { loadTarget } from './target';
 
 export type Dependencies = {
   readonly store: ReviewStore;
@@ -34,35 +22,11 @@ export type Dependencies = {
 
 export type CommentView = Comment & { readonly location: CommentLocation };
 
-export class TargetUnavailableError extends Error {
-  override readonly name = 'TargetUnavailableError';
-}
-
-/** Data are kept for 90 days after they were last used (REQ-APP-RETENTION). */
-export const RETENTION_MS = 90 * 24 * 60 * 60 * 1000;
-
-type Loaded = {
-  /** The working tree's root, which owns comments and snapshots. */
-  readonly worktree: string;
-  readonly label: string;
-  readonly ends: { readonly old: string; readonly new: string };
-  readonly files: readonly DisplayedFile[];
-  readonly violations: readonly InvariantViolation[];
-  readonly untrackableReason: string | undefined;
-};
-
-const knownDiff = (diff: EdgeDiff, what: string): readonly FileDiff[] => {
-  if (diff.kind === 'unknown') {
-    throw new TargetUnavailableError(`the diff of ${what} is not available: ${diff.reason}`);
-  }
-  return diff.files;
-};
-
 /** A review of one target: its displayed diff, review state and comments. */
 export class ReviewSession {
   readonly #deps: Dependencies;
   readonly #spec: TargetSpec;
-  #loaded: Loaded;
+  #loaded: LoadedTarget;
   #reviewed: Reviewed;
   #comments: Comment[];
   #nextCommentId = 0;
@@ -70,7 +34,7 @@ export class ReviewSession {
   private constructor(
     deps: Dependencies,
     spec: TargetSpec,
-    loaded: Loaded,
+    loaded: LoadedTarget,
     reviewed: Reviewed,
     comments: Comment[],
   ) {
@@ -85,7 +49,7 @@ export class ReviewSession {
   static async open(deps: Dependencies, spec: TargetSpec): Promise<ReviewSession> {
     const now = await deps.clock.now();
     await prune(deps, now);
-    const loaded = await load(deps, spec, now);
+    const loaded = await loadTarget(deps, spec, now);
     const reviewed = await deps.store.reviewedKeys();
     const comments = await deps.store.comments(loaded.worktree);
     const session = new ReviewSession(deps, spec, loaded, reviewed, comments);
@@ -205,7 +169,7 @@ export class ReviewSession {
   /** Reloads the target, taking a new snapshot for local changes. */
   async refresh(): Promise<void> {
     const now = await this.#deps.clock.now();
-    this.#loaded = await load(this.#deps, this.#spec, now);
+    this.#loaded = await loadTarget(this.#deps, this.#spec, now);
     this.#reviewed = await this.#deps.store.reviewedKeys();
     this.#comments = await this.#deps.store.comments(this.#loaded.worktree);
     await this.#touchDisplayed(now);
@@ -256,122 +220,3 @@ export class ReviewSession {
     }
   }
 }
-
-/** Deletes reviewed lines, comments and snapshots unused for 90 days (REQ-APP-RETENTION). */
-export const prune = async (deps: Dependencies, now: number): Promise<void> => {
-  for (const snapshot of await deps.store.prune(now - RETENTION_MS)) {
-    await deps.local.release(snapshot);
-  }
-};
-
-/**
- * Loads a target. Every target of a repository shares one tracking graph: the commits of the
- * current branch since the mainline, so that the review state is shared between the views
- * (REQ-APP-SHARE-RANGE).
- */
-const load = async (deps: Dependencies, spec: TargetSpec, now: number): Promise<Loaded> => {
-  const { local } = deps;
-  const worktree = await local.root();
-  const head = await local.head();
-  const base = await local.mergeBase(await local.mainline(), head);
-  const commits: readonly Commit[] = await local.commits(base, head);
-
-  let target: Target;
-  let label: string;
-  if (spec.kind === 'local') {
-    const snapshot = await recordSnapshot(
-      deps,
-      worktree,
-      { tree: await local.snapshot(), head },
-      now,
-    );
-    target = { kind: 'working-tree', against: spec.mode, snapshot };
-    label =
-      spec.mode === 'head'
-        ? 'the uncommitted changes of the working tree'
-        : 'the changes of the current branch, including uncommitted changes';
-  } else {
-    const from = commitByPrefix(commits, spec.from);
-    const to = commitByPrefix(commits, spec.to);
-    target = { kind: 'commits', from, to };
-    label =
-      from.sha === to.sha
-        ? `commit ${short(from.sha)}`
-        : `commits ${short(from.sha)}..${short(to.sha)}`;
-  }
-  const ends = displayedDiff(target, { head, base });
-  if (ends.kind === 'unavailable') {
-    throw new TargetUnavailableError(ends.reason);
-  }
-  const { old, newTree, newState } = ends.diff;
-
-  const cache = deps.diffCache ?? new DiffCache();
-  const diff = (from: string, to: string) => cache.get(from, to, () => local.diff(from, to));
-  const graph = await buildGraph({
-    commits,
-    displayOld: old,
-    snapshots: await deps.store.snapshots(worktree),
-    ...(target.kind === 'working-tree' ? { displaySnapshot: target.snapshot } : {}),
-    ancestry: (a, b) => local.ancestry(a, b),
-    commitDiff: diff,
-    localDiff: diff,
-    hasLocalCommit: () => Promise.resolve(true),
-  });
-  const display = knownDiff(await local.diff(old, newTree), `${old}..${newTree}`);
-  return finish({ worktree, label, ends: { old, new: newState }, display, graph });
-};
-
-/** Records the observed working tree as a snapshot unless it is the same as the last one, and keeps it reachable. */
-const recordSnapshot = async (
-  deps: Dependencies,
-  worktree: string,
-  ref: SnapshotRef,
-  now: number,
-): Promise<SnapshotRecord> => {
-  const observation = observeWorkingTree(await deps.store.snapshots(worktree), ref);
-  if (observation.kind === 'same') {
-    await deps.store.touchSnapshot(worktree, observation.snapshot.seq, now);
-    return { ...observation.snapshot, observedAt: now };
-  }
-  await deps.local.retain(ref);
-  return deps.store.addSnapshot(worktree, ref, now);
-};
-
-const short = (sha: string) => sha.slice(0, 7);
-
-/** The one commit of the current branch whose SHA starts with `prefix`. */
-const commitByPrefix = (commits: readonly Commit[], prefix: string): Commit => {
-  const matches = commits.filter((commit) => commit.sha.startsWith(prefix.toLowerCase()));
-  const [match] = matches;
-  if (match === undefined || matches.length > 1) {
-    throw new TargetUnavailableError(
-      matches.length > 1
-        ? `${prefix} matches several commits of the current branch`
-        : `${prefix} is not a commit of the current branch since the mainline`,
-    );
-  }
-  return match;
-};
-
-const finish = (params: {
-  readonly worktree: string;
-  readonly label: string;
-  readonly ends: { readonly old: string; readonly new: string };
-  readonly display: readonly FileDiff[];
-  readonly graph: Awaited<ReturnType<typeof buildGraph>>;
-}): Loaded => {
-  const untrackableReason =
-    params.graph.kind === 'precondition-failed' ? params.graph.reason : undefined;
-  const resolver = new BirthResolver(params.graph.kind === 'ok' ? params.graph.nodes : []);
-  const { files, violations } = buildDisplay(params.display, resolver, params.ends, {
-    untrackable: untrackableReason !== undefined,
-  });
-  return {
-    worktree: params.worktree,
-    label: params.label,
-    ends: params.ends,
-    files,
-    violations,
-    untrackableReason,
-  };
-};
