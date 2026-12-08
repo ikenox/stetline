@@ -1,6 +1,6 @@
 # 行の同一性とレビューキー
 
-行の同一性の理論。ここに書く規則は、このパッケージの公開関数のテストで検証する。利用者から見える約束は [packages/application/REQUIREMENTS.md](../../core/REQUIREMENTS.md) に書く。用語は [docs/glossary.md](../../../docs/glossary.md)。
+行の同一性の理論。ここに書く規則は、このパッケージの公開関数のテストで検証する。利用者から見える約束は [packages/application/REQUIREMENTS.md](../../application/REQUIREMENTS.md) に書く。用語は [docs/glossary.md](../../../docs/glossary.md)。
 
 この理論は [設計原則](../../../docs/principles.md) から導いている。
 
@@ -19,15 +19,9 @@
   - 行の内容・隣接行・表示範囲・削除した状態はキーに含めない。
   - 一度消えた行が後で同じ内容で追加されても、diff 上は新しい行なので別の誕生を持つ。
 
-## 表示 diff の O と T
-
-表示 diff は O（古い側）から T（新しい側）への diff。対象の種類ごとに次のとおり。
-
-- **作業ツリーと HEAD**: O は HEAD、T は作業ツリーのスナップショット。
-- **ブランチと作業ツリー**: O は `merge-base(mainline, HEAD)`、T は作業ツリーのスナップショット。
-- **コミット範囲 `from ..= to`**: O は `from` の1番目の親、T は `to`。`from` に親がなければ表示できない。
-
 ## 追跡グラフ
+
+表示 diff の O と T は、対象の種類ごとに要件（REQ-APP-TARGET-*、[packages/application/REQUIREMENTS.md](../../application/REQUIREMENTS.md)）で決まっている。
 
 - **頂点**: 頂点は次のとおり。
   - **対象のコミット**: 現在のブランチのうち、mainline から分かれた後のコミット（`merge-base(mainline, HEAD)..HEAD`）のすべて。どの表示（未コミットの変更・ブランチの変更・コミット範囲）でも同じグラフを使う。
