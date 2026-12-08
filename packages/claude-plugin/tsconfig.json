@@ -12,5 +12,5 @@
   },
   // The plugin API's types come from the copy in vendor/claude-code (Claude Code does not publish
   // them on npm).
-  "include": ["../../vendor/claude-code", "hooks"]
+  "include": ["../../vendor/claude-code", "hooks", "acceptance-test"]
 }

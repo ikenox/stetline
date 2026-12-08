@@ -93,6 +93,15 @@ importers:
         specifier: workspace:*
         version: link:../review
 
+  packages/claude-plugin:
+    devDependencies:
+      kaiko:
+        specifier: workspace:*
+        version: link:../cli
+      tsx:
+        specifier: 'catalog:'
+        version: 4.23.15
+
   packages/cli:
     dependencies:
       '@modelcontextprotocol/sdk':

@@ -1,0 +1,12 @@
+{
+  "name": "@kaiko/claude-plugin",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "claude plugin test ."
+  },
+  "devDependencies": {
+    "kaiko": "workspace:*",
+    "tsx": "catalog:"
+  }
+}
