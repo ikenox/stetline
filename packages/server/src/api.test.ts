@@ -27,29 +27,42 @@ afterEach(async () => {
 });
 
 describe('review API', () => {
-  test('shows the branch changes by default, with full hunk headers', async () => {
+  test('shows the branch changes by default; rows come per file, with full hunk headers', async () => {
     const review = await api.review.get();
     expect(review.target).toEqual({ kind: 'local', mode: 'mainline' });
-    const [file] = review.files;
-    expect(file?.path).toBe('a.ts');
-    expect(file?.hunks.map((hunk) => hunk.header)).toEqual(['@@ -1,3 +1,3 @@']);
-    expect(file?.rows.filter((row) => row.kind !== 'context').map((row) => row.text)).toEqual([
+    expect(review.files).toEqual([
+      expect.objectContaining({ path: 'a.ts', rowCount: 4, progress: { reviewed: 0, total: 2 } }),
+    ]);
+    expect(JSON.stringify(review)).not.toContain('A2');
+    const diff = await api.review.file({ file: 0 });
+    expect(diff.hunks.map((hunk) => hunk.header)).toEqual(['@@ -1,3 +1,3 @@']);
+    expect(diff.rows.filter((row) => row.kind !== 'context').map((row) => row.text)).toEqual([
       'a2',
       'A2',
     ]);
-    expect(file?.progress).toEqual({ reviewed: 0, total: 2 });
   });
 
-  test('toggles a line and keeps it in the database', async () => {
-    const row = (await api.review.get()).files[0]?.rows.findIndex((r) => r.text === 'A2') ?? -1;
+  test('a toggle returns only the rows it changed, and the change is kept in the database', async () => {
+    const row = (await api.review.file({ file: 0 })).rows.findIndex((r) => r.text === 'A2');
     const after = await api.review.click({ file: 0, row });
-    expect(after.files[0]?.rows[row]?.reviewed).toBe(true);
-    expect(after.anchor).toEqual({ file: 0, row });
+    expect(after.changes).toEqual([{ file: 0, first: row, last: row, reviewed: true }]);
+    expect(after.review.anchor).toEqual({ file: 0, row });
+    expect(after.review.files[0]?.progress).toEqual({ reviewed: 1, total: 2 });
+
+    const hunk = await api.review.toggleHunk({ file: 0, hunk: 0 });
+    expect(hunk.changes).toEqual([{ file: 0, first: row - 1, last: row - 1, reviewed: true }]);
+    const cleared = await api.review.toggleHunk({ file: 0, hunk: 0 });
+    expect(cleared.changes).toEqual([{ file: 0, first: row - 1, last: row, reviewed: false }]);
+    await api.review.click({ file: 0, row });
 
     await server.close();
     server = await startServer({ cwd: repo.dir });
     api = createORPCClient(new RPCLink({ url: `${server.url}rpc` }));
-    expect((await api.review.get()).files[0]?.rows[row]?.reviewed).toBe(true);
+    expect((await api.review.file({ file: 0 })).rows[row]?.reviewed).toBe(true);
+  });
+
+  test('rejects a file out of range', async () => {
+    await expect(api.review.file({ file: 5 })).rejects.toMatchObject({ code: 'BAD_REQUEST' });
   });
 
   test('sends draft comments to the feedback queue', async () => {

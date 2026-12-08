@@ -1,4 +1,13 @@
-import type { Comment, File, Hunk, Review, Target } from '@kaiko/api';
+import type {
+  Comment,
+  FileDiff,
+  FileSummary,
+  Hunk,
+  Review,
+  ReviewChange,
+  RowChange,
+  Target,
+} from '@kaiko/api';
 import { contract } from '@kaiko/api';
 import type { CommentView, Dependencies } from '@kaiko/application';
 import { ReviewSession, TargetUnavailableError } from '@kaiko/application';
@@ -16,12 +25,17 @@ const hunkHeader = (file: DisplayedFile, hunk: DisplayedHunk): string => {
   return `@@ -${hunk.oldStart},${oldCount} +${hunk.newStart},${newCount} @@${section}`;
 };
 
-const toFile = (session: ReviewSession, file: DisplayedFile, index: number): File => ({
+const toSummary = (session: ReviewSession, file: DisplayedFile, index: number): FileSummary => ({
   path: file.path,
   oldPath: file.oldPath,
   newPath: file.newPath,
   status: file.status,
   binary: file.binary,
+  rowCount: file.rows.length,
+  progress: (({ reviewed, total }) => ({ reviewed, total }))(session.progress(index)),
+});
+
+const toFileDiff = (session: ReviewSession, file: DisplayedFile): FileDiff => ({
   hunks: file.hunks.map(
     (hunk): Hunk => ({
       header: hunkHeader(file, hunk),
@@ -38,8 +52,30 @@ const toFile = (session: ReviewSession, file: DisplayedFile, index: number): Fil
     reviewed: row.key !== null && session.reviewed.has(row.key),
     trackable: row.trackable,
   })),
-  progress: (({ reviewed, total }) => ({ reviewed, total }))(session.progress(index)),
 });
+
+/** The runs of rows of a file whose review state differs between two reviewed sets. */
+const rowChanges = (
+  file: DisplayedFile,
+  index: number,
+  before: ReadonlySet<string>,
+  after: ReadonlySet<string>,
+): RowChange[] => {
+  const changes: RowChange[] = [];
+  file.rows.forEach((row, rowIndex) => {
+    if (row.key === null || before.has(row.key) === after.has(row.key)) {
+      return;
+    }
+    const reviewed = after.has(row.key);
+    const last = changes.at(-1);
+    if (last !== undefined && last.last === rowIndex - 1 && last.reviewed === reviewed) {
+      changes[changes.length - 1] = { ...last, last: rowIndex };
+    } else {
+      changes.push({ file: index, first: rowIndex, last: rowIndex, reviewed });
+    }
+  });
+  return changes;
+};
 
 const toComment = (comment: CommentView, files: readonly DisplayedFile[]): Comment => {
   const { location } = comment;
@@ -63,7 +99,7 @@ const toComment = (comment: CommentView, files: readonly DisplayedFile[]): Comme
 const toReview = (session: ReviewSession): Review => ({
   target: session.spec,
   label: session.label,
-  files: session.files.map((file, index) => toFile(session, file, index)),
+  files: session.files.map((file, index) => toSummary(session, file, index)),
   comments: session.comments.map((comment) => toComment(comment, session.files)),
   errors: session.errors,
   anchor: session.anchor ?? null,
@@ -88,6 +124,21 @@ export const createReviewApi = (deps: Dependencies) => {
   };
   const session = async (): Promise<ReviewSession> => current ?? open(DEFAULT_TARGET);
 
+  /** Runs a toggle on one file and returns the review with the rows of that file it changed. */
+  const change = async (
+    reviewing: ReviewSession,
+    fileIndex: number,
+    toggle: (reviewing: ReviewSession) => Promise<void>,
+  ): Promise<ReviewChange> => {
+    const before = new Set(reviewing.reviewed);
+    await toggle(reviewing);
+    const file = reviewing.files[fileIndex];
+    return {
+      review: toReview(reviewing),
+      changes: file === undefined ? [] : rowChanges(file, fileIndex, before, reviewing.reviewed),
+    };
+  };
+
   return os.router({
     review: {
       get: os.review.get.handler(async () => toReview(await session())),
@@ -97,16 +148,24 @@ export const createReviewApi = (deps: Dependencies) => {
         await reviewing.refresh();
         return toReview(reviewing);
       }),
-      click: os.review.click.handler(async ({ input }) => {
+      file: os.review.file.handler(async ({ input }) => {
         const reviewing = await session();
-        await reviewing.clickRow(input.file, input.row, { shift: input.shift });
-        return toReview(reviewing);
+        const file = reviewing.files[input.file];
+        if (file === undefined) {
+          throw new ORPCError('BAD_REQUEST', { message: `file ${input.file} is out of range` });
+        }
+        return toFileDiff(reviewing, file);
       }),
-      toggleHunk: os.review.toggleHunk.handler(async ({ input }) => {
-        const reviewing = await session();
-        await reviewing.toggleHunk(input.file, input.hunk);
-        return toReview(reviewing);
-      }),
+      click: os.review.click.handler(async ({ input }) =>
+        change(await session(), input.file, (reviewing) =>
+          reviewing.clickRow(input.file, input.row, { shift: input.shift }),
+        ),
+      ),
+      toggleHunk: os.review.toggleHunk.handler(async ({ input }) =>
+        change(await session(), input.file, (reviewing) =>
+          reviewing.toggleHunk(input.file, input.hunk),
+        ),
+      ),
       reset: os.review.reset.handler(async () => {
         const reviewing = await session();
         await reviewing.reset();
