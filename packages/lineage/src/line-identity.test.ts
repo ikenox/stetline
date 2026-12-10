@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest';
 
 import { parseUnifiedDiff } from './diff';
 import type { EdgeDiff, StateNode } from './line-identity';
-import { BirthResolver, UnknownStateError, unchangedRuns } from './line-identity';
+import { BirthResolver, CyclicGraphError, UnknownStateError, unchangedRuns } from './line-identity';
 
 const diff = (...lines: string[]): EdgeDiff => ({
   kind: 'known',
@@ -211,6 +211,26 @@ describe('BirthResolver', () => {
     expect(() =>
       new BirthResolver([node('C', ['missing', noChange])]).birthOf('C', 'a', 1),
     ).toThrow(UnknownStateError);
+  });
+
+  test('resolves a history deeper than the call stack', () => {
+    const depth = 50_000;
+    const nodes = [root('S0')];
+    for (let index = 1; index <= depth; index++) {
+      nodes.push(node(`S${index}`, [`S${index - 1}`, noChange]));
+    }
+    const resolver = new BirthResolver(nodes);
+    expect(resolver.birthOf(`S${depth}`, 'a', 7)).toEqual({ state: 'S0', path: 'a', line: 7 });
+  });
+
+  test('throws for a cycle instead of resolving forever', () => {
+    const insert = diff(...fileHeader('a'), '@@ -0,0 +1 @@', '+new');
+    const resolver = new BirthResolver([
+      root('R'),
+      node('A', ['R', insert], ['B', noChange]),
+      node('B', ['R', insert], ['A', noChange]),
+    ]);
+    expect(() => resolver.birthOf('A', 'a', 1)).toThrow(CyclicGraphError);
   });
 
   describe('bornText', () => {

@@ -1,8 +1,10 @@
 import { describe, expect, test } from 'vitest';
 
+import { parseUnifiedDiff } from './diff';
 import type { Ancestry, GraphInput, SnapshotRecord } from './graph';
 import { buildGraph, orderByAncestry, snapshotId } from './graph';
 import type { EdgeDiff } from './line-identity';
+import { BirthResolver } from './line-identity';
 
 /** A linear history where a commit is an ancestor of every later one in `order`. */
 const linear =
@@ -17,6 +19,15 @@ const linear =
   };
 
 const noDiff = (): Promise<EdgeDiff> => Promise.resolve({ kind: 'known', files: [] });
+
+/** Inserts a line at the top of `a`, so that the first line is mapped by no edge of the state. */
+const insertsALine = (): Promise<EdgeDiff> =>
+  Promise.resolve({
+    kind: 'known',
+    files: parseUnifiedDiff(
+      ['diff --git a/a b/a', '--- a/a', '+++ b/a', '@@ -0,0 +1 @@', '+new', ''].join('\n'),
+    ),
+  });
 
 const input = (overrides: Partial<GraphInput>): GraphInput => ({
   commits: [],
@@ -113,6 +124,42 @@ describe('buildGraph', () => {
     ]);
     expect(edgesOf(graph, snapshotId(snapshot('t1', 'F', 1)))).toEqual(['F']);
     expect(edgesOf(graph, snapshotId(snapshot('other', 'B1', 2)))).toBeUndefined();
+  });
+
+  test('a snapshot observed again keeps the parents of its first observation', async () => {
+    // A, B, A on one HEAD: taking the parent of the last observation of A would make A and B
+    // parents of each other.
+    const snapshots = [snapshot('tA', 'F', 1), snapshot('tB', 'F', 2), snapshot('tA', 'F', 3)];
+    const graph = await buildGraph(
+      input({
+        commits: [{ sha: 'C1', parents: ['F'] }],
+        snapshots,
+        commitDiff: insertsALine,
+        localDiff: (_from, to) => (to === 'C1' ? noDiff() : insertsALine()),
+      }),
+    );
+    const a = snapshotId(snapshots[0]!);
+    expect(edgesOf(graph, 'C1')).toEqual(['F', a]);
+    expect(edgesOf(graph, a)).toEqual(['F']);
+    const resolver = new BirthResolver(graph.kind === 'ok' ? graph.nodes : []);
+    expect(resolver.birthOf('C1', 'a', 1)).toEqual({ state: a, path: 'a', line: 1 });
+  });
+
+  test('a snapshot recorded twice in a row is not its own parent', async () => {
+    // Two observations racing can record the same state twice.
+    const snapshots = [snapshot('t1', 'F', 1), snapshot('t1', 'F', 2)];
+    const graph = await buildGraph(
+      input({
+        commits: [{ sha: 'C1', parents: ['F'] }],
+        snapshots,
+        commitDiff: insertsALine,
+        localDiff: (_from, to) => (to === 'C1' ? noDiff() : insertsALine()),
+      }),
+    );
+    const s = snapshotId(snapshots[0]!);
+    expect(edgesOf(graph, s)).toEqual(['F']);
+    const resolver = new BirthResolver(graph.kind === 'ok' ? graph.nodes : []);
+    expect(resolver.birthOf('C1', 'a', 1)).toEqual({ state: s, path: 'a', line: 1 });
   });
 
   test('snapshot edges are local diffs from the parent to the snapshot tree', async () => {

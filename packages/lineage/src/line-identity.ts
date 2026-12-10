@@ -34,6 +34,13 @@ export class UnknownStateError extends Error {
   override readonly name = 'UnknownStateError';
 }
 
+/** The tracking graph has a cycle, which a history never has: a bug in building the graph. */
+export class CyclicGraphError extends Error {
+  override readonly name = 'CyclicGraphError';
+}
+
+const segmentKey = (state: string, path: string): string => JSON.stringify([state, path]);
+
 /**
  * Derives the unchanged runs of a file diff, including the implicit runs between and after hunks.
  * The last run is infinite because diffs do not state file lengths.
@@ -130,24 +137,64 @@ export class BirthResolver {
     return undefined;
   }
 
+  /**
+   * Resolves with an explicit stack rather than recursion, so that a long history does not
+   * exhaust the call stack.
+   */
   #segments(state: string, path: string): readonly Segment[] {
-    const cacheKey = JSON.stringify([state, path]);
-    const cached = this.#cache.get(cacheKey);
-    if (cached !== undefined) {
-      return cached;
+    const key = segmentKey(state, path);
+    const stack: { readonly state: string; readonly path: string; readonly key: string }[] = [
+      { state, path, key },
+    ];
+    const onStack = new Set([key]);
+    for (let top = stack.at(-1); top !== undefined; top = stack.at(-1)) {
+      if (this.#cache.has(top.key)) {
+        stack.pop();
+        onStack.delete(top.key);
+        continue;
+      }
+      const result = this.#resolve(top.state, top.path);
+      if (result.kind === 'needs') {
+        const needKey = segmentKey(result.state, result.path);
+        if (onStack.has(needKey)) {
+          throw new CyclicGraphError(
+            `the tracking graph has a cycle through ${result.state} (${result.path})`,
+          );
+        }
+        stack.push({ state: result.state, path: result.path, key: needKey });
+        onStack.add(needKey);
+        continue;
+      }
+      this.#cache.set(top.key, result.segments);
+      stack.pop();
+      onStack.delete(top.key);
     }
-    const segments = this.#resolve(state, path);
-    this.#cache.set(cacheKey, segments);
+    const segments = this.#cache.get(key);
+    if (segments === undefined) {
+      throw new Error(`the segments of ${state} (${path}) were not resolved`);
+    }
     return segments;
   }
 
-  #resolve(state: string, path: string): readonly Segment[] {
+  /**
+   * The segments of `path` in `state`, or the parent segments it needs first when they are not
+   * resolved yet.
+   */
+  #resolve(
+    state: string,
+    path: string,
+  ):
+    | { readonly kind: 'resolved'; readonly segments: readonly Segment[] }
+    | { readonly kind: 'needs'; readonly state: string; readonly path: string } {
     const node = this.#nodes.get(state);
     if (node === undefined) {
       throw new UnknownStateError(`state is not in the tracking graph: ${state}`);
     }
     if (node.edges.length === 0) {
-      return [{ start: 1, length: Infinity, origin: { state, path, line: 1 } }];
+      return {
+        kind: 'resolved',
+        segments: [{ start: 1, length: Infinity, origin: { state, path, line: 1 } }],
+      };
     }
 
     const resolved: Segment[] = [];
@@ -179,7 +226,10 @@ export class BirthResolver {
       const parentPath = file?.oldPath ?? path;
       const runs: readonly UnchangedRun[] =
         file === undefined ? [{ newStart: 1, oldStart: 1, length: Infinity }] : unchangedRuns(file);
-      const parentSegments = this.#segments(edge.parent, parentPath);
+      const parentSegments = this.#cache.get(segmentKey(edge.parent, parentPath));
+      if (parentSegments === undefined) {
+        return { kind: 'needs', state: edge.parent, path: parentPath };
+      }
 
       const stillUnassigned: { start: number; length: number }[] = [];
       for (const range of unassigned) {
@@ -210,7 +260,10 @@ export class BirthResolver {
     for (const range of unassigned) {
       resolved.push({ ...range, origin: { state, path, line: range.start } });
     }
-    return resolved.toSorted((left, right) => left.start - right.start);
+    return {
+      kind: 'resolved',
+      segments: resolved.toSorted((left, right) => left.start - right.start),
+    };
   }
 }
 
