@@ -37,7 +37,16 @@ export type ServerOptions = {
    * developing Kaiko. Otherwise the built Web UI is served, built first when its source is newer.
    */
   readonly dev?: boolean;
+  /**
+   * The port and the token of the Web UI's URL; random when absent. Given again to a restarted
+   * server, they keep its URL, so that an open page finds it again (for developing Kaiko).
+   */
+  readonly port?: number;
+  readonly token?: string;
 };
+
+/** A token: a path segment of letters, digits and hyphens, long enough not to be guessed. */
+const TOKEN = /^[A-Za-z0-9-]{32,}$/;
 
 /** The Web UI's package: its source, and its build in `dist/`. */
 const WEB_ROOT = fileURLToPath(new URL('../../web', import.meta.url));
@@ -61,7 +70,10 @@ const tokenCheck =
 
 /** Starts the app server on 127.0.0.1 with a random port and a new token. */
 export const startServer = async (options: ServerOptions): Promise<KaikoServer> => {
-  const token = crypto.randomUUID();
+  const token = options.token ?? crypto.randomUUID();
+  if (!TOKEN.test(token)) {
+    throw new Error('the token must be at least 32 letters, digits or hyphens');
+  }
   if (options.dev !== true) {
     await ensureBuilt(WEB_ROOT);
   }
@@ -83,7 +95,7 @@ export const startServer = async (options: ServerOptions): Promise<KaikoServer> 
   let web: WebUi | undefined;
   const server = serve({
     hostname: '127.0.0.1',
-    port: 0,
+    port: options.port ?? 0,
     silent: true,
     gracefulShutdown: false,
     middleware: [hostCheck(() => host), tokenCheck(token)],

@@ -10,10 +10,10 @@ const VERSION = '0.0.0';
 const command = parseCommand(process.argv.slice(2));
 switch (command.kind) {
   case 'mcp':
-    await runMcp(VERSION, { dev: command.dev });
+    await runMcp(VERSION, command.serve);
     break;
   case 'start': {
-    const app = await startServer({ cwd: process.cwd(), dev: command.dev });
+    const app = await startServer({ cwd: process.cwd(), ...command.serve });
     process.stdout.write(`Kaiko is running at ${app.url}\nPress Ctrl+C to stop.\n`);
     if (command.open) {
       openBrowser(app.url);

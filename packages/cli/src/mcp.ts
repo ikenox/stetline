@@ -7,6 +7,7 @@ import { resolve } from 'node:path';
 import { promisify } from 'node:util';
 
 import { openBrowser } from './browser';
+import type { Serve } from './command';
 import { OPEN, TAKE_FEEDBACK } from './mcp-tools';
 
 /** The top-level directory of the working tree that contains `cwd`. */
@@ -22,17 +23,14 @@ const worktreeRoot = async (cwd: string): Promise<string> => {
  * One MCP process belongs to one agent session, so every app server sends its feedback into the
  * one queue that `kaiko_take_feedback` reads.
  */
-export const runMcp = async (
-  version: string,
-  options: { readonly dev: boolean },
-): Promise<void> => {
+export const runMcp = async (version: string, serve: Serve): Promise<void> => {
   const feedback = new FeedbackQueue();
   const apps = new Map<string, Promise<KaikoServer>>();
   const appFor = async (cwd: string): Promise<KaikoServer> => {
     const root = await worktreeRoot(cwd);
     let app = apps.get(root);
     if (app === undefined) {
-      app = startServer({ cwd: root, feedback, dev: options.dev });
+      app = startServer({ cwd: root, feedback, ...serve });
       apps.set(root, app);
       // A failed start is not kept, so that a later call can try again.
       void app.catch(() => apps.delete(root));

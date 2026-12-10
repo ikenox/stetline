@@ -7,6 +7,7 @@ import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { OPEN, TAKE_FEEDBACK } from 'kaiko/src/mcp-tools';
 import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
+import { createServer } from 'node:net';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 
@@ -14,7 +15,7 @@ import { promisify } from 'node:util';
 // in the main checkout even for a session in a worktree, so this server cannot be the working
 // tree's code itself. It offers the same tools as `kaiko mcp` and relays them: kaiko_open starts
 // the working tree's own `kaiko mcp --dev` (again on each call, so that a changed app server is
-// picked up) and passes the call on; kaiko_take_feedback hands over the feedback of all of them.
+// picked up, at the same URL) and passes the call on; kaiko_take_feedback hands over the feedback of all of them.
 //
 // It runs the working tree's code: use it on a branch whose code you trust.
 
@@ -86,23 +87,73 @@ const worktreeRoot = async (cwd: string): Promise<string> => {
   return stdout.trim();
 };
 
-/** Starts the `kaiko mcp --dev` of the working tree at `root`, closing one started before. */
-const restart = async (root: string): Promise<Client> => {
+/** The port and token of each working tree's URL, kept across restarts so that the URL stays. */
+type Address = { readonly port: number; readonly token: string };
+const addresses = new Map<string, Address>();
+
+/** A port free at the moment, and a new token. */
+const freshAddress = async (): Promise<Address> => {
+  const probe = createServer();
+  await new Promise<void>((resolveListen) => probe.listen(0, '127.0.0.1', resolveListen));
+  const address = probe.address();
+  await new Promise((resolveClose) => probe.close(resolveClose));
+  if (address === null || typeof address === 'string') {
+    throw new Error('no TCP port to listen on');
+  }
+  return { port: address.port, token: crypto.randomUUID() };
+};
+
+const sleep = (ms: number) => new Promise((resolveSleep) => setTimeout(resolveSleep, ms));
+
+type OpenArgs = { readonly cwd?: string | undefined; readonly open_browser?: boolean | undefined };
+
+/**
+ * Starts the working tree's `kaiko mcp --dev` again, closing the one before, and opens it at the
+ * same port and token as before. An open page then finds the new server at its URL (Vite's client
+ * reloads it). The old server may hold the port for a moment after it is closed; if the port stays
+ * taken, by another program, the tree gets a new port and token.
+ */
+const restartAndOpen = async (root: string, args: OpenArgs): Promise<CallToolResult> => {
   const old = servers.get(root);
   servers.delete(root);
   await old?.close();
-  const client = new Client({ name: 'kaiko-dev', version: '0.0.0' });
-  await client.connect(
-    new StdioClientTransport({
-      command: join(root, 'node_modules/.bin/tsx'),
-      args: [join(root, 'packages/cli/src/cli.ts'), 'mcp', '--dev'],
-      cwd: root,
-      stderr: 'inherit',
-    }),
-  );
-  servers.set(root, client);
-  void pull(root, client);
-  return client;
+  let address = addresses.get(root) ?? (await freshAddress());
+  for (let attempt = 0; ; attempt++) {
+    const client = new Client({ name: 'kaiko-dev', version: '0.0.0' });
+    await client.connect(
+      new StdioClientTransport({
+        command: join(root, 'node_modules/.bin/tsx'),
+        args: [
+          join(root, 'packages/cli/src/cli.ts'),
+          'mcp',
+          '--dev',
+          '--port',
+          String(address.port),
+          '--token',
+          address.token,
+        ],
+        cwd: root,
+        stderr: 'inherit',
+      }),
+    );
+    const result = CallToolResultSchema.parse(
+      await client.callTool({ name: OPEN.name, arguments: args }),
+    );
+    if (result.isError !== true || !JSON.stringify(result.content).includes('EADDRINUSE')) {
+      addresses.set(root, address);
+      servers.set(root, client);
+      void pull(root, client);
+      return result;
+    }
+    await client.close();
+    if (attempt < 10) {
+      await sleep(300);
+    } else if (attempt === 10) {
+      address = await freshAddress();
+    } else {
+      return result;
+    }
+  }
 };
 
 const mcp = new McpServer({ name: 'kaiko-dev', version: '0.0.0' });
@@ -121,11 +172,12 @@ mcp.registerTool(OPEN.name, OPEN.config, async (args) => {
     }
     // The first call starts the server; opening it in the browser too is a second call.
     const client = args.open_browser === true ? servers.get(root) : undefined;
-    const result = await (client ?? (await restart(root))).callTool({
-      name: OPEN.name,
-      arguments: args,
-    });
-    return CallToolResultSchema.parse(result);
+    if (client !== undefined) {
+      return CallToolResultSchema.parse(
+        await client.callTool({ name: OPEN.name, arguments: args }),
+      );
+    }
+    return await restartAndOpen(root, args);
   } catch (error) {
     return text(error instanceof Error ? error.message : String(error), true);
   }

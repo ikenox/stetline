@@ -69,6 +69,11 @@ describe('the kaiko-dev relay', () => {
     });
     expect(taken.structuredContent).toMatchObject({ feedback: [{ mode: 'fill' }] });
     expect(JSON.stringify(taken.structuredContent)).toContain('Through the relay');
+
+    // Opened again, it runs a new server of the working tree, at the same URL.
+    const again = await client.callTool({ name: 'kaiko_open', arguments: { cwd: repo.dir } });
+    expect(text(again)).toContain(String(url));
+    expect((await fetch(String(url))).status).toBe(200);
   }, 60_000);
 
   test('kaiko_open refuses a working tree that is not Kaiko', async () => {
