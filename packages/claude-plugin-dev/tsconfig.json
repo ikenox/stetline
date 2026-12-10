@@ -1,16 +1,1 @@
-{
-  "compilerOptions": {
-    "target": "es2023",
-    "lib": ["es2023"],
-    "types": [],
-    "module": "esnext",
-    "moduleResolution": "bundler",
-    "strict": true,
-    "noUncheckedIndexedAccess": true,
-    "noEmit": true,
-    "skipLibCheck": true
-  },
-  // The plugin API's types come from the copy in vendor/claude-code (Claude Code does not publish
-  // them on npm).
-  "include": ["../../vendor/claude-code", "hooks", "acceptance-test"]
-}
+{ "extends": "../../tsconfig.base.json", "compilerOptions": { "types": ["node"] } }

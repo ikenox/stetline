@@ -1,0 +1,84 @@
+import type { ApiClient } from '@kaiko/api';
+import { GitFixture, lines } from '@kaiko/git/test-support';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { createORPCClient } from '@orpc/client';
+import { RPCLink } from '@orpc/client/fetch';
+import { appendFileSync, symlinkSync } from 'node:fs';
+import { join } from 'node:path';
+import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+
+const root = join(import.meta.dirname, '../../..');
+
+let repo: GitFixture;
+let client: Client;
+
+beforeAll(async () => {
+  // A working tree that runs this checkout's Kaiko: its packages and dependencies, linked in.
+  repo = new GitFixture();
+  repo.setMainline(repo.commit('base', { 'a.ts': lines('a', 3) }));
+  repo.git('checkout', '--quiet', '-b', 'feature');
+  repo.commit('change', { 'a.ts': ['a1', 'A2', 'a3'] });
+  for (const name of ['packages', 'node_modules']) {
+    symlinkSync(join(root, name), join(repo.dir, name));
+  }
+  appendFileSync(join(repo.dir, '.git/info/exclude'), 'packages\nnode_modules\n');
+
+  client = new Client({ name: 'relay-test', version: '0.0.0' });
+  await client.connect(
+    new StdioClientTransport({
+      command: join(root, 'node_modules/.bin/tsx'),
+      args: [join(import.meta.dirname, 'relay.ts')],
+      cwd: root,
+      stderr: 'pipe',
+    }),
+  );
+}, 60_000);
+
+afterAll(async () => {
+  await client.close();
+  repo.dispose();
+});
+
+const text = (result: Awaited<ReturnType<Client['callTool']>>): string =>
+  JSON.stringify(result.content);
+
+describe('the kaiko-dev relay', () => {
+  test('offers the same tools as kaiko mcp', async () => {
+    const { tools } = await client.listTools();
+    expect(tools.map((tool) => tool.name).toSorted()).toEqual([
+      'kaiko_open',
+      'kaiko_take_feedback',
+    ]);
+  });
+
+  test("kaiko_open runs the working tree's own Kaiko, serving the Web UI from its source", async () => {
+    const result = await client.callTool({ name: 'kaiko_open', arguments: { cwd: repo.dir } });
+    const url = /http:\/\/127\.0\.0\.1:\d+\/[^"\\]+/.exec(text(result))?.[0];
+    expect(url).toBeDefined();
+    const page = await (await fetch(String(url))).text();
+    expect(page).toContain('@vite/client');
+
+    // The feedback sent from that Web UI comes through kaiko_take_feedback.
+    const api: ApiClient = createORPCClient(new RPCLink({ url: `${url}rpc` }));
+    await api.comments.add({ file: 0, first: 1, last: 1, body: 'Through the relay' });
+    await api.comments.submit({ mode: 'fill' });
+    const taken = await client.callTool({
+      name: 'kaiko_take_feedback',
+      arguments: { wait_seconds: 20 },
+    });
+    expect(taken.structuredContent).toMatchObject({ feedback: [{ mode: 'fill' }] });
+    expect(JSON.stringify(taken.structuredContent)).toContain('Through the relay');
+  }, 60_000);
+
+  test('kaiko_open refuses a working tree that is not Kaiko', async () => {
+    const other = new GitFixture();
+    try {
+      const result = await client.callTool({ name: 'kaiko_open', arguments: { cwd: other.dir } });
+      expect(result.isError).toBe(true);
+      expect(text(result)).toContain('pnpm install');
+    } finally {
+      other.dispose();
+    }
+  });
+});

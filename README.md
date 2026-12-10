@@ -20,8 +20,10 @@ pnpm check   # lint・フォーマット・要件とテストの対応
 pnpm dev
 ```
 
-- Web UI（`packages/web`）は、アプリサーバーが Vite でソースから配信する。保存すると開いている画面に HMR で反映される。ビルドは要らない。
+- Web UI（`packages/web`）は、アプリサーバーが Vite でソースから配信する（`--dev`）。保存すると開いている画面に HMR で反映される。
 - アプリサーバーなど（`packages/server` ほか）は、保存すると自動で起動し直す。起動し直すと URL（ポートとトークン）が変わるので、出し直された URL を開く。
+
+`--dev` なしでは、アプリサーバーはビルドした Web UI（`packages/web/dist`）を配信する。ソースのほうが新しければ、起動するときにビルドし直す。
 
 ### MCP サーバー
 
@@ -51,11 +53,12 @@ mod も MCP サーバーも作業ツリーのコードで動く。mod は保存�
 
 `/kaiko` は、作業ツリーのセッションでもメインのチェックアウトのコードで動く（下の「Claude Code から使う」）。Claude Code は、プラグインの MCP サーバーをメインのチェックアウトで起動するため。デスクトップアプリには `--plugin-dir` もない。
 
-開発用のプラグイン `kaiko-dev`（`packages/claude-plugin-dev`）を入れると、`/kaiko-dev` で、セッションの作業ツリーのコードで動く Kaiko を開ける。作業ツリーで `tsx watch packages/cli/src/cli.ts --no-open --json` を起動し、出てきた URL をブラウザペインで開き、Web UI から送ったコメントをセッションに届ける。
+開発用のプラグイン `kaiko-dev`（`packages/claude-plugin-dev`）を入れると、`/kaiko-dev` で、セッションの作業ツリーのコードで動く Kaiko を開ける。
 
-- Web UI は保存すると HMR で反映される。アプリサーバーなどは保存すると起動し直し、新しい URL が開き直される。
+- mod は `kaiko` と同じもので、コマンド名だけがプラグイン名になる。プラグインはフォルダの外のコードを読み込めないので、`hooks/register.ts` は `packages/claude-plugin/hooks/register.ts` のコピーにしてある。変えたらコピーし直す（同じでなければテストが落ちる）。
+- MCP サーバーは、同じツールを持つ中継（`src/relay.ts`）。`kaiko_open` を受けると、その作業ツリーの `kaiko mcp --dev` を起動し直して転送する。`kaiko_take_feedback` は、起動したすべての作業ツリーのフィードバックを渡す。
+- Web UI は保存すると HMR で反映される。アプリサーバーなどを変えたら、もう一度 `/kaiko-dev` する（起動し直して URL が変わる）。
 - 作業ツリーに `pnpm install` してから使う。
-- もう一度 `/kaiko-dev` すると起動し直す。セッションを閉じると止まる。
 
 **そのブランチのコードを実行する**ので、自分で書いているブランチでだけ使う。他の人の変更は、ワークツリーにチェックアウトして `/kaiko` で見る（メインのチェックアウトにはチェックアウトしない。`/kaiko` そのものが、そのコードで動くことになる）。
 
@@ -76,4 +79,4 @@ claude plugin marketplace add .
 claude plugin install kaiko@kaiko
 ```
 
-フォルダのマーケットプレイスから入れたプラグインは、コピーではなくそのフォルダ（`packages/claude-plugin`）から読まれ、依存もその `node_modules` から解決される。そのため `/kaiko` は、メインのチェックアウトに置いてあるコードで動き、作業ツリーでの変更は反映されない。メインのチェックアウトのコードが変わったら `/reload-plugins` で読み直す。ただし Web UI はソースから配信されるので、`/reload-plugins` なしでも開いている画面に反映される。
+フォルダのマーケットプレイスから入れたプラグインは、コピーではなくそのフォルダ（`packages/claude-plugin`）から読まれ、依存もその `node_modules` から解決される。そのため `/kaiko` は、メインのチェックアウトに置いてあるコードで動き、作業ツリーでの変更は反映されない。メインのチェックアウトのコードが変わったら `/reload-plugins` で読み直す。Web UI は、アプリサーバーが起動するときに、ソースより古ければビルドし直される。

@@ -1,11 +1,7 @@
 import type { Server as HttpServer } from 'node:http';
-import { fileURLToPath } from 'node:url';
 import type { NodeHttp1Handler, ServerRequest } from 'srvx';
 import { fetchNodeHandler } from 'srvx/node';
 import { createServer } from 'vite';
-
-/** The Web UI's source: its index.html and vite.config.ts. */
-const WEB_ROOT = fileURLToPath(new URL('../../web', import.meta.url));
 
 export type WebUi = {
   /** Answers a request for the page or one of its modules. */
@@ -14,16 +10,20 @@ export type WebUi = {
 };
 
 /**
- * Serves the Web UI from its source with Vite, so that the page always matches the source and an
- * edit reaches an open page by hot module replacement, without a build or a restart.
+ * Serves the Web UI from its source in `webRoot` with Vite, for developing Kaiko: an edit reaches an
+ * open page by hot module replacement, without a build or a restart.
  *
  * The page lives under `base` (`/<token>/`); Vite's HMR WebSocket shares `server`'s port, under the
  * same path, and checks its own token.
  */
-export const startWebUi = async (server: HttpServer, base: string): Promise<WebUi> => {
+export const startWebUi = async (
+  webRoot: string,
+  server: HttpServer,
+  base: string,
+): Promise<WebUi> => {
   const vite = await createServer({
-    root: WEB_ROOT,
-    configFile: `${WEB_ROOT}/vite.config.ts`,
+    root: webRoot,
+    configFile: `${webRoot}/vite.config.ts`,
     // Imports the config as it is (tsx, or Node's own type stripping), instead of bundling it
     // into a temporary file next to it.
     configLoader: 'native',

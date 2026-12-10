@@ -14,8 +14,8 @@ let page: Page;
 
 beforeAll(async () => {
   browser = await chromium.launch();
-  // The app server serves the Web UI from its source with Vite, which prepares the page's
-  // dependencies on the first load; load it once here so that each test starts from a quick load.
+  // The first app server builds the Web UI when its source is newer than the build; start one
+  // here so that each test starts from a quick load.
   const warm = new GitFixture();
   const warmServer = await startServer({ cwd: warm.dir });
   const warmPage = await browser.newPage();

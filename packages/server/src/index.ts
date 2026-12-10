@@ -3,14 +3,15 @@ import { GitRepository } from '@kaiko/git';
 import { SqliteReviewStore } from '@kaiko/sqlite';
 import { RPCHandler } from '@orpc/server/fetch';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { serve } from 'srvx';
 import type { ServerMiddleware } from 'srvx';
 
 import { FeedbackQueue } from './feedback-queue';
 import { nodeCommandRunner } from './node-command-runner';
 import { createReviewApi } from './review-api';
-import { startWebUi } from './web';
-import type { WebUi } from './web';
+import { ensureBuilt, serveBuilt } from './web-built';
+import type { WebUi } from './web-dev';
 
 export { FeedbackQueue } from './feedback-queue';
 export type { Feedback } from './feedback-queue';
@@ -31,7 +32,15 @@ export type ServerOptions = {
    * one. Defaults to a queue of the server's own.
    */
   readonly feedback?: FeedbackQueue;
+  /**
+   * Serves the Web UI from its source with Vite, so that an edit reaches an open page; for
+   * developing Kaiko. Otherwise the built Web UI is served, built first when its source is newer.
+   */
+  readonly dev?: boolean;
 };
+
+/** The Web UI's package: its source, and its build in `dist/`. */
+const WEB_ROOT = fileURLToPath(new URL('../../web', import.meta.url));
 
 /**
  * Rejects requests whose Host header is not the address the server listens on, so that a page
@@ -53,6 +62,9 @@ const tokenCheck =
 /** Starts the app server on 127.0.0.1 with a random port and a new token. */
 export const startServer = async (options: ServerOptions): Promise<KaikoServer> => {
   const token = crypto.randomUUID();
+  if (options.dev !== true) {
+    await ensureBuilt(WEB_ROOT);
+  }
   const local = new GitRepository(nodeCommandRunner, options.cwd);
   const store = SqliteReviewStore.open(join(await local.dataDirectory(), 'kaiko.db'));
   const feedback = options.feedback ?? new FeedbackQueue();
@@ -82,6 +94,12 @@ export const startServer = async (options: ServerOptions): Promise<KaikoServer> 
           return response;
         }
       }
+      if (options.dev !== true) {
+        return serveBuilt(
+          join(WEB_ROOT, 'dist'),
+          new URL(request.url).pathname.slice(`/${token}/`.length),
+        );
+      }
       // The URL is handed out only once the Web UI is up.
       return web === undefined
         ? new Response('Service Unavailable', { status: 503 })
@@ -94,11 +112,15 @@ export const startServer = async (options: ServerOptions): Promise<KaikoServer> 
     throw new Error('the server is not listening on a TCP port');
   }
   host = `127.0.0.1:${address.port}`;
-  const nodeServer = server.node?.server;
-  if (nodeServer === undefined || !('maxHeadersCount' in nodeServer)) {
-    throw new Error('the server is not a Node.js HTTP/1 server');
+  if (options.dev === true) {
+    const nodeServer = server.node?.server;
+    if (nodeServer === undefined || !('maxHeadersCount' in nodeServer)) {
+      throw new Error('the server is not a Node.js HTTP/1 server');
+    }
+    // Vite is a development dependency: loaded only here.
+    const { startWebUi } = await import('./web-dev');
+    web = await startWebUi(WEB_ROOT, nodeServer, `/${token}/`);
   }
-  web = await startWebUi(nodeServer, `/${token}/`);
   return {
     url: `http://${host}/${token}/`,
     feedback,

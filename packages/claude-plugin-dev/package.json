@@ -2,7 +2,12 @@
   "name": "@kaiko/claude-plugin-dev",
   "private": true,
   "type": "module",
-  "scripts": {
-    "test": "claude plugin test ."
+  "devDependencies": {
+    "@kaiko/api": "workspace:*",
+    "@kaiko/git": "workspace:*",
+    "@modelcontextprotocol/sdk": "catalog:",
+    "@orpc/client": "^1.17.0",
+    "kaiko": "workspace:*",
+    "tsx": "catalog:"
   }
 }

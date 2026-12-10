@@ -1,8 +1,13 @@
 import { GitFixture } from '@kaiko/git/test-support';
 import { startServer } from '@kaiko/server';
 import type { KaikoServer } from '@kaiko/server';
+import { statSync, utimesSync } from 'node:fs';
 import { request } from 'node:http';
+import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+
+/** The Web UI's package in this checkout. */
+const WEB_ROOT = join(import.meta.dirname, '../../web');
 
 let repo: GitFixture;
 let server: KaikoServer;
@@ -60,12 +65,34 @@ describe('server', () => {
     expect(await get(url, `localhost:${url.port}`)).toBe(403);
   });
 
-  test('REQ-SERVER-WEB-FROM-SOURCE: serves the Web UI from its source, with hot module replacement', async () => {
-    const url = new URL(server.url);
-    const page = await (await fetch(url)).text();
-    expect(page).toContain(`${url.pathname}@vite/client`);
-    const main = await fetch(new URL('src/main.tsx', url));
-    expect(main.status).toBe(200);
-    expect(main.headers.get('content-type')).toContain('javascript');
+  test('REQ-SERVER-WEB-BUILD: serves the built Web UI, built again when its source is newer', async () => {
+    const page = await (await fetch(new URL(server.url))).text();
+    expect(page).not.toContain('@vite/client');
+    expect(page).toMatch(/assets\/index-[\w-]+\.js/);
+
+    const touched = Date.now() / 1000;
+    utimesSync(join(WEB_ROOT, 'src/main.tsx'), touched, touched);
+    const other = await startServer({ cwd: repo.dir });
+    try {
+      expect(statSync(join(WEB_ROOT, 'dist/index.html')).mtimeMs).toBeGreaterThanOrEqual(
+        touched * 1000,
+      );
+    } finally {
+      await other.close();
+    }
+  }, 60_000);
+
+  test('REQ-SERVER-WEB-DEV: in development, serves the Web UI from its source, with hot module replacement', async () => {
+    const dev = await startServer({ cwd: repo.dir, dev: true });
+    try {
+      const url = new URL(dev.url);
+      const page = await (await fetch(url)).text();
+      expect(page).toContain(`${url.pathname}@vite/client`);
+      const main = await fetch(new URL('src/main.tsx', url));
+      expect(main.status).toBe(200);
+      expect(main.headers.get('content-type')).toContain('javascript');
+    } finally {
+      await dev.close();
+    }
   });
 });
