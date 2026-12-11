@@ -5,9 +5,10 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { execFile } from 'node:child_process';
 import { resolve } from 'node:path';
 import { promisify } from 'node:util';
-import { z } from 'zod';
 
 import { openBrowser } from './browser';
+import type { Serve } from './command';
+import { OPEN, TAKE_FEEDBACK } from './mcp-tools';
 
 /** The top-level directory of the working tree that contains `cwd`. */
 const worktreeRoot = async (cwd: string): Promise<string> => {
@@ -22,14 +23,14 @@ const worktreeRoot = async (cwd: string): Promise<string> => {
  * One MCP process belongs to one agent session, so every app server sends its feedback into the
  * one queue that `kaiko_take_feedback` reads.
  */
-export const runMcp = async (version: string): Promise<void> => {
+export const runMcp = async (version: string, serve: Serve): Promise<void> => {
   const feedback = new FeedbackQueue();
   const apps = new Map<string, Promise<KaikoServer>>();
   const appFor = async (cwd: string): Promise<KaikoServer> => {
     const root = await worktreeRoot(cwd);
     let app = apps.get(root);
     if (app === undefined) {
-      app = startServer({ cwd: root, feedback });
+      app = startServer({ cwd: root, feedback, ...serve });
       apps.set(root, app);
       // A failed start is not kept, so that a later call can try again.
       void app.catch(() => apps.delete(root));
@@ -39,46 +40,17 @@ export const runMcp = async (version: string): Promise<void> => {
 
   const mcp = new McpServer({ name: 'kaiko', version });
 
-  mcp.registerTool(
-    'kaiko_open',
-    {
-      title: 'Open Kaiko',
-      description:
-        'Returns the URL of the Kaiko Web UI, where the user reviews the diff of a working tree line by line and writes comments. With open_browser, also opens it in the default browser.',
-      inputSchema: {
-        cwd: z
-          .string()
-          .optional()
-          .describe(
-            'A directory inside the working tree to review, such as the session’s working directory. Defaults to the directory the MCP server was started in.',
-          ),
-        open_browser: z.boolean().optional().describe('Also open the URL in the default browser.'),
-      },
-    },
-    async ({ cwd, open_browser: openInBrowser }) => {
-      const app = await appFor(resolve(process.cwd(), cwd ?? '.'));
-      if (openInBrowser === true) {
-        openBrowser(app.url);
-      }
-      return { content: [{ type: 'text', text: app.url }] };
-    },
-  );
+  mcp.registerTool(OPEN.name, OPEN.config, async ({ cwd, open_browser: openInBrowser }) => {
+    const app = await appFor(resolve(process.cwd(), cwd ?? '.'));
+    if (openInBrowser === true) {
+      openBrowser(app.url);
+    }
+    return { content: [{ type: 'text', text: app.url }] };
+  });
 
   mcp.registerTool(
-    'kaiko_take_feedback',
-    {
-      title: 'Take Kaiko feedback',
-      description:
-        'Waits until review comments are sent from the Kaiko Web UI of any working tree opened with kaiko_open and returns them, with how the sender wants them delivered ("fill": put in the prompt box as a draft; "submit": send as a prompt). Returns an empty list when none arrive within the wait.',
-      inputSchema: {
-        wait_seconds: z
-          .number()
-          .min(0)
-          .max(55)
-          .optional()
-          .describe('How long to wait for feedback. Defaults to 20.'),
-      },
-    },
+    TAKE_FEEDBACK.name,
+    TAKE_FEEDBACK.config,
     async ({ wait_seconds: waitSeconds }) => {
       const taken = await feedback.waitAndTake((waitSeconds ?? 20) * 1000);
       return {

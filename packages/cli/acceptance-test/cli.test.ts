@@ -1,5 +1,6 @@
 import { GitFixture } from '@kaiko/git/test-support';
 import { spawn } from 'node:child_process';
+import { createServer } from 'node:net';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 
@@ -43,6 +44,32 @@ describe('kaiko', () => {
       const response = await fetch(await url);
       expect(response.status).toBe(200);
       expect(response.headers.get('content-type')).toContain('text/html');
+    } finally {
+      child.kill();
+    }
+  });
+
+  test('REQ-CLI-DEV: with --dev, serves the Web UI from its source', async () => {
+    const { child, url } = start(['--no-open', '--dev']);
+    try {
+      const page = await (await fetch(await url)).text();
+      expect(page).toContain('@vite/client');
+    } finally {
+      child.kill();
+    }
+  });
+
+  test('REQ-CLI-DEV: with --port and --token, serves the Web UI at the URL they make', async () => {
+    const probe = createServer();
+    await new Promise<void>((resolve) => probe.listen(0, '127.0.0.1', resolve));
+    const address = probe.address();
+    await new Promise((resolve) => probe.close(resolve));
+    const port = typeof address === 'object' && address !== null ? address.port : 0;
+    const token = crypto.randomUUID();
+    const { child, url } = start(['--no-open', '--port', String(port), '--token', token]);
+    try {
+      expect(await url).toBe(`http://127.0.0.1:${port}/${token}/`);
+      expect((await fetch(await url)).status).toBe(200);
     } finally {
       child.kill();
     }

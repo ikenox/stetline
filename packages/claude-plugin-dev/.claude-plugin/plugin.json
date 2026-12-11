@@ -1,0 +1,5 @@
+{
+  "name": "kaiko-dev",
+  "version": "0.0.0",
+  "description": "For developing Kaiko: /kaiko-dev runs Kaiko from the session's working tree, so the review screen is the code being written."
+}

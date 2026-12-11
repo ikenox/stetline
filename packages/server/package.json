@@ -17,6 +17,7 @@
     "srvx": "catalog:"
   },
   "devDependencies": {
-    "@orpc/client": "^1.17.0"
+    "@orpc/client": "^1.17.0",
+    "vite": "catalog:"
   }
 }

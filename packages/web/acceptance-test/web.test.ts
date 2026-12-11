@@ -5,8 +5,7 @@ import { chromium } from 'playwright';
 import type { Browser, Locator, Page } from 'playwright';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 
-// The Web UI's requirements, checked in a real browser against a real app server. The Web UI
-// must be built first (`pnpm test` does it).
+// The Web UI's requirements, checked in a real browser against a real app server.
 
 let browser: Browser;
 let repo: GitFixture;
@@ -15,7 +14,17 @@ let page: Page;
 
 beforeAll(async () => {
   browser = await chromium.launch();
-});
+  // The first app server builds the Web UI when its source is newer than the build; start one
+  // here so that each test starts from a quick load.
+  const warm = new GitFixture();
+  const warmServer = await startServer({ cwd: warm.dir });
+  const warmPage = await browser.newPage();
+  await warmPage.goto(warmServer.url);
+  await warmPage.getByRole('button', { name: 'File tree' }).waitFor();
+  await warmPage.close();
+  await warmServer.close();
+  warm.dispose();
+}, 60_000);
 
 afterAll(async () => {
   await browser.close();

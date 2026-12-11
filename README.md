@@ -8,7 +8,7 @@ diff を行単位でレビュー済みにしながら少しずつ消化してい
 
 ```sh
 pnpm install
-pnpm test    # Web UI をビルドしてから全テストを回す
+pnpm test    # 全テストを回す
 pnpm check   # lint・フォーマット・要件とテストの対応
 ```
 
@@ -20,8 +20,10 @@ pnpm check   # lint・フォーマット・要件とテストの対応
 pnpm dev
 ```
 
-- Web UI（`packages/web`）は、保存すると自動でビルドされ、開いている画面が再読み込みされる（`dev:web`）。
-- アプリサーバーなど（`packages/server` ほか）は、保存すると自動で起動し直す（`dev:server`）。起動し直すと URL（ポートとトークン）が変わるので、出し直された URL を開く。
+- Web UI（`packages/web`）は、アプリサーバーが Vite でソースから配信する（`--dev`）。保存すると開いている画面に HMR で反映される。
+- アプリサーバーなど（`packages/server` ほか）は、保存すると自動で起動し直す。起動し直すと URL（ポートとトークン）が変わるので、出し直された URL を開く。
+
+`--dev` なしでは、アプリサーバーはビルドした Web UI（`packages/web/dist`）を配信する。ソースのほうが新しければ、起動するときにビルドし直す。
 
 ### MCP サーバー
 
@@ -47,6 +49,25 @@ mod も MCP サーバーも作業ツリーのコードで動く。mod は保存�
 
 プラグインのテストは `pnpm test:plugin`（`claude plugin test`）で回す。
 
+### 作業ツリーの Kaiko でレビューする（`/kaiko-dev`）
+
+`/kaiko` は、作業ツリーのセッションでもメインのチェックアウトのコードで動く（下の「Claude Code から使う」）。Claude Code は、プラグインの MCP サーバーをメインのチェックアウトで起動するため。デスクトップアプリには `--plugin-dir` もない。
+
+開発用のプラグイン `kaiko-dev`（`packages/claude-plugin-dev`）を入れると、`/kaiko-dev` で、セッションの作業ツリーのコードで動く Kaiko を開ける。
+
+- mod は `kaiko` と同じもので、コマンド名だけがプラグイン名になる。プラグインはフォルダの外のコードを読み込めないので、`hooks/register.ts` は `packages/claude-plugin/hooks/register.ts` のコピーにしてある。変えたらコピーし直す（同じでなければテストが落ちる）。
+- MCP サーバーは、同じツールを持つ中継（`src/relay.ts`）。`kaiko_open` を受けると、その作業ツリーの `kaiko mcp --dev` を起動し直して転送する。`kaiko_take_feedback` は、起動したすべての作業ツリーのフィードバックを渡す。
+- Web UI は保存すると HMR で反映される。アプリサーバーなどを変えたら、もう一度 `/kaiko-dev` する。中継がワークツリーごとにポートとトークンを決めて渡す（`--port`、`--token`）ので、起動し直しても URL は変わらず、開いている画面は新しいサーバーで読み直される。
+- 作業ツリーに `pnpm install` してから使う。
+
+**そのブランチのコードを実行する**ので、自分で書いているブランチでだけ使う。他の人の変更は、ワークツリーにチェックアウトして `/kaiko` で見る（メインのチェックアウトにはチェックアウトしない。`/kaiko` そのものが、そのコードで動くことになる）。
+
+`kaiko-dev` は、リポジトリの設定では有効にしない。使う人が自分で入れる。
+
+```sh
+claude plugin install kaiko-dev@kaiko
+```
+
 ## Claude Code から使う
 
 このリポジトリを開いたセッションでは、[.claude/settings.json](.claude/settings.json) が `kaiko@kaiko` プラグインを有効にする。`/kaiko` でレビュー画面を開き、コメントはセッションの入力欄に届く。
@@ -58,4 +79,4 @@ claude plugin marketplace add .
 claude plugin install kaiko@kaiko
 ```
 
-フォルダのマーケットプレイスから入れたプラグインは、コピーではなくそのフォルダ（`packages/claude-plugin`）から読まれ、依存もその `node_modules` から解決される。そのため `/kaiko` は、メインのチェックアウトに置いてあるコードで動き、作業ツリーでの変更は反映されない。メインのチェックアウトのコードが変わったら `/reload-plugins` で読み直す。
+フォルダのマーケットプレイスから入れたプラグインは、コピーではなくそのフォルダ（`packages/claude-plugin`）から読まれ、依存もその `node_modules` から解決される。そのため `/kaiko` は、メインのチェックアウトに置いてあるコードで動き、作業ツリーでの変更は反映されない。メインのチェックアウトのコードが変わったら `/reload-plugins` で読み直す。Web UI は、アプリサーバーが起動するときに、ソースより古ければビルドし直される。

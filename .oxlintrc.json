@@ -50,9 +50,15 @@
       }
     },
     {
-      "files": ["packages/cli/src/**", "packages/sqlite/src/**", "packages/server/src/**"],
+      "files": [
+        "packages/cli/src/**",
+        "packages/sqlite/src/**",
+        "packages/server/src/**",
+        "packages/claude-plugin-dev/src/**"
+      ],
       "rules": { "import/no-nodejs-modules": "off" }
     }
   ],
-  "ignorePatterns": ["vendor/**"]
+  // The kaiko-dev mod is a copy of the kaiko plugin's, linted there.
+  "ignorePatterns": ["vendor/**", "packages/claude-plugin-dev/hooks/**"]
 }
