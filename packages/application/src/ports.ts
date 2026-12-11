@@ -44,8 +44,16 @@ export interface ReviewStore {
 
   /** Snapshots observed on a working tree, in observation order. */
   snapshots(worktree: string): Promise<SnapshotRecord[]>;
-  addSnapshot(worktree: string, snapshot: SnapshotRef, now: number): Promise<SnapshotRecord>;
-  touchSnapshot(worktree: string, seq: number, now: number): Promise<void>;
+  /**
+   * Records an observation of a working tree as one atomic step: when the last snapshot on the
+   * same HEAD has the same contents, it is marked observed now; otherwise a new snapshot is
+   * added. Observations that run at once therefore never record the same snapshot twice in a row.
+   */
+  observeSnapshot(
+    worktree: string,
+    snapshot: SnapshotRef,
+    now: number,
+  ): Promise<{ readonly snapshot: SnapshotRecord; readonly added: boolean }>;
 
   /**
    * Deletes data last used before `limit`, and returns the snapshots that no remaining record

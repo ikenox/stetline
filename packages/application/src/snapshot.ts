@@ -4,7 +4,7 @@ import { observeWorkingTree } from '@kaiko/lineage';
 import type { LocalRepository, ReviewStore } from './ports';
 
 export type SnapshotDependencies = {
-  readonly store: Pick<ReviewStore, 'snapshots' | 'touchSnapshot' | 'addSnapshot'>;
+  readonly store: Pick<ReviewStore, 'snapshots' | 'observeSnapshot'>;
   readonly local: Pick<LocalRepository, 'retain'>;
 };
 
@@ -18,11 +18,15 @@ export const recordSnapshot = async (
   ref: SnapshotRef,
   now: number,
 ): Promise<SnapshotRecord> => {
+  // The snapshot is made reachable before it is recorded. Whether it is new is decided again
+  // atomically by the store, since another observation may record a snapshot in between.
   const observation = observeWorkingTree(await deps.store.snapshots(worktree), ref);
-  if (observation.kind === 'same') {
-    await deps.store.touchSnapshot(worktree, observation.snapshot.seq, now);
-    return { ...observation.snapshot, observedAt: now };
+  if (observation.kind === 'new') {
+    await deps.local.retain(ref);
   }
-  await deps.local.retain(ref);
-  return deps.store.addSnapshot(worktree, ref, now);
+  const recorded = await deps.store.observeSnapshot(worktree, ref, now);
+  if (recorded.added && observation.kind === 'same') {
+    await deps.local.retain(ref);
+  }
+  return recorded.snapshot;
 };
