@@ -641,4 +641,17 @@ describe('snapshots of the working tree', () => {
     expect(await snapshotCount()).toBe(1);
     expect(refCount()).toBe(1);
   });
+
+  test('REQ-APP-OBSERVE: local changes can be displayed from several places at once', async () => {
+    env.repo.write({ 'a.ts': replace(lines('a', 10), 0, 'A1') });
+    const sessions = await Promise.all([
+      open({ kind: 'local', mode: 'head' }),
+      open({ kind: 'local', mode: 'head' }),
+      open({ kind: 'local', mode: 'mainline' }),
+      open({ kind: 'local', mode: 'mainline' }),
+    ]);
+    expect(new Set(sessions.map((session) => session.files.length))).toEqual(new Set([1]));
+    expect(await snapshotCount()).toBe(1);
+    expect(refCount()).toBe(1);
+  });
 });
