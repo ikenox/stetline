@@ -12,8 +12,8 @@ import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 
 // The kaiko-dev plugin's MCP server, for developing Kaiko. Claude Code starts a plugin's MCP server
-// in the main checkout even for a session in a worktree, so this server cannot be the working
-// tree's code itself. It offers the same tools as `kaiko mcp` and relays them: kaiko_open starts
+// from the copy it made of the plugin when it installed it, even for a session in a worktree, so
+// this server cannot be the working tree's code itself (it runs bundled: src/bundle.ts). It offers the same tools as `kaiko mcp` and relays them: kaiko_open starts
 // the working tree's own `kaiko mcp --dev` (again on each call, so that a changed app server is
 // picked up, at the same URL) and passes the call on; kaiko_take_feedback hands over the feedback of all of them.
 //

@@ -9,6 +9,8 @@ catalog:
   oxfmt: ^0.59.0
   oxlint: ^1.74.0
   oxlint-tsgolint: ^7.0.2007
+  # The one Vite uses
+  rolldown: ~1.2.18
   srvx: ^1.0.8
   tsx: ^4.23.15
   typescript: ^7.0.2
