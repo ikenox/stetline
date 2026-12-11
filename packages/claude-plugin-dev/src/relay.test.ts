@@ -4,14 +4,18 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { createORPCClient } from '@orpc/client';
 import { RPCLink } from '@orpc/client/fetch';
-import { appendFileSync, symlinkSync } from 'node:fs';
+import { appendFileSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+
+import { bundleRelay } from './bundle';
 
 const root = join(import.meta.dirname, '../../..');
 
 let repo: GitFixture;
 let client: Client;
+let bundleDir: string;
 
 beforeAll(async () => {
   // A working tree that runs this checkout's Kaiko: its packages and dependencies, linked in.
@@ -24,12 +28,16 @@ beforeAll(async () => {
   }
   appendFileSync(join(repo.dir, '.git/info/exclude'), 'packages\nnode_modules\n');
 
+  // The relay as the plugin runs it: bundled, away from this checkout and its node_modules, as in
+  // the copy Claude Code makes of the plugin.
+  bundleDir = mkdtempSync(join(tmpdir(), 'kaiko-dev-relay-'));
+  await bundleRelay(join(bundleDir, 'relay.js'));
   client = new Client({ name: 'relay-test', version: '0.0.0' });
   await client.connect(
     new StdioClientTransport({
-      command: join(root, 'node_modules/.bin/tsx'),
-      args: [join(import.meta.dirname, 'relay.ts')],
-      cwd: root,
+      command: process.execPath,
+      args: [join(bundleDir, 'relay.js')],
+      cwd: bundleDir,
       stderr: 'pipe',
     }),
   );
@@ -38,6 +46,7 @@ beforeAll(async () => {
 afterAll(async () => {
   await client.close();
   repo.dispose();
+  rmSync(bundleDir, { recursive: true, force: true });
 });
 
 const text = (result: Awaited<ReturnType<Client['callTool']>>): string =>

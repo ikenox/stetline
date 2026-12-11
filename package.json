@@ -14,7 +14,8 @@
     "check:requirements": "node scripts/check-requirements.ts",
     "fix": "pnpm run \"/fix:.*/\"",
     "fix:lint": "oxlint --fix",
-    "fix:fmt": "oxfmt --write ."
+    "fix:fmt": "oxfmt --write .",
+    "prepare": "pnpm --filter @kaiko/claude-plugin-dev build"
   },
   "devDependencies": {
     "@types/node": "catalog:",
