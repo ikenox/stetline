@@ -1,4 +1,17 @@
+/*
+ * Japanese in code, in a light Hiragino. The code font (SF Mono on macOS) has no Japanese, so the
+ * browser falls back to the Hiragino of body text (W3), whose strokes are much heavier than SF
+ * Mono's and make Japanese look bold beside the code. Where the font is missing, the fallback
+ * stays as it was.
+ */
+@font-face {
+  font-family: 'Kaiko Code Japanese';
+  src: local('HiraginoSans-W2');
+  /* CJK punctuation, kana, CJK ideographs, and full-width forms. */
+  unicode-range: U+3000-30FF, U+3400-4DBF, U+4E00-9FFF, U+F900-FAFF, U+FF00-FFEF;
+}
 :root {
+  --code-font: ui-monospace, 'Kaiko Code Japanese', monospace;
   font-family: system-ui, sans-serif;
   font-size: 14px;
   color-scheme: light dark;
@@ -95,7 +108,7 @@ button {
   min-width: 0;
   margin-left: auto;
   color: var(--muted);
-  font-family: ui-monospace, monospace;
+  font-family: var(--code-font);
   font-size: 12px;
 }
 /* A long path loses its start rather than its end, which names the working tree. */
@@ -209,7 +222,7 @@ button {
   background: var(--subtle);
   color: var(--fg);
   padding: 2px 10px;
-  font-family: ui-monospace, monospace;
+  font-family: var(--code-font);
   font-size: 12px;
 }
 .diffs-footer button:hover {
@@ -235,7 +248,7 @@ button {
 /* The path in the font of the code, not in bold. */
 .file-header .path {
   cursor: pointer;
-  font-family: ui-monospace, monospace;
+  font-family: var(--code-font);
   font-weight: normal;
 }
 table {
@@ -255,7 +268,7 @@ col.mark {
 /* As wide as the file's largest line number (--line-digits), and no wider. */
 col.line {
   width: calc(var(--line-digits, 4) * 1ch + 8px);
-  font-family: ui-monospace, monospace;
+  font-family: var(--code-font);
 }
 td.mark {
   padding: 0;
@@ -269,7 +282,7 @@ td.line {
   padding: 0 2px 0 6px;
   color: var(--muted);
   text-align: right;
-  font-family: ui-monospace, monospace;
+  font-family: var(--code-font);
   user-select: none;
 }
 td.text {
@@ -302,7 +315,7 @@ td.text code {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   tab-size: 8;
-  font-family: ui-monospace, monospace;
+  font-family: var(--code-font);
 }
 tr.hunk td {
   background: var(--hunk);
@@ -415,7 +428,7 @@ tr.comment td {
 }
 .thread .place,
 .comments-panel .place {
-  font-family: ui-monospace, monospace;
+  font-family: var(--code-font);
 }
 .tag {
   padding: 0 6px;
@@ -542,7 +555,7 @@ button.tag {
 .line-stat {
   display: inline-flex;
   gap: 4px;
-  font-family: ui-monospace, monospace;
+  font-family: var(--code-font);
   font-size: 12px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
