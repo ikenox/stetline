@@ -8,7 +8,7 @@ import { promisify } from 'node:util';
 
 import { openBrowser } from './browser';
 import type { Serve } from './command';
-import { OPEN, TAKE_FEEDBACK } from './mcp-tools';
+import { OPEN, REPLY, TAKE_FEEDBACK } from './mcp-tools';
 
 /** The top-level directory of the working tree that contains `cwd`. */
 const worktreeRoot = async (cwd: string): Promise<string> => {
@@ -59,6 +59,28 @@ export const runMcp = async (version: string, serve: Serve): Promise<void> => {
       };
     },
   );
+
+  // Comments belong to one working tree; the reply goes to the one whose comment has the ID.
+  mcp.registerTool(REPLY.name, REPLY.config, async ({ comment_id: id, body }) => {
+    for (const app of apps.values()) {
+      const replied = await app.then(
+        async (server) => server.reply(id, body),
+        () => false,
+      );
+      if (replied) {
+        return { content: [{ type: 'text', text: `Replied to comment ${id}.` }] };
+      }
+    }
+    return {
+      content: [
+        {
+          type: 'text',
+          text: `There is no comment ${id} in the working trees opened with ${OPEN.name}.`,
+        },
+      ],
+      isError: true,
+    };
+  });
 
   const transport = new StdioServerTransport();
   transport.onclose = () => {

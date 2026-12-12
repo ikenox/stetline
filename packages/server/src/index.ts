@@ -21,6 +21,11 @@ export type KaikoServer = {
   readonly url: string;
   /** Feedback sent from the Web UI, waiting for an adapter or an agent. */
   readonly feedback: FeedbackQueue;
+  /**
+   * Adds the agent's reply to a comment of the working tree, and shows it in open Web UIs
+   * (REQ-MCP-REPLY). Returns false when there is no comment with the ID.
+   */
+  reply(commentId: string, body: string): Promise<boolean>;
   close(): Promise<void>;
 };
 
@@ -80,15 +85,14 @@ export const startServer = async (options: ServerOptions): Promise<KaikoServer> 
   const local = new GitRepository(nodeCommandRunner, options.cwd);
   const store = SqliteReviewStore.open(join(await local.dataDirectory(), 'kaiko.db'));
   const feedback = options.feedback ?? new FeedbackQueue();
-  const rpc = new RPCHandler(
-    createReviewApi({
-      local,
-      store,
-      feedback,
-      clock: { now: () => Promise.resolve(Date.now()) },
-      diffCache: new DiffCache(),
-    }),
-  );
+  const api = createReviewApi({
+    local,
+    store,
+    feedback,
+    clock: { now: () => Promise.resolve(Date.now()) },
+    diffCache: new DiffCache(),
+  });
+  const rpc = new RPCHandler(api.router);
   const rpcPrefix: `/${string}` = `/${token}/rpc`;
 
   let host = '';
@@ -136,6 +140,7 @@ export const startServer = async (options: ServerOptions): Promise<KaikoServer> 
   return {
     url: `http://${host}/${token}/`,
     feedback,
+    reply: api.reply,
     close: async () => {
       await web?.close();
       await server.close(true);

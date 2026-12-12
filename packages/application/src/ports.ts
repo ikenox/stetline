@@ -1,6 +1,6 @@
 import type { Ancestry, Commit, SnapshotRecord, SnapshotRef } from '@kaiko/lineage';
 import type { EdgeDiff } from '@kaiko/lineage';
-import type { Comment } from '@kaiko/review';
+import type { Comment, Reply } from '@kaiko/review';
 
 export type CommandResult = {
   readonly exitCode: number;
@@ -35,9 +35,19 @@ export interface ReviewStore {
   /** Records that reviewed keys were used (displayed) now. */
   touchReviewed(keys: readonly string[], now: number): Promise<void>;
 
+  /** The comments of a working tree, in the order they were written, with their replies. */
   comments(worktree: string): Promise<Comment[]>;
-  /** Adds or replaces a comment, and records that it was used now. */
+  /**
+   * Adds or replaces a comment, without its replies, and records that it was used now. Replies are
+   * added with `addReply` only.
+   */
   saveComment(worktree: string, comment: Comment, now: number): Promise<void>;
+  /**
+   * Adds a reply to a comment, and records that the comment was used now. Replies from several
+   * processes at once are all kept.
+   */
+  addReply(worktree: string, id: string, reply: Reply, now: number): Promise<void>;
+  /** Deletes a comment and its replies. */
   deleteComment(worktree: string, id: string): Promise<void>;
   /** Records that comments were used (displayed on their lines) now. */
   touchComments(worktree: string, ids: readonly string[], now: number): Promise<void>;
@@ -62,12 +72,10 @@ export interface ReviewStore {
   prune(limit: number): Promise<readonly SnapshotRef[]>;
 }
 
-/** Where feedback messages go (REQ-APP-COMMENT-SEND-MODE). */
+/** Where feedback messages go: the agent session (REQ-APP-COMMENT-SEND). */
 export interface FeedbackSink {
-  /** Puts the text into the prompt box as a draft for the person to send. */
-  fill(text: string): Promise<void>;
-  /** Sends the text as a prompt that starts a turn. */
-  submit(text: string): Promise<void>;
+  /** Sends the text to the session, which takes it in even while it is working. */
+  send(text: string): Promise<void>;
 }
 
 export interface Clock {

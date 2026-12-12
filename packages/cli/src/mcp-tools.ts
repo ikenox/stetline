@@ -26,7 +26,7 @@ export const TAKE_FEEDBACK = {
   config: {
     title: 'Take Kaiko feedback',
     description:
-      'Waits until review comments are sent from the Kaiko Web UI of any working tree opened with kaiko_open and returns them, with how the sender wants them delivered ("fill": put in the prompt box as a draft; "submit": send as a prompt). Returns an empty list when none arrive within the wait.',
+      'Waits until review comments or replies are sent from the Kaiko Web UI of any working tree opened with kaiko_open and returns them, each to be sent to the session as a prompt (mode is always "submit"). Returns an empty list when none arrive within the wait.',
     inputSchema: {
       wait_seconds: z
         .number()
@@ -34,6 +34,19 @@ export const TAKE_FEEDBACK = {
         .max(55)
         .optional()
         .describe('How long to wait for feedback. Defaults to 20.'),
+    },
+  },
+} as const;
+
+export const REPLY = {
+  name: 'kaiko_reply',
+  config: {
+    title: 'Reply to a Kaiko comment',
+    description:
+      'Replies to a review comment from Kaiko, shown under the comment in the Web UI. Each comment sent from Kaiko names its ID. Reply when you have addressed the comment (say what you changed) or to answer it. A reply does not resolve the comment: only the reviewer does.',
+    inputSchema: {
+      comment_id: z.string().min(1).describe('The ID of the comment, as its message names it.'),
+      body: z.string().min(1).describe('The reply, in Markdown.'),
     },
   },
 } as const;

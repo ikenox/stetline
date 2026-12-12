@@ -4,7 +4,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { CallToolResultSchema } from '@modelcontextprotocol/sdk/types.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
-import { OPEN, TAKE_FEEDBACK } from 'kaiko/src/mcp-tools.ts';
+import { OPEN, REPLY, TAKE_FEEDBACK } from 'kaiko/src/mcp-tools.ts';
 import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { createServer } from 'node:net';
@@ -16,11 +16,12 @@ import { promisify } from 'node:util';
 // session's worktree; the launcher there (src/launch.js) starts this file, from its source, in the
 // working tree the MCP server is started in. It offers the same tools as `kaiko mcp` and relays them: kaiko_open starts the working
 // tree's own `kaiko mcp --dev` (again on each call, so that a changed app server is picked up, at
-// the same URL) and passes the call on; kaiko_take_feedback hands over the feedback of all of them.
+// the same URL) and passes the call on; kaiko_take_feedback hands over the feedback of all of them;
+// kaiko_reply goes to each of them until one has the comment.
 //
 // It runs the working tree's code: use it on a branch whose code you trust.
 
-type Feedback = { readonly text: string; readonly mode: 'fill' | 'submit' };
+type Feedback = { readonly text: string; readonly mode: 'submit' };
 
 const isFeedback = (item: unknown): item is Feedback =>
   typeof item === 'object' &&
@@ -28,7 +29,7 @@ const isFeedback = (item: unknown): item is Feedback =>
   'text' in item &&
   typeof item.text === 'string' &&
   'mode' in item &&
-  (item.mode === 'fill' || item.mode === 'submit');
+  item.mode === 'submit';
 
 const text = (value: string, isError = false): CallToolResult => ({
   content: [{ type: 'text', text: value }],
@@ -190,6 +191,25 @@ mcp.registerTool(TAKE_FEEDBACK.name, TAKE_FEEDBACK.config, async (args) => {
     content: [{ type: 'text', text: JSON.stringify({ feedback: taken }) }],
     structuredContent: { feedback: taken.map((item) => ({ ...item })) },
   };
+});
+
+mcp.registerTool(REPLY.name, REPLY.config, async (args) => {
+  for (const client of servers.values()) {
+    try {
+      const result = CallToolResultSchema.parse(
+        await client.callTool({ name: REPLY.name, arguments: args }),
+      );
+      if (result.isError !== true) {
+        return result;
+      }
+    } catch {
+      // closed, or replaced by a new one: try the others
+    }
+  }
+  return text(
+    `There is no comment ${args.comment_id} in the working trees opened with ${OPEN.name}.`,
+    true,
+  );
 });
 
 const transport = new StdioServerTransport();

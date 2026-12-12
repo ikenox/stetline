@@ -1,16 +1,10 @@
 import type { Clock, FeedbackSink } from '@kaiko/application';
 
 export class RecordingFeedback implements FeedbackSink {
-  readonly filled: string[] = [];
-  readonly submitted: string[] = [];
+  readonly sent: string[] = [];
 
-  fill(text: string): Promise<void> {
-    this.filled.push(text);
-    return Promise.resolve();
-  }
-
-  submit(text: string): Promise<void> {
-    this.submitted.push(text);
+  send(text: string): Promise<void> {
+    this.sent.push(text);
     return Promise.resolve();
   }
 }

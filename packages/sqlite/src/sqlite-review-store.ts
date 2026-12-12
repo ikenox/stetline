@@ -1,7 +1,7 @@
 import type { ReviewStore } from '@kaiko/application';
 import type { SnapshotRecord, SnapshotRef } from '@kaiko/lineage';
 import { observeWorkingTree } from '@kaiko/lineage';
-import type { Comment } from '@kaiko/review';
+import type { Comment, Reply } from '@kaiko/review';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -21,6 +21,13 @@ CREATE TABLE IF NOT EXISTS comments (
   last_used INTEGER NOT NULL,
   PRIMARY KEY (worktree, id)
 );
+CREATE TABLE IF NOT EXISTS comment_replies (
+  seq INTEGER PRIMARY KEY AUTOINCREMENT,
+  worktree TEXT NOT NULL,
+  comment_id TEXT NOT NULL,
+  reply TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS comment_replies_by_comment ON comment_replies (worktree, comment_id);
 CREATE TABLE IF NOT EXISTS snapshots (
   seq INTEGER PRIMARY KEY AUTOINCREMENT,
   worktree TEXT NOT NULL,
@@ -30,7 +37,9 @@ CREATE TABLE IF NOT EXISTS snapshots (
 );
 `;
 
-const isComment = (value: unknown): value is Comment =>
+type StoredComment = Omit<Comment, 'resolved' | 'replies'> & { readonly resolved?: unknown };
+
+const isStoredComment = (value: unknown): value is StoredComment =>
   typeof value === 'object' &&
   value !== null &&
   'id' in value &&
@@ -39,10 +48,18 @@ const isComment = (value: unknown): value is Comment =>
   typeof value.body === 'string' &&
   'anchors' in value &&
   Array.isArray(value.anchors) &&
-  'state' in value &&
-  (value.state === 'draft' || value.state === 'sent') &&
   'origin' in value &&
   typeof value.origin === 'object';
+
+const isReply = (value: unknown): value is Reply =>
+  typeof value === 'object' &&
+  value !== null &&
+  'author' in value &&
+  (value.author === 'user' || value.author === 'agent') &&
+  'body' in value &&
+  typeof value.body === 'string' &&
+  'at' in value &&
+  typeof value.at === 'number';
 
 const toSnapshot = (row: Record<string, unknown>): SnapshotRecord => ({
   seq: Number(row['seq']),
@@ -121,25 +138,66 @@ export class SqliteReviewStore implements ReviewStore {
     const rows = this.#db
       .prepare('SELECT comment FROM comments WHERE worktree = ? ORDER BY rowid')
       .all(worktree);
+    const replies = new Map<string, Reply[]>();
+    for (const row of this.#db
+      .prepare('SELECT comment_id, reply FROM comment_replies WHERE worktree = ? ORDER BY seq')
+      .all(worktree)) {
+      const reply: unknown = JSON.parse(String(row['reply']));
+      if (isReply(reply)) {
+        const id = String(row['comment_id']);
+        replies.set(id, [...(replies.get(id) ?? []), reply]);
+      }
+    }
     return Promise.resolve(
-      rows.map((row): unknown => JSON.parse(String(row['comment']))).filter(isComment),
+      rows
+        .map((row): unknown => JSON.parse(String(row['comment'])))
+        .filter(isStoredComment)
+        .map((stored) => ({
+          id: stored.id,
+          anchors: stored.anchors,
+          body: stored.body,
+          origin: stored.origin,
+          resolved: stored.resolved === true,
+          replies: replies.get(stored.id) ?? [],
+        })),
     );
   }
 
-  /** Fields of a stored comment that this version does not know are kept, for newer versions. */
+  /**
+   * Fields of a stored comment that this version does not know are kept, for newer versions. The
+   * comment is stored with `state: 'sent'`, which versions that kept unsent drafts require.
+   */
   saveComment(worktree: string, comment: Comment, now: number): Promise<void> {
+    const { replies: _replies, ...stored } = comment;
     this.#db
       .prepare(
         `INSERT INTO comments (worktree, id, comment, last_used) VALUES (?, ?, ?, ?)
          ON CONFLICT (worktree, id) DO UPDATE
            SET comment = json_patch(comments.comment, excluded.comment), last_used = excluded.last_used`,
       )
-      .run(worktree, comment.id, JSON.stringify(comment), now);
+      .run(worktree, comment.id, JSON.stringify({ ...stored, state: 'sent' }), now);
+    return Promise.resolve();
+  }
+
+  addReply(worktree: string, id: string, reply: Reply, now: number): Promise<void> {
+    this.#transaction(() => {
+      this.#db
+        .prepare('INSERT INTO comment_replies (worktree, comment_id, reply) VALUES (?, ?, ?)')
+        .run(worktree, id, JSON.stringify(reply));
+      this.#db
+        .prepare('UPDATE comments SET last_used = ? WHERE worktree = ? AND id = ?')
+        .run(now, worktree, id);
+    });
     return Promise.resolve();
   }
 
   deleteComment(worktree: string, id: string): Promise<void> {
-    this.#db.prepare('DELETE FROM comments WHERE worktree = ? AND id = ?').run(worktree, id);
+    this.#transaction(() => {
+      this.#db.prepare('DELETE FROM comments WHERE worktree = ? AND id = ?').run(worktree, id);
+      this.#db
+        .prepare('DELETE FROM comment_replies WHERE worktree = ? AND comment_id = ?')
+        .run(worktree, id);
+    });
     return Promise.resolve();
   }
 
@@ -189,6 +247,14 @@ export class SqliteReviewStore implements ReviewStore {
     const released = this.#transaction(() => {
       this.#db.prepare('DELETE FROM reviewed WHERE last_used < ?').run(limit);
       this.#db.prepare('DELETE FROM comments WHERE last_used < ?').run(limit);
+      this.#db
+        .prepare(
+          `DELETE FROM comment_replies WHERE NOT EXISTS (
+             SELECT 1 FROM comments
+             WHERE comments.worktree = comment_replies.worktree AND comments.id = comment_replies.comment_id
+           )`,
+        )
+        .run();
       const expired = this.#db
         .prepare('DELETE FROM snapshots WHERE observed_at < ? RETURNING tree, head')
         .all(limit)

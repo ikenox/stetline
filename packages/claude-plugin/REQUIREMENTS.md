@@ -4,5 +4,4 @@ Claude Code 向けのアダプタ（mod と `.mcp.json`）。MCP のツールの
 
 - **REQ-PLUGIN-OPEN**: `/kaiko`、`/kaiko local`、`/kaiko local mainline`、`/kaiko commits <from> [<to>]` で、対象を選んで Web UI を開く。Claude desktop ではブラウザペイン、ターミナルでは既定のブラウザで開く。Claude のターンは使わない。
 - **REQ-PLUGIN-WORKTREE**: `/kaiko` は、セッションの作業ディレクトリがある作業ツリーを表示する。ワークツリーで作業しているセッションや、`/cd` で移ったセッションでは、移った先の作業ツリーになる。
-- **REQ-PLUGIN-FILL**: 入力欄に入れる指定のフィードバックを、セッションの入力欄に下書きとして入れる。
-- **REQ-PLUGIN-SUBMIT**: そのまま送る指定のフィードバックを、セッションに送ってターンを始める。
+- **REQ-PLUGIN-SUBMIT**: フィードバック（コメントとユーザーの返信）を、1件ずつセッションに送る。ターンの途中なら、エージェントはそのターンの中で受け取る。そうでなければターンを始める。

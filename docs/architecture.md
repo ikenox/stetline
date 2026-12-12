@@ -16,7 +16,7 @@ MCP: kaiko mcp ─▶ MCP の層 ─────────▶│    Web UI を
 mod（packages/claude-plugin）        └────────────────────────────────────────┘
  Claude Code 向けのアダプタ
  ・/kaiko で Web UI を開く
- ・待ち行列のフィードバックを入力欄へ（$.prompt.fill / submit）
+ ・待ち行列のフィードバックをセッションへ（$.prompt.submit）
  ・ターン終了を伝える
 ```
 

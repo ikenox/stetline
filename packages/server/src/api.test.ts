@@ -85,15 +85,58 @@ describe('review API', () => {
     await expect(api.review.file({ file: 5 })).rejects.toMatchObject({ code: 'BAD_REQUEST' });
   });
 
-  test('sends draft comments to the feedback queue', async () => {
-    await api.comments.add({ file: 0, first: 1, last: 2, body: 'Why?' });
-    const review = await api.comments.submit({ mode: 'fill' });
-    expect(review.comments.map((comment) => [comment.body, comment.state])).toEqual([
-      ['Why?', 'sent'],
+  test("sends a comment and the reviewer's replies to the feedback queue at once", async () => {
+    const added = await api.comments.add({ file: 0, first: 1, last: 2, body: 'Why?' });
+    const id = added.comments[0]?.id ?? '';
+    expect(server.feedback.take()).toEqual([
+      { mode: 'submit', text: expect.stringContaining('Why?') as unknown },
     ]);
-    const [feedback] = server.feedback.take();
-    expect(feedback?.mode).toBe('fill');
-    expect(feedback?.text).toContain('Why?');
+    await api.comments.reply({ id, body: 'Not that' });
+    expect(server.feedback.take()).toEqual([
+      { mode: 'submit', text: expect.stringContaining('Not that') as unknown },
+    ]);
+    await expect(api.comments.reply({ id: 'missing', body: 'x' })).rejects.toMatchObject({
+      code: 'NOT_FOUND',
+    });
+  });
+
+  test('resolves and deletes comments', async () => {
+    const added = await api.comments.add({ file: 0, first: 1, last: 2, body: 'Why?' });
+    const id = added.comments[0]?.id ?? '';
+    expect((await api.comments.resolve({ id, resolved: true })).comments[0]?.resolved).toBe(true);
+    expect((await api.comments.delete({ id })).comments).toEqual([]);
+  });
+
+  test("an agent's reply shows in the review and tells open Web UIs that the comments changed", async () => {
+    const added = await api.comments.add({ file: 0, first: 1, last: 2, body: 'Why?' });
+    const id = added.comments[0]?.id ?? '';
+    const controller = new AbortController();
+    const changes = await api.comments.changes(undefined, { signal: controller.signal });
+    const next = changes.next();
+    expect(await server.reply(id, 'Fixed.')).toBe(true);
+    expect((await next).done).toBe(false);
+    controller.abort();
+    expect((await api.review.get()).comments[0]?.replies).toMatchObject([
+      { author: 'agent', body: 'Fixed.' },
+    ]);
+    expect(server.feedback.take()).toHaveLength(1);
+    expect(await server.reply('missing', 'x')).toBe(false);
+  });
+
+  test('a comment whose rows were rewritten is outdated in the file it was written on', async () => {
+    const added = await api.comments.add({ file: 0, first: 2, last: 2, body: 'Why?' });
+    expect(added.comments[0]?.location).toEqual({
+      kind: 'current',
+      file: 0,
+      firstRow: 2,
+      lastRow: 2,
+    });
+    repo.commit('rewrite', { 'a.ts': ['a1', 'B2', 'a3'] });
+    const refreshed = await api.review.refresh();
+    expect(refreshed.comments[0]).toMatchObject({
+      location: { kind: 'outdated', file: 0 },
+      origin: { path: 'a.ts', excerpt: [{ kind: 'add', text: 'A2' }] },
+    });
   });
 
   test('reads the sides of a file from the revisions of the review', async () => {

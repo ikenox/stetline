@@ -1,4 +1,17 @@
+/*
+ * Japanese in code, in a light Hiragino. The code font (SF Mono on macOS) has no Japanese, so the
+ * browser falls back to the Hiragino of body text (W3), whose strokes are much heavier than SF
+ * Mono's and make Japanese look bold beside the code. Where the font is missing, the fallback
+ * stays as it was.
+ */
+@font-face {
+  font-family: 'Kaiko Code Japanese';
+  src: local('HiraginoSans-W2');
+  /* CJK punctuation, kana, CJK ideographs, and full-width forms. */
+  unicode-range: U+3000-30FF, U+3400-4DBF, U+4E00-9FFF, U+F900-FAFF, U+FF00-FFEF;
+}
 :root {
+  --code-font: ui-monospace, 'Kaiko Code Japanese', monospace;
   font-family: system-ui, sans-serif;
   font-size: 14px;
   color-scheme: light dark;
@@ -20,6 +33,7 @@
   --del: #ffebe9;
   --hunk: #ddf4ff;
   --pointed: rgb(9 105 218 / 6%);
+  --flash: rgb(9 105 218 / 30%);
   --reviewed: #1a7f37;
   --additions: #1a7f37;
   --deletions: #d1242f;
@@ -43,6 +57,7 @@
     --del: #f8514926;
     --hunk: #388bfd26;
     --pointed: rgb(68 147 248 / 10%);
+    --flash: rgb(68 147 248 / 40%);
     --reviewed: #3fb950;
     --additions: #3fb950;
     --deletions: #f85149;
@@ -95,7 +110,7 @@ button {
   min-width: 0;
   margin-left: auto;
   color: var(--muted);
-  font-family: ui-monospace, monospace;
+  font-family: var(--code-font);
   font-size: 12px;
 }
 /* A long path loses its start rather than its end, which names the working tree. */
@@ -209,7 +224,7 @@ button {
   background: var(--subtle);
   color: var(--fg);
   padding: 2px 10px;
-  font-family: ui-monospace, monospace;
+  font-family: var(--code-font);
   font-size: 12px;
 }
 .diffs-footer button:hover {
@@ -235,7 +250,7 @@ button {
 /* The path in the font of the code, not in bold. */
 .file-header .path {
   cursor: pointer;
-  font-family: ui-monospace, monospace;
+  font-family: var(--code-font);
   font-weight: normal;
 }
 table {
@@ -255,7 +270,7 @@ col.mark {
 /* As wide as the file's largest line number (--line-digits), and no wider. */
 col.line {
   width: calc(var(--line-digits, 4) * 1ch + 8px);
-  font-family: ui-monospace, monospace;
+  font-family: var(--code-font);
 }
 td.mark {
   padding: 0;
@@ -269,7 +284,7 @@ td.line {
   padding: 0 2px 0 6px;
   color: var(--muted);
   text-align: right;
-  font-family: ui-monospace, monospace;
+  font-family: var(--code-font);
   user-select: none;
 }
 td.text {
@@ -302,7 +317,7 @@ td.text code {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   tab-size: 8;
-  font-family: ui-monospace, monospace;
+  font-family: var(--code-font);
 }
 tr.hunk td {
   background: var(--hunk);
@@ -360,22 +375,20 @@ tr.comment td {
   background: var(--subtle);
   line-height: normal;
 }
-tr.composer textarea {
+.composer textarea {
   width: 100%;
   box-sizing: border-box;
   font: inherit;
 }
-tr.composer .actions {
+.composer .actions,
+.thread-actions {
   display: flex;
   gap: 8px;
   margin-top: 4px;
 }
-/* A comment stands out from the code as a card, marked on its left in the accent color while it
-   is a draft, and in a muted one once sent. */
-.comment-box {
-  display: flex;
-  gap: 10px;
-  align-items: baseline;
+/* A thread stands out from the code as a card, marked on its left in the accent color while it
+   is unresolved, and in a muted one once resolved. */
+.thread {
   max-width: 72ch;
   padding: 8px 12px;
   border: 1px solid var(--border);
@@ -386,54 +399,181 @@ tr.composer .actions {
   font-size: 14px;
   line-height: 1.5;
 }
-.comment-box.sent {
+.thread.resolved {
   border-left-color: var(--muted);
 }
-.comment-box p {
+/*
+ * A thread just jumped to from the comment list, and its rows, flash and fade back, so that the eye
+ * finds them even when nothing scrolls. The flash lies over the rows' own colors.
+ */
+@keyframes flash {
+  from {
+    box-shadow: inset 0 0 0 9999px var(--flash);
+  }
+  to {
+    box-shadow: inset 0 0 0 9999px transparent;
+  }
+}
+.thread.flashing,
+tr.flashing td {
+  animation: flash 1.5s ease-out;
+}
+.thread-summary {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  width: 100%;
+  padding: 0;
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.thread-summary .summary,
+.comments-panel .body {
+  flex: 1;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.thread .chevron {
+  flex: none;
+  align-self: center;
+  width: 10px;
+  height: 10px;
+  fill: var(--muted);
+}
+[aria-expanded='true'] > .chevron {
+  transform: rotate(90deg);
+}
+.thread-head .hide {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  margin-left: auto;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.thread-head .hide:hover {
+  color: var(--fg);
+}
+.thread-head {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+  margin-bottom: 4px;
+}
+.thread .place,
+.comments-panel .place {
+  font-family: var(--code-font);
+}
+.tag {
+  padding: 0 6px;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  background: none;
+  font: inherit;
+  font-size: 11px;
+  line-height: 16px;
+}
+.tag.outdated {
+  color: var(--warning);
+}
+.tag.resolved {
+  color: var(--reviewed);
+}
+.thread .excerpt {
+  margin: 0 0 6px;
+  padding: 4px 8px;
+  overflow-x: auto;
+  border-radius: 4px;
+  background: var(--subtle);
+  font-size: 12px;
+}
+.thread .excerpt code {
+  display: block;
+}
+.thread .excerpt code.add {
+  background: var(--add);
+}
+.thread .excerpt code.del {
+  background: var(--del);
+}
+.message {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  padding: 3px 0;
+}
+.message + .message {
+  border-top: 1px solid var(--border);
+}
+.message .author {
+  flex: none;
+  width: 3.5em;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.message.agent .author {
+  color: var(--accent);
+}
+.message p {
   flex: 1;
   margin: 0;
   color: var(--fg);
   white-space: pre-wrap;
 }
-.comment-box .state {
-  flex-shrink: 0;
-  padding: 0 6px;
-  border-radius: 10px;
-  background: var(--accent-tint);
-  color: var(--accent);
-  font-size: 11px;
-  font-weight: 600;
+.thread .count,
+.comments-panel .count {
+  font-size: 12px;
+  color: var(--muted);
 }
-.comment-box.sent .state {
+.outdated-threads {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px 12px;
   background: var(--subtle);
-  color: var(--muted);
 }
-.comment-box button {
-  flex-shrink: 0;
-  border: none;
-  background: none;
-  color: var(--muted);
+.unresolved {
+  display: inline-flex;
+  gap: 3px;
+  align-items: center;
   font-size: 12px;
-  padding: 0;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--fg);
 }
-.comment-box button:hover {
-  color: var(--deletions);
-}
-.comments-panel .state {
-  font-size: 12px;
-  color: var(--muted);
+.unresolved svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linejoin: round;
 }
 .comments-panel {
+  max-height: 40vh;
+  overflow-y: auto;
   padding: 8px 12px;
   border-bottom: 1px solid var(--border);
   background: var(--subtle);
 }
-.comments-panel .send {
-  display: flex;
-  gap: 8px;
-  align-items: center;
+.comments-panel .summary {
+  font-weight: 600;
 }
 .comments-panel ul {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
   margin: 6px 0 0;
   padding: 0;
   list-style: none;
@@ -443,24 +583,23 @@ tr.composer .actions {
   gap: 8px;
   align-items: baseline;
 }
-.comments-panel li.sent .body {
+.comments-panel li.resolved {
   color: var(--muted);
 }
-.comments-panel .place {
-  font-family: ui-monospace, monospace;
-}
-.comments-panel .outdated {
-  font-size: 12px;
-  color: var(--warning);
-}
-.comments-panel .body {
+.comments-panel li > .thread {
   flex: 1;
-  white-space: pre-wrap;
+}
+.comments-panel button.place {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--accent);
+  cursor: pointer;
 }
 .line-stat {
   display: inline-flex;
   gap: 4px;
-  font-family: ui-monospace, monospace;
+  font-family: var(--code-font);
   font-size: 12px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;

@@ -8,7 +8,7 @@ import type { Register } from 'claude-code';
 /** The key of Kaiko's MCP server in the plugin's .mcp.json. */
 const SERVER = 'kaiko';
 
-type Feedback = { readonly text: string; readonly mode: 'fill' | 'submit' };
+type Feedback = { readonly text: string };
 
 const textOf = (result: { readonly content: readonly { readonly type: string }[] }): string => {
   for (const block of result.content) {
@@ -19,7 +19,10 @@ const textOf = (result: { readonly content: readonly { readonly type: string }[]
   return '';
 };
 
-/** The feedback in a kaiko_take_feedback result: `{ "feedback": [{ "text", "mode" }] }`. */
+/**
+ * The feedback in a kaiko_take_feedback result: `{ "feedback": [{ "text", "mode" }] }`. Each is
+ * sent as a prompt, so `mode` (always "submit") is not read.
+ */
 const feedbackOf = (text: string): Feedback[] => {
   const value: unknown = JSON.parse(text === '' ? '{}' : text);
   const list =
@@ -27,10 +30,7 @@ const feedbackOf = (text: string): Feedback[] => {
   return Array.isArray(list)
     ? list.filter(
         (item): item is Feedback =>
-          typeof item === 'object' &&
-          item !== null &&
-          typeof item.text === 'string' &&
-          (item.mode === 'fill' || item.mode === 'submit'),
+          typeof item === 'object' && item !== null && typeof item.text === 'string',
       )
     : [];
 };
@@ -48,7 +48,8 @@ export const register: Register = (on) => {
       return started;
     }
     // Waits for feedback from the Web UI (the call returns as soon as some is sent, or empty
-    // after the wait) and puts it into the session; one call at a time.
+    // after the wait) and sends it to the session, which takes it in even in the middle of a
+    // turn; one call at a time.
     let waiting = false;
     $.clock.every(1000, () => {
       if (waiting) {
@@ -61,11 +62,7 @@ export const register: Register = (on) => {
             wait_seconds: 20,
           });
           for (const item of feedbackOf(textOf(result))) {
-            if (item.mode === 'submit') {
-              await $.prompt.submit({ text: item.text });
-            } else {
-              await $.prompt.fill({ text: item.text, mode: 'append' });
-            }
+            await $.prompt.submit({ text: item.text });
           }
         } catch (error) {
           $.ui.status(`Kaiko: ${String(error)}`);

@@ -17,7 +17,8 @@ const comment = (id: string, body = 'b'): Comment => ({
   id,
   anchors: ['x'],
   body,
-  state: 'draft',
+  resolved: false,
+  replies: [],
   origin: { path: 'a.ts', oldLines: null, newLines: [1, 1], excerpt: [], state: 's' },
 });
 
@@ -59,6 +60,50 @@ describe('comments', () => {
     await store.touchComments('/w', ['touched'], 100);
     await store.prune(50);
     expect((await store.comments('/w')).map((c) => c.id)).toEqual(['touched', 'new']);
+  });
+
+  test('keeps replies apart from the comment, in the order they were added', async () => {
+    await store.saveComment('/w', comment('1'), 1);
+    await store.saveComment('/w', comment('2'), 1);
+    await store.addReply('/w', '1', { author: 'agent', body: 'done', at: 2 }, 2);
+    await store.addReply('/w', '1', { author: 'user', body: 'thanks', at: 3 }, 3);
+    // Saving the comment again, e.g. to resolve it, keeps its replies.
+    await store.saveComment('/w', { ...comment('1'), resolved: true }, 4);
+    expect(await store.comments('/w')).toMatchObject([
+      {
+        id: '1',
+        resolved: true,
+        replies: [
+          { author: 'agent', body: 'done', at: 2 },
+          { author: 'user', body: 'thanks', at: 3 },
+        ],
+      },
+      { id: '2', resolved: false, replies: [] },
+    ]);
+  });
+
+  test('a reply records that the comment was used', async () => {
+    await store.saveComment('/w', comment('1'), 1);
+    await store.addReply('/w', '1', { author: 'agent', body: 'done', at: 100 }, 100);
+    await store.prune(50);
+    expect((await store.comments('/w')).map((c) => c.replies.length)).toEqual([1]);
+  });
+
+  test('deleting or pruning a comment deletes its replies', async () => {
+    await store.saveComment('/w', comment('1'), 1);
+    await store.addReply('/w', '1', { author: 'agent', body: 'a', at: 1 }, 1);
+    await store.deleteComment('/w', '1');
+    await store.saveComment('/w', comment('1'), 1);
+    expect((await store.comments('/w'))[0]?.replies).toEqual([]);
+    await store.addReply('/w', '1', { author: 'agent', body: 'b', at: 1 }, 1);
+    await store.prune(50);
+    await store.saveComment('/w', comment('1'), 100);
+    expect((await store.comments('/w'))[0]?.replies).toEqual([]);
+  });
+
+  test('reads a comment stored without the resolved field as unresolved', async () => {
+    await store.saveComment('/w', comment('1'), 1);
+    expect((await store.comments('/w'))[0]?.resolved).toBe(false);
   });
 });
 

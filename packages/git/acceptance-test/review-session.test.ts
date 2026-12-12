@@ -1,5 +1,5 @@
 import type { Dependencies, TargetSpec } from '@kaiko/application';
-import { ReviewSession } from '@kaiko/application';
+import { CommentNotFoundError, ReviewSession } from '@kaiko/application';
 import { GitRepository } from '@kaiko/git';
 import type { EdgeDiff } from '@kaiko/lineage';
 import { SqliteReviewStore } from '@kaiko/sqlite';
@@ -425,43 +425,27 @@ describe('comments', () => {
     const session = await open();
     await comment(session, 'Why rename these?');
     expect(session.comments).toMatchObject([
-      { body: 'Why rename these?', state: 'draft', location: { kind: 'current', path: 'a.ts' } },
+      { body: 'Why rename these?', resolved: false, location: { kind: 'current', path: 'a.ts' } },
     ]);
   });
 
-  test('REQ-APP-COMMENT-BATCH: draft comments are sent together as one message', async () => {
+  test('REQ-APP-COMMENT-SEND: each comment is sent on its own as soon as it is written', async () => {
     const session = await open();
     await comment(session, 'first');
+    expect(env.deps.feedback.sent).toHaveLength(1);
+    expect(env.deps.feedback.sent[0]).toContain('first');
     await comment(session, 'second');
-    expect(env.deps.feedback.filled).toEqual([]);
-    expect(await session.submitComments('fill')).toBe(2);
-    expect(env.deps.feedback.filled).toHaveLength(1);
-    expect(env.deps.feedback.filled[0]).toContain('first');
-    expect(env.deps.feedback.filled[0]).toContain('second');
+    expect(env.deps.feedback.sent).toHaveLength(2);
+    expect(env.deps.feedback.sent[1]).toContain('second');
+    expect(env.deps.feedback.sent[1]).not.toContain('first');
   });
 
-  test('REQ-APP-COMMENT-SEND-MODE: comments go to the prompt box as a draft', async () => {
-    const session = await open();
-    await comment(session, 'check this');
-    await session.submitComments('fill');
-    expect(env.deps.feedback.filled).toHaveLength(1);
-    expect(env.deps.feedback.submitted).toEqual([]);
-  });
-
-  test('REQ-APP-COMMENT-SEND-MODE: comments can be sent as a prompt', async () => {
-    const session = await open();
-    await comment(session, 'check this');
-    await session.submitComments('submit');
-    expect(env.deps.feedback.submitted).toHaveLength(1);
-    expect(env.deps.feedback.filled).toEqual([]);
-  });
-
-  test('REQ-APP-COMMENT-FORMAT: the message names the working tree, branch, file, lines, signs, excerpt, state and comment', async () => {
+  test('REQ-APP-COMMENT-FORMAT: the message names the comment, working tree, branch, file, lines, signs, excerpt, state and comment, and asks for a reply', async () => {
     const head = env.repo.git('rev-parse', 'HEAD');
     const session = await open({ kind: 'commits', from: head, to: head });
-    await comment(session, 'Why rename these?');
-    await session.submitComments('fill');
-    const message = env.deps.feedback.filled[0] ?? '';
+    const id = await comment(session, 'Why rename these?');
+    const message = env.deps.feedback.sent[0] ?? '';
+    expect(message).toContain(`Review comment ${id} `);
     expect(message).toContain(
       `in the working tree ${env.repo.git('rev-parse', '--show-toplevel')} (branch feature)`,
     );
@@ -469,6 +453,7 @@ describe('comments', () => {
     expect(message).toContain(['```diff', '-a2', '-a3', '+A2', '+A3', '```'].join('\n'));
     expect(message).toContain(`commit ${head}`);
     expect(message).toContain('Why rename these?');
+    expect(message).toContain(`kaiko_reply tool (comment_id "${id}")`);
   });
 
   test('REQ-APP-COMMENT-FORMAT: comments on uncommitted changes name the working tree', async () => {
@@ -476,8 +461,42 @@ describe('comments', () => {
     const session = await open({ kind: 'local', mode: 'head' });
     const { file, row } = at(session, 'a.ts', 'add', 'local');
     await session.addComment(file, row, row, 'remove');
-    await session.submitComments('fill');
-    expect(env.deps.feedback.filled[0]).toContain('the working tree (uncommitted changes)');
+    expect(env.deps.feedback.sent[0]).toContain('the working tree (uncommitted changes)');
+  });
+
+  test("REQ-APP-COMMENT-THREAD: the agent and the reviewer reply to a comment, and only the reviewer's replies are sent", async () => {
+    const session = await open();
+    const id = await comment(session, 'Why rename these?');
+    await session.reply(id, 'agent', 'Renamed them back.');
+    await session.reply(id, 'user', 'Keep A3 renamed.');
+    expect(session.comments[0]?.replies).toMatchObject([
+      { author: 'agent', body: 'Renamed them back.' },
+      { author: 'user', body: 'Keep A3 renamed.' },
+    ]);
+    expect(env.deps.feedback.sent).toHaveLength(2);
+    expect(env.deps.feedback.sent[1]).toContain(`A reply to review comment ${id} `);
+    expect(env.deps.feedback.sent[1]).toContain('> Why rename these?');
+    expect(env.deps.feedback.sent[1]).toContain('Keep A3 renamed.');
+    expect((await open()).comments[0]?.replies).toHaveLength(2);
+  });
+
+  test('REQ-APP-COMMENT-THREAD: a reply from another session reaches a comment this one did not load', async () => {
+    const session = await open();
+    const id = await comment(await open(), 'written elsewhere');
+    await session.reply(id, 'agent', 'done');
+    expect(session.comments.map((shown) => shown.replies.length)).toEqual([1]);
+    await expect(session.reply('missing', 'agent', 'x')).rejects.toThrow(CommentNotFoundError);
+  });
+
+  test('REQ-APP-COMMENT-RESOLVE: the reviewer resolves a comment and opens it again; replies do not resolve it', async () => {
+    const session = await open();
+    const id = await comment(session, 'fix');
+    await session.reply(id, 'agent', 'Fixed.');
+    expect(session.comments[0]?.resolved).toBe(false);
+    await session.resolve(id, true);
+    expect((await open()).comments[0]?.resolved).toBe(true);
+    await session.resolve(id, false);
+    expect((await open()).comments[0]?.resolved).toBe(false);
   });
 
   test('REQ-APP-COMMENT-ANCHOR: a comment stays on its lines when other lines change', async () => {
@@ -501,25 +520,29 @@ describe('comments', () => {
     expect((await open()).comments[0]?.location).toEqual({ kind: 'outdated' });
   });
 
-  test('REQ-APP-COMMENT-SENT: sent comments are kept as sent and can be sent again', async () => {
+  test('REQ-APP-COMMENT-OUTDATED: an outdated comment can still be replied to and resolved', async () => {
     const session = await open();
-    const id = await comment(session, 'again');
-    await session.submitComments('fill');
-    expect(session.comments[0]?.state).toBe('sent');
-    expect(await session.submitComments('fill')).toBe(0);
-    await session.resendComment(id, 'fill');
-    expect(env.deps.feedback.filled).toHaveLength(2);
-    expect((await open()).comments[0]?.state).toBe('sent');
-  });
-
-  test('REQ-APP-COMMENT-DELETE: sent and outdated comments can be deleted', async () => {
-    const session = await open();
-    const sent = await comment(session, 'sent');
-    await session.submitComments('fill');
+    const id = await comment(session, 'rewrite');
     env.repo.commit('rewrite', { 'a.ts': replace(replace(lines('a', 10), 1, 'A2'), 2, 'B3') });
     const reopened = await open();
-    expect(reopened.comments[0]).toMatchObject({ state: 'sent', location: { kind: 'outdated' } });
-    await reopened.deleteComment(sent);
+    await reopened.reply(id, 'agent', 'Rewrote it.');
+    await reopened.resolve(id, true);
+    expect((await open()).comments[0]).toMatchObject({
+      location: { kind: 'outdated' },
+      resolved: true,
+      replies: [{ author: 'agent', body: 'Rewrote it.' }],
+    });
+  });
+
+  test('REQ-APP-COMMENT-DELETE: any comment, outdated or resolved, can be deleted with its replies', async () => {
+    const session = await open();
+    const id = await comment(session, 'delete me');
+    await session.reply(id, 'agent', 'ok');
+    await session.resolve(id, true);
+    env.repo.commit('rewrite', { 'a.ts': replace(replace(lines('a', 10), 1, 'A2'), 2, 'B3') });
+    const reopened = await open();
+    expect(reopened.comments[0]).toMatchObject({ location: { kind: 'outdated' } });
+    await reopened.deleteComment(id);
     expect(reopened.comments).toEqual([]);
     expect((await open()).comments).toEqual([]);
   });

@@ -1,13 +1,14 @@
 import { describe, expect, test } from 'vitest';
 
 import type { Comment } from './comments';
-import { formatFeedback } from './feedback';
+import { formatComment, formatReply } from './feedback';
 
 const comment = (overrides: Partial<Comment['origin']>, body = 'Fix this'): Comment => ({
-  id: '1',
+  id: 'c1',
   anchors: [],
   body,
-  state: 'draft',
+  resolved: false,
+  replies: [],
   origin: {
     path: 'src/a.ts',
     oldLines: [2, 3],
@@ -28,13 +29,13 @@ const target = (label: string, branch: string | null = 'feature') => ({
   branch,
 });
 
-describe('formatFeedback', () => {
-  test('REQ-APP-COMMENT-FORMAT: names the target, working tree, branch, file, lines, excerpt, state and comment', () => {
-    expect(formatFeedback(target('owner/repo#1 (Title)'), [comment({})])).toBe(
+describe('formatComment', () => {
+  test('REQ-APP-COMMENT-FORMAT: names the comment, target, working tree, branch, file, lines, excerpt, state and comment', () => {
+    expect(formatComment(target('owner/repo#1 (Title)'), comment({}))).toBe(
       [
-        'Review comments on owner/repo#1 (Title), in the working tree /repo (branch feature). Please address each of them.',
+        'Review comment c1 on owner/repo#1 (Title), in the working tree /repo (branch feature). Please address it.',
         '',
-        '## 1. src/a.ts (new L2, old L2-L3)',
+        '## src/a.ts (new L2, old L2-L3)',
         '',
         'Reviewed state: commit abc123',
         '',
@@ -45,29 +46,46 @@ describe('formatFeedback', () => {
         '```',
         '',
         'Fix this',
+        '',
+        'When you have addressed it, or to answer it, reply with the kaiko_reply tool (comment_id "c1"). Only the reviewer resolves it.',
       ].join('\n'),
     );
   });
 
   test('REQ-APP-COMMENT-FORMAT: omits a side the range does not touch and names the working tree', () => {
-    const text = formatFeedback(target('x'), [comment({ oldLines: null, state: 'snapshot:t:h' })]);
-    expect(text).toContain('## 1. src/a.ts (new L2)');
+    const text = formatComment(target('x'), comment({ oldLines: null, state: 'snapshot:t:h' }));
+    expect(text).toContain('## src/a.ts (new L2)');
     expect(text).toContain('Reviewed state: the working tree (uncommitted changes)');
   });
 
   test('REQ-APP-COMMENT-FORMAT: says when HEAD is detached', () => {
-    expect(formatFeedback(target('x', null), [comment({})])).toContain(
+    expect(formatComment(target('x', null), comment({}))).toContain(
       'in the working tree /repo (detached HEAD)',
     );
   });
+});
 
-  test('REQ-APP-COMMENT-BATCH: numbers several comments in one message', () => {
-    const text = formatFeedback(target('x'), [
-      comment({}, 'first'),
-      comment({ path: 'b.ts' }, 'second'),
-    ]);
-    expect(text).toContain('## 1. src/a.ts');
-    expect(text).toContain('## 2. b.ts');
-    expect(text.indexOf('first')).toBeLessThan(text.indexOf('second'));
+describe('formatReply', () => {
+  test('REQ-APP-COMMENT-THREAD: names the comment it continues, quotes it and adds the reply', () => {
+    expect(
+      formatReply(target('x'), comment({}, 'Fix this\nand that'), {
+        author: 'user',
+        body: 'Not like that',
+        at: 0,
+      }),
+    ).toBe(
+      [
+        'A reply to review comment c1 on x, in the working tree /repo (branch feature).',
+        '',
+        '## src/a.ts (new L2, old L2-L3)',
+        '',
+        '> Fix this',
+        '> and that',
+        '',
+        'Not like that',
+        '',
+        'When you have addressed it, or to answer it, reply with the kaiko_reply tool (comment_id "c1"). Only the reviewer resolves it.',
+      ].join('\n'),
+    );
   });
 });
