@@ -3,6 +3,7 @@ import { batch, createSignal, For, onCleanup, Show } from 'solid-js';
 import { createStore, reconcile } from 'solid-js/store';
 
 import { api } from './api';
+import { blockAt } from './block';
 import { CommentsPanel } from './comments-panel';
 import type { ClickKind, CommentRange } from './diff-view';
 import { DiffView, isDone, LineStat } from './diff-view';
@@ -219,41 +220,47 @@ export const App = () => {
     );
   };
 
-  /** Clears a hunk whose change lines are all reviewed, and marks every change line otherwise. */
-  const toggleHunk = (file: number, hunkIndex: number) => {
-    const hunk = diffs[file]?.hunks[hunkIndex];
+  /** Clears rows whose change lines are all reviewed, and marks every change line otherwise. */
+  const toggleRows = (file: number, first: number, last: number) => {
     const rows = diffs[file]?.rows;
-    if (hunk === undefined || rows === undefined) {
+    if (rows === undefined) {
       return;
     }
-    const last = hunk.firstRow + hunk.rowCount - 1;
     let allReviewed = true;
     let anyCheckable = false;
-    for (let row = hunk.firstRow; row <= last; row++) {
+    for (let row = first; row <= last; row++) {
       if (rows[row]?.checkable === true && rows[row]?.trackable === true) {
         anyCheckable = true;
         allReviewed &&= isRowReviewed(file, row);
       }
     }
     const reviewedNow = !(anyCheckable && allReviewed);
-    void toggle(() => api.review.mark({ file, first: hunk.firstRow, last, reviewed: reviewedNow }));
+    void toggle(() => api.review.mark({ file, first, last, reviewed: reviewedNow }));
+  };
+
+  const toggleHunk = (file: number, hunkIndex: number) => {
+    const hunk = diffs[file]?.hunks[hunkIndex];
+    if (hunk !== undefined) {
+      toggleRows(file, hunk.firstRow, hunk.firstRow + hunk.rowCount - 1);
+    }
   };
 
   /**
-   * A click on a row of a hunk toggles the hunk; a Cmd- or Ctrl-click on a change line toggles
-   * that line. Either makes the row the anchor, and a shift-click sets every change line from the
-   * anchor (in the same file) to the clicked line's new state.
+   * A click on a row toggles its block (rows between blank lines); a Cmd- or Ctrl-click on a
+   * change line toggles that line. Either makes the row the anchor, and a shift-click sets every
+   * change line from the anchor (in the same file) to the clicked line's new state.
    */
   const clickRow = (file: number, row: number, kind: ClickKind) => {
     const rows = diffs[file]?.rows;
     const from = anchor();
-    if (kind === 'hunk') {
+    if (kind === 'block') {
       setAnchor({ file, row });
-      const hunk = diffs[file]?.hunks.findIndex(
+      const hunk = diffs[file]?.hunks.find(
         (candidate) => row >= candidate.firstRow && row < candidate.firstRow + candidate.rowCount,
       );
-      if (hunk !== undefined && hunk !== -1) {
-        toggleHunk(file, hunk);
+      if (rows !== undefined && hunk !== undefined) {
+        const block = blockAt(rows, hunk, row);
+        toggleRows(file, block.first, block.last);
       }
       return;
     }

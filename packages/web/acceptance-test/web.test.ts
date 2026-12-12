@@ -183,7 +183,19 @@ describe('Web UI', { timeout: 30_000 }, () => {
     await row('add', 'b1').waitFor({ state: 'detached' });
   });
 
-  test('REQ-WEB-CLICK: toggles a whole hunk on a click on its rows or header', async () => {
+  test('REQ-WEB-CLICK: toggles a block on a click on its rows, and a whole hunk on its header', async () => {
+    repo.write({ 'e.ts': ['e1', 'e2', '', 'e3'] });
+    await page.getByRole('button', { name: 'Refresh' }).click();
+    await page.locator('nav.files button', { hasText: 'e.ts' }).click();
+    await row('add', 'e1').click();
+    await expect.poll(() => fileProgress('e.ts')).toBe('3/4');
+    await page.locator('tr.add.reviewed', { hasText: 'e2' }).waitFor();
+    await expect(row('add', 'e3').getAttribute('class')).resolves.not.toContain('reviewed');
+    const eHunk = page.locator('section.diff', { hasText: 'e.ts' }).locator('tr.hunk');
+    await eHunk.click();
+    await expect.poll(() => fileProgress('e.ts')).toBe('4/4');
+
+    // A hunk without blank lines is one block.
     await row('context', 'a1').first().click();
     await expect.poll(() => fileProgress('a.ts')).toBe('2/2');
     await expand('a.ts');

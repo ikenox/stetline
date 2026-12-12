@@ -3,6 +3,8 @@ import type { Accessor } from 'solid-js';
 import { createMemo, createResource, createSignal, For, Index, Show } from 'solid-js';
 
 import { api } from './api';
+import type { RowRange } from './block';
+import { blockAt } from './block';
 import { hangingIndent } from './hanging-indent';
 import type { Highlighted, SourceRequest, Token } from './highlight';
 import { highlight, languageOf, sameRequest, tokensOfLine } from './highlight';
@@ -11,10 +13,10 @@ import { highlight, languageOf, sameRequest, tokensOfLine } from './highlight';
 export type CommentRange = { readonly first: number; readonly last: number };
 
 /** How a row was clicked: with Shift to extend a range, with Cmd or Ctrl to pick one line. */
-export type ClickKind = 'hunk' | 'line' | 'range';
+export type ClickKind = 'block' | 'line' | 'range';
 
 const clickKind = (event: MouseEvent): ClickKind =>
-  event.shiftKey ? 'range' : event.metaKey || event.ctrlKey ? 'line' : 'hunk';
+  event.shiftKey ? 'range' : event.metaKey || event.ctrlKey ? 'line' : 'block';
 
 /** Whether the click ended a text selection, which should not change the review. */
 const isSelecting = (): boolean => window.getSelection()?.isCollapsed === false;
@@ -168,6 +170,12 @@ export const DiffView = (props: Props) => {
     props.comments.filter(
       (comment) => comment.location.kind === 'current' && comment.location.lastRow === row,
     );
+  /** The rows a click would toggle, shown while the pointer is over a row or a hunk header. */
+  const [pointed, setPointed] = createSignal<RowRange>();
+  const inPointed = (row: number) => {
+    const range = pointed();
+    return range !== undefined && row >= range.first && row <= range.last;
+  };
   const inComposing = (row: number) =>
     props.composing !== undefined && row >= props.composing.first && row <= props.composing.last;
   const oldSide = createHighlighted(() =>
@@ -235,7 +243,7 @@ export const DiffView = (props: Props) => {
         </label>
       </h2>
       <Show when={!props.collapsed}>
-        <table style={{ '--line-digits': lineDigits() }}>
+        <table style={{ '--line-digits': lineDigits() }} onMouseLeave={() => setPointed(undefined)}>
           <colgroup>
             <col class="comment-col" />
             <col class="mark" />
@@ -248,6 +256,9 @@ export const DiffView = (props: Props) => {
               <tbody>
                 <tr
                   class="hunk"
+                  onMouseEnter={() =>
+                    setPointed({ first: hunk.firstRow, last: hunk.firstRow + hunk.rowCount - 1 })
+                  }
                   onClick={() => {
                     if (!isSelecting()) {
                       props.onHunkToggle(hunkIndex());
@@ -276,6 +287,13 @@ export const DiffView = (props: Props) => {
                             checkable: row().checkable,
                             anchor: props.anchorRow === index(),
                             composing: inComposing(index()),
+                            pointed: inPointed(index()),
+                          }}
+                          onMouseEnter={() => {
+                            const rows = props.diff?.rows;
+                            if (rows !== undefined) {
+                              setPointed(blockAt(rows, hunk, index()));
+                            }
                           }}
                           onMouseDown={(event) => {
                             // A shift-click extends a range of rows, not the text selection.

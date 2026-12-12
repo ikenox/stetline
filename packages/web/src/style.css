@@ -16,6 +16,7 @@
   --add: #e6ffec;
   --del: #ffebe9;
   --hunk: #ddf4ff;
+  --pointed: rgb(9 105 218 / 6%);
   --reviewed: #1a7f37;
   --additions: #1a7f37;
   --deletions: #d1242f;
@@ -37,6 +38,7 @@
     --add: #2ea04326;
     --del: #f8514926;
     --hunk: #388bfd26;
+    --pointed: rgb(68 147 248 / 10%);
     --reviewed: #3fb950;
     --additions: #3fb950;
     --deletions: #f85149;
@@ -320,6 +322,13 @@ td.comment-gutter button {
 tr:hover td.comment-gutter button,
 tr.composing td.comment-gutter button {
   visibility: visible;
+}
+/* The rows a click toggles: the pointed row's block, or the pointed header's hunk. */
+tr.pointed td {
+  box-shadow: inset 0 0 0 9999px var(--pointed);
+}
+tr.pointed td.mark {
+  box-shadow: inset 0 0 0 9999px var(--accent-hover);
 }
 tr.composing td {
   box-shadow: inset 0 0 0 9999px var(--accent-tint);
