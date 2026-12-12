@@ -3,7 +3,7 @@ import { describe, expect, test } from 'vitest';
 
 import { blockAt } from './block';
 
-/** Rows from lines: `+` adds, `-` deletes, and anything else is context. */
+/** Rows from lines: `+` adds, `-` deletes, and anything else is unchanged. */
 const rowsOf = (...lines: string[]): Row[] =>
   lines.map((line) => {
     const kind = line.startsWith('+') ? 'add' : line.startsWith('-') ? 'del' : 'context';
@@ -18,29 +18,49 @@ const rowsOf = (...lines: string[]): Row[] =>
     };
   });
 
-const hunkOf = (rows: readonly Row[], firstRow = 0): Hunk => ({
+const hunkOf = (rows: readonly Row[]): Hunk => ({
   header: '@@',
-  firstRow,
-  rowCount: rows.length - firstRow,
+  firstRow: 0,
+  rowCount: rows.length,
 });
 
 describe('blockAt', () => {
-  const file = rowsOf('+a1', '+a2', '+', '+b1', '+  ', '+', '+c1', '+c2');
-  const hunk = hunkOf(file);
-
-  test('takes the rows between blank lines, with the blank lines after them', () => {
-    expect(blockAt(file, hunk, 0)).toEqual({ first: 0, last: 2 });
-    expect(blockAt(file, hunk, 1)).toEqual({ first: 0, last: 2 });
-    expect(blockAt(file, hunk, 3)).toEqual({ first: 3, last: 5 });
+  test('takes a run of change lines between unchanged ones', () => {
+    const rows = rowsOf('a', '-b', '+B', '+C', 'd', '-e', '+E', 'f');
+    const hunk = hunkOf(rows);
+    expect(blockAt(rows, hunk, 1)).toEqual({ first: 1, last: 3 });
+    expect(blockAt(rows, hunk, 3)).toEqual({ first: 1, last: 3 });
+    expect(blockAt(rows, hunk, 6)).toEqual({ first: 5, last: 6 });
   });
 
-  test('gives a blank line the block before it', () => {
-    expect(blockAt(file, hunk, 2)).toEqual({ first: 0, last: 2 });
-    expect(blockAt(file, hunk, 5)).toEqual({ first: 3, last: 5 });
+  test('puts an unchanged line in no block', () => {
+    const rows = rowsOf('a', '+b', 'c');
+    expect(blockAt(rows, hunkOf(rows), 0)).toBeUndefined();
+    expect(blockAt(rows, hunkOf(rows), 2)).toBeUndefined();
   });
 
-  test('ends the last block at the end of the hunk', () => {
-    expect(blockAt(file, hunk, 7)).toEqual({ first: 6, last: 7 });
+  test('cuts a run at blank lines, giving them to the block before', () => {
+    const rows = rowsOf('+a1', '+a2', '+', '+b1', '+  ', '+', '+c1');
+    const hunk = hunkOf(rows);
+    expect(blockAt(rows, hunk, 0)).toEqual({ first: 0, last: 2 });
+    expect(blockAt(rows, hunk, 2)).toEqual({ first: 0, last: 2 });
+    expect(blockAt(rows, hunk, 3)).toEqual({ first: 3, last: 5 });
+    expect(blockAt(rows, hunk, 5)).toEqual({ first: 3, last: 5 });
+    expect(blockAt(rows, hunk, 6)).toEqual({ first: 6, last: 6 });
+  });
+
+  test('gives blank lines that open a run its first block', () => {
+    const rows = rowsOf('});', '+', '+test(', '+});', '});');
+    const hunk = hunkOf(rows);
+    expect(blockAt(rows, hunk, 1)).toEqual({ first: 1, last: 3 });
+    expect(blockAt(rows, hunk, 2)).toEqual({ first: 1, last: 3 });
+  });
+
+  test('cuts at blank deleted lines too', () => {
+    const rows = rowsOf('-a', '-', '-b', '+c');
+    const hunk = hunkOf(rows);
+    expect(blockAt(rows, hunk, 0)).toEqual({ first: 0, last: 1 });
+    expect(blockAt(rows, hunk, 3)).toEqual({ first: 2, last: 3 });
   });
 
   test('stays inside the hunk', () => {
@@ -49,38 +69,5 @@ describe('blockAt', () => {
       first: 1,
       last: 1,
     });
-  });
-
-  test('starts a hunk that opens with blank lines with a block of them', () => {
-    const rows = rowsOf('+', '+a', '+', '+b');
-    const whole = hunkOf(rows);
-    expect(blockAt(rows, whole, 0)).toEqual({ first: 0, last: 2 });
-    expect(blockAt(rows, whole, 1)).toEqual({ first: 0, last: 2 });
-    expect(blockAt(rows, whole, 3)).toEqual({ first: 3, last: 3 });
-  });
-
-  test('splits at blank context and deleted lines too', () => {
-    const rows = rowsOf('-a', '', '+b', '-', '+c');
-    const whole = hunkOf(rows);
-    expect(blockAt(rows, whole, 0)).toEqual({ first: 0, last: 1 });
-    expect(blockAt(rows, whole, 2)).toEqual({ first: 2, last: 3 });
-    expect(blockAt(rows, whole, 4)).toEqual({ first: 4, last: 4 });
-  });
-
-  test('gives a blank line added after unchanged code the change after it', () => {
-    const rows = rowsOf('});', '+', '+test(', '+});', '});');
-    const whole = hunkOf(rows);
-    expect(blockAt(rows, whole, 2)).toEqual({ first: 1, last: 4 });
-    expect(blockAt(rows, whole, 1)).toEqual({ first: 1, last: 4 });
-  });
-
-  test('gives blank lines after an unchanged blank line the change after them', () => {
-    const rows = rowsOf('a', '', '+', '+b');
-    expect(blockAt(rows, hunkOf(rows), 3)).toEqual({ first: 2, last: 3 });
-  });
-
-  test('takes the whole hunk for a block without a change line', () => {
-    const rows = rowsOf('a', 'b', '', '+c', '+d');
-    expect(blockAt(rows, hunkOf(rows), 0)).toEqual({ first: 0, last: 4 });
   });
 });

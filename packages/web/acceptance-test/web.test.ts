@@ -199,7 +199,7 @@ describe('Web UI', { timeout: 30_000 }, () => {
     await row('add', 'b1').waitFor({ state: 'detached' });
   });
 
-  test('REQ-WEB-CLICK: toggles a block on a click on its rows, and a whole hunk on its header', async () => {
+  test('REQ-WEB-CLICK: toggles a block on a click on its change lines, and a whole hunk on its header', async () => {
     repo.write({ 'e.ts': ['e1', 'e2', '', 'e3'] });
     await page.getByRole('button', { name: 'Refresh' }).click();
     await page.locator('nav.files button', { hasText: 'e.ts' }).click();
@@ -211,8 +211,9 @@ describe('Web UI', { timeout: 30_000 }, () => {
     await eHunk.click();
     await expect.poll(() => fileProgress('e.ts')).toBe('4/4');
 
-    // A hunk without blank lines is one block.
+    // A deletion and its addition are one block, and an unchanged line is in none.
     await row('context', 'a1').first().click();
+    await row('add', 'A2').click();
     await expect.poll(() => fileProgress('a.ts')).toBe('2/2');
     await expand('a.ts');
     await row('add', 'A2').click();

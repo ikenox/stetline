@@ -242,7 +242,7 @@ export const App = () => {
     }
   };
 
-  /** A click on a row toggles its block: the rows of its hunk between blank lines. */
+  /** A click on a change line toggles its block; one on an unchanged line does nothing. */
   const clickRow = (file: number, row: number) => {
     const rows = diffs[file]?.rows;
     const hunk = diffs[file]?.hunks.find(
@@ -250,7 +250,9 @@ export const App = () => {
     );
     if (rows !== undefined && hunk !== undefined) {
       const block = blockAt(rows, hunk, row);
-      toggleRows(file, block.first, block.last);
+      if (block !== undefined) {
+        toggleRows(file, block.first, block.last);
+      }
     }
   };
 

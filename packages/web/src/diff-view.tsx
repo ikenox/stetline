@@ -340,7 +340,8 @@ export const DiffView = (props: Props) => {
                             untrackable: !row().trackable,
                             checkable: row().checkable,
                             composing: inComposing(index()),
-                            pointed: inPointed(index()),
+                            // A hunk's unchanged lines do not change on a click on its header.
+                            pointed: row().kind !== 'context' && inPointed(index()),
                           }}
                           onMouseEnter={() => {
                             const rows = props.diff?.rows;

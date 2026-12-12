@@ -329,7 +329,7 @@ tr:hover td.comment-gutter button,
 tr.composing td.comment-gutter button {
   visibility: visible;
 }
-/* The rows a click toggles: the pointed row's block, or the pointed header's hunk. */
+/* The change lines a click toggles: the pointed row's block, or those of the pointed header's hunk. */
 tr.pointed td {
   box-shadow: inset 0 0 0 9999px var(--pointed);
 }
