@@ -89,10 +89,15 @@ const sideRequest = (
 };
 
 /**
- * How much of a file is reviewed, as a pie read out as `38% reviewed`. A partly reviewed file is
- * never 0% or 100%. The counts are in the tooltip. A file without change lines has no pie.
+ * How much of a file is reviewed, as a pie read out as `38% reviewed` (never 0% or 100% while
+ * partly reviewed), that turns into a check mark once the file is reviewed. It goes before the
+ * path so that the pies line up, and the counts are in its tooltip. With `onToggle`, it is also
+ * the file's check box (REQ-WEB-FILE-MARK). A file without change lines has no pie.
  */
-export const Progress = (props: { readonly progress: FileSummary['progress'] }) => {
+export const Progress = (props: {
+  readonly progress: FileSummary['progress'];
+  readonly onToggle?: () => void;
+}) => {
   const percent = () => {
     const { reviewed, total } = props.progress;
     if (reviewed === 0 || reviewed === total) {
@@ -100,20 +105,60 @@ export const Progress = (props: { readonly progress: FileSummary['progress'] }) 
     }
     return Math.min(99, Math.max(1, Math.floor((reviewed / total) * 100)));
   };
+  const title = () => `${props.progress.reviewed}/${props.progress.total} lines reviewed`;
+  const pie = (
+    <Show when={props.progress.total > 0}>
+      <svg
+        classList={{ pie: true, done: percent() === 100 }}
+        viewBox="0 0 16 16"
+        role="img"
+        aria-label={`${percent()}% reviewed`}
+      >
+        <circle class="whole" cx="8" cy="8" r="8" />
+        {/* A circle of radius 4 stroked 8 wide fills the disk; its dashes are the reviewed share. */}
+        <Show when={percent() > 0 && percent() < 100}>
+          <circle
+            class="share"
+            cx="8"
+            cy="8"
+            r="4"
+            pathLength="100"
+            stroke-dasharray={`${percent()} 100`}
+            transform="rotate(-90 8 8)"
+          />
+        </Show>
+        <Show when={percent() === 100}>
+          <path class="check" d="M3.75 8.25 6.75 11.25l5.5-6.25" />
+        </Show>
+      </svg>
+    </Show>
+  );
   return (
-    <span
-      class="progress"
-      title={`${props.progress.reviewed}/${props.progress.total} lines reviewed`}
+    <Show
+      when={props.onToggle}
+      fallback={
+        <span class="progress" title={title()}>
+          {pie}
+        </span>
+      }
     >
-      <Show when={props.progress.total > 0}>
-        <span
-          class="pie"
-          role="img"
-          aria-label={`${percent()}% reviewed`}
-          style={{ '--percent': percent() }}
-        />
-      </Show>
-    </span>
+      {(onToggle) => (
+        <button
+          type="button"
+          class="progress"
+          role="checkbox"
+          aria-label="Reviewed"
+          aria-checked={
+            percent() === 100 ? 'true' : props.progress.reviewed > 0 ? 'mixed' : 'false'
+          }
+          disabled={props.progress.total === 0}
+          title={title()}
+          onClick={() => onToggle()()}
+        >
+          {pie}
+        </button>
+      )}
+    </Show>
   );
 };
 
@@ -252,22 +297,9 @@ export const DiffView = (props: Props) => {
         >
           {props.collapsed ? '▸' : '▾'}
         </button>
+        <Progress progress={props.file.progress} onToggle={props.onFileToggle} />
         <span class="path">{props.file.path}</span>
         <LineStat additions={props.file.additions} deletions={props.file.deletions} />
-        <Progress progress={props.file.progress} />
-        <label class="viewed">
-          <input
-            type="checkbox"
-            checked={isDone(props.file)}
-            disabled={props.file.progress.total === 0}
-            onChange={(event) => {
-              // The box follows the review's progress, not the click.
-              event.currentTarget.checked = isDone(props.file);
-              props.onFileToggle();
-            }}
-          />
-          Reviewed
-        </label>
       </h2>
       <Show when={!props.collapsed}>
         <table style={{ '--line-digits': lineDigits() }} onMouseLeave={() => setPointed(undefined)}>

@@ -386,8 +386,8 @@ export const App = () => {
                   }}
                   onClick={() => scrollToFile(index())}
                 >
-                  <span class="path">{file.path}</span>
                   <Progress progress={file.progress} />
+                  <span class="path">{file.path}</span>
                 </button>
               )}
             </For>

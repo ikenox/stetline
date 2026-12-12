@@ -169,7 +169,7 @@ button {
 }
 .files .file {
   display: flex;
-  justify-content: space-between;
+  align-items: center;
   gap: 8px;
   padding: 4px 12px;
   border: none;
@@ -186,11 +186,11 @@ button {
 .files .path {
   overflow-wrap: anywhere;
 }
+/* As wide as a pie even without one, so that the paths after it line up. */
 .progress {
-  color: var(--muted);
-  font-family: ui-monospace, monospace;
-  font-size: 12px;
-  margin-left: 8px;
+  display: inline-flex;
+  flex-shrink: 0;
+  width: 12px;
 }
 .empty {
   padding: 12px;
@@ -424,25 +424,42 @@ tr.composer .actions {
   padding: 0;
   color: var(--muted);
 }
-.file-header .progress {
-  margin-left: 0;
-}
-/* The reviewed part (--percent) of the change lines, clockwise from the top. */
+/* The reviewed share of the change lines, clockwise from the top; a check mark once all are. */
 .progress .pie {
-  display: inline-block;
+  display: block;
   width: 12px;
   height: 12px;
-  border-radius: 50%;
-  vertical-align: middle;
-  background: conic-gradient(var(--reviewed) calc(var(--percent) * 1%), var(--border) 0);
 }
-.file-header .viewed {
-  margin-left: auto;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 12px;
-  font-weight: normal;
-  color: var(--muted);
+.progress .pie .whole {
+  fill: var(--border);
+}
+.progress .pie .share {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 8;
+}
+.progress .pie.done .whole {
+  fill: var(--reviewed);
+}
+.progress .pie .check {
+  fill: none;
+  stroke: var(--bg);
+  stroke-width: 1.5;
+  stroke-linecap: butt;
+  stroke-linejoin: miter;
+}
+.file-header .progress {
+  width: 14px;
+  padding: 0;
+  border: none;
+  background: none;
   cursor: pointer;
+}
+.file-header .progress .pie {
+  width: 14px;
+  height: 14px;
+}
+.file-header .progress:hover .pie {
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px var(--accent-hover);
 }
