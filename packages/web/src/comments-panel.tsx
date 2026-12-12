@@ -6,8 +6,8 @@ import { placeOf, Thread } from './thread';
 
 type Props = ThreadActions & {
   readonly comments: readonly Comment[];
-  /** Scrolls to a file of the diff. */
-  readonly onGo: (file: number) => void;
+  /** Opens the file a thread is shown in and brings the thread into view. */
+  readonly onGo: (comment: Comment) => void;
 };
 
 /** The file a thread is shown in, or null when it is shown only here. */
@@ -42,16 +42,7 @@ export const CommentsPanel = (props: Props) => {
                     />
                   }
                 >
-                  <button
-                    type="button"
-                    class="place"
-                    onClick={() => {
-                      const file = fileOf(comment);
-                      if (file !== null) {
-                        props.onGo(file);
-                      }
-                    }}
-                  >
+                  <button type="button" class="place" onClick={() => props.onGo(comment)}>
                     {placeOf(comment)}
                   </button>
                   <Show when={comment.location.kind === 'outdated'}>

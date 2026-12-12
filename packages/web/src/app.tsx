@@ -1,4 +1,4 @@
-import type { FileDiff, Review, ReviewChange, Target } from '@kaiko/api';
+import type { Comment, FileDiff, Review, ReviewChange, Target } from '@kaiko/api';
 import type { Accessor } from 'solid-js';
 import { batch, createEffect, createSignal, For, on, onCleanup, Show } from 'solid-js';
 import { createStore, reconcile } from 'solid-js/store';
@@ -10,7 +10,7 @@ import type { CommentRange } from './diff-view';
 import { DiffView, isDone, LineStat, Progress } from './diff-view';
 import { createFileTreeLayout } from './file-tree-layout';
 import type { ThreadActions } from './thread';
-import { Unresolved } from './thread';
+import { jumpToThread, Unresolved } from './thread';
 
 /**
  * The target the Web UI shows (REQ-WEB-TARGET): the branch's changes with the uncommitted ones. Lines
@@ -236,6 +236,22 @@ export const App = () => {
   window.addEventListener('scroll', onScroll, { passive: true });
   onCleanup(() => window.removeEventListener('scroll', onScroll));
 
+  /**
+   * Opens the file a thread is shown in, if it is collapsed, and brings the thread into view
+   * (REQ-WEB-COMMENT-JUMP).
+   */
+  const goToComment = (comment: Comment) => {
+    const file = comment.location.file;
+    const summary = file === null ? undefined : review()?.files[file];
+    if (file === null || summary === undefined) {
+      return;
+    }
+    if (isCollapsed(file)) {
+      setChosen(file, { collapsed: false, done: isDone(summary) });
+    }
+    scrollToFile(file);
+    jumpToThread(comment.id);
+  };
   const scrollToFile = (file: number) => {
     document.getElementById(`file-${file}`)?.scrollIntoView({ block: 'start' });
     setCurrent(file);
@@ -418,7 +434,7 @@ export const App = () => {
           )}
         </Show>
       </header>
-      <CommentsPanel comments={review()?.comments ?? []} onGo={scrollToFile} {...threadActions} />
+      <CommentsPanel comments={review()?.comments ?? []} onGo={goToComment} {...threadActions} />
       <Show when={error()}>{(message) => <div class="error">{message()}</div>}</Show>
       <For each={review()?.errors ?? []}>{(message) => <div class="error">{message}</div>}</For>
       <div class="main">

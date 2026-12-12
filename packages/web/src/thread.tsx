@@ -1,5 +1,5 @@
 import type { Comment } from '@kaiko/api';
-import { createSignal, For, Show } from 'solid-js';
+import { createEffect, createSignal, For, onCleanup, Show } from 'solid-js';
 
 export type ThreadActions = {
   readonly onReply: (id: string, body: string) => void;
@@ -8,6 +8,15 @@ export type ThreadActions = {
 };
 
 const SIGNS = { context: ' ', add: '+', del: '-' } as const;
+
+/**
+ * The thread to bring into view, once it is shown: its file may be collapsed or its rows not yet
+ * loaded when it is asked for.
+ */
+const [jumpTarget, setJumpTarget] = createSignal<string>();
+export const jumpToThread = (id: string): void => {
+  setJumpTarget(id);
+};
 
 /** Where a comment was written, e.g. `src/a.ts:3-5`, by its new lines or else its old ones. */
 export const placeOf = (comment: Comment): string => {
@@ -74,11 +83,32 @@ export const Thread = (
 ) => {
   const [opened, setOpened] = createSignal(false);
   const [replying, setReplying] = createSignal(false);
+  const [jumped, setJumped] = createSignal(false);
+  let element: HTMLDivElement | undefined;
+  createEffect(() => {
+    if (jumpTarget() !== props.comment.id || element === undefined) {
+      return;
+    }
+    setJumpTarget(undefined);
+    setOpened(true);
+    element.scrollIntoView({ block: 'center' });
+    setJumped(true);
+    const timer = setTimeout(() => setJumped(false), 1500);
+    onCleanup(() => clearTimeout(timer));
+  });
   const outdated = () => props.comment.location.kind === 'outdated';
   const folded = () => props.comment.resolved && !opened();
   return (
     <div
-      classList={{ thread: true, resolved: props.comment.resolved, outdated: outdated() }}
+      ref={(div) => {
+        element = div;
+      }}
+      classList={{
+        thread: true,
+        resolved: props.comment.resolved,
+        outdated: outdated(),
+        jumped: jumped(),
+      }}
       role="group"
       aria-label="Comment thread"
     >

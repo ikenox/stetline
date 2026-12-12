@@ -400,6 +400,11 @@ tr.comment td {
 .thread.resolved {
   border-left-color: var(--muted);
 }
+/* A thread just jumped to from the comment list, marked for a moment so that the eye finds it. */
+.thread.jumped {
+  box-shadow: 0 0 0 3px var(--accent-hover);
+  transition: box-shadow 0.3s;
+}
 .thread-summary {
   display: flex;
   gap: 8px;
