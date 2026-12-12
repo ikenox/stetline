@@ -1,5 +1,5 @@
 import type { Comment } from '@kaiko/api';
-import { createEffect, createSignal, For, onCleanup, Show } from 'solid-js';
+import { createEffect, createSignal, For, Show } from 'solid-js';
 
 export type ThreadActions = {
   readonly onReply: (id: string, body: string) => void;
@@ -17,6 +17,11 @@ const [jumpTarget, setJumpTarget] = createSignal<string>();
 export const jumpToThread = (id: string): void => {
   setJumpTarget(id);
 };
+
+/** The thread just jumped to, flashed for a moment with its rows so that the eye finds them. */
+const [flashing, setFlashing] = createSignal<string>();
+export const flashingThread = flashing;
+const FLASH_MS = 1500;
 
 /** Where a comment was written, e.g. `src/a.ts:3-5`, by its new lines or else its old ones. */
 export const placeOf = (comment: Comment): string => {
@@ -83,18 +88,17 @@ export const Thread = (
 ) => {
   const [opened, setOpened] = createSignal(false);
   const [replying, setReplying] = createSignal(false);
-  const [jumped, setJumped] = createSignal(false);
   let element: HTMLDivElement | undefined;
   createEffect(() => {
-    if (jumpTarget() !== props.comment.id || element === undefined) {
+    const id = props.comment.id;
+    if (jumpTarget() !== id || element === undefined) {
       return;
     }
     setJumpTarget(undefined);
     setOpened(true);
     element.scrollIntoView({ block: 'center' });
-    setJumped(true);
-    const timer = setTimeout(() => setJumped(false), 1500);
-    onCleanup(() => clearTimeout(timer));
+    setFlashing(id);
+    setTimeout(() => setFlashing((now) => (now === id ? undefined : now)), FLASH_MS);
   });
   const outdated = () => props.comment.location.kind === 'outdated';
   const folded = () => props.comment.resolved && !opened();
@@ -107,7 +111,7 @@ export const Thread = (
         thread: true,
         resolved: props.comment.resolved,
         outdated: outdated(),
-        jumped: jumped(),
+        flashing: flashing() === props.comment.id,
       }}
       role="group"
       aria-label="Comment thread"

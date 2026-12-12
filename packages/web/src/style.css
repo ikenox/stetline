@@ -33,6 +33,7 @@
   --del: #ffebe9;
   --hunk: #ddf4ff;
   --pointed: rgb(9 105 218 / 6%);
+  --flash: rgb(9 105 218 / 30%);
   --reviewed: #1a7f37;
   --additions: #1a7f37;
   --deletions: #d1242f;
@@ -56,6 +57,7 @@
     --del: #f8514926;
     --hunk: #388bfd26;
     --pointed: rgb(68 147 248 / 10%);
+    --flash: rgb(68 147 248 / 40%);
     --reviewed: #3fb950;
     --additions: #3fb950;
     --deletions: #f85149;
@@ -400,10 +402,21 @@ tr.comment td {
 .thread.resolved {
   border-left-color: var(--muted);
 }
-/* A thread just jumped to from the comment list, marked for a moment so that the eye finds it. */
-.thread.jumped {
-  box-shadow: 0 0 0 3px var(--accent-hover);
-  transition: box-shadow 0.3s;
+/*
+ * A thread just jumped to from the comment list, and its rows, flash and fade back, so that the eye
+ * finds them even when nothing scrolls. The flash lies over the rows' own colors.
+ */
+@keyframes flash {
+  from {
+    box-shadow: inset 0 0 0 9999px var(--flash);
+  }
+  to {
+    box-shadow: inset 0 0 0 9999px transparent;
+  }
+}
+.thread.flashing,
+tr.flashing td {
+  animation: flash 1.5s ease-out;
 }
 .thread-summary {
   display: flex;

@@ -424,7 +424,7 @@ describe('Web UI', { timeout: 30_000 }, () => {
     await panel.getByText('1 unresolved comment').waitFor();
   });
 
-  test('REQ-WEB-COMMENT-JUMP: opens the collapsed file and the folded thread chosen in the comment list', async () => {
+  test('REQ-WEB-COMMENT-JUMP: opens the collapsed file and the folded thread chosen in the comment list, and flashes it', async () => {
     await writeComment(row('add', 'A2'), 'Jump here');
     const thread = page.getByRole('group', { name: 'Comment thread' });
     await thread.getByRole('button', { name: 'Resolve', exact: true }).click();
@@ -439,6 +439,12 @@ describe('Web UI', { timeout: 30_000 }, () => {
     await thread.getByText('Jump here').waitFor();
     await expect(thread.isVisible()).resolves.toBe(true);
     await expect(thread.locator('.message.user').count()).resolves.toBe(1);
+    // The thread and its row flash for a moment.
+    await page.locator('.thread.flashing').waitFor();
+    await expect(page.locator('tr.flashing').allTextContents()).resolves.toEqual([
+      expect.stringContaining('A2'),
+    ]);
+    await page.locator('.thread.flashing').waitFor({ state: 'detached' });
   });
 
   test('REQ-WEB-COMMENT-DELETE: deletes a thread', async () => {

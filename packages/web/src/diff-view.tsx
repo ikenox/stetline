@@ -9,7 +9,7 @@ import { hangingIndent } from './hanging-indent';
 import type { Highlighted, SourceRequest, Token } from './highlight';
 import { highlight, languageOf, sameRequest, tokensOfLine } from './highlight';
 import type { ThreadActions } from './thread';
-import { Composer, Thread, Unresolved } from './thread';
+import { Composer, flashingThread, Thread, Unresolved } from './thread';
 
 /** Rows `first ..= last` of the file being commented on. */
 export type CommentRange = { readonly first: number; readonly last: number };
@@ -234,6 +234,17 @@ export const DiffView = (props: Props) => {
     const range = pointed();
     return range !== undefined && row >= range.first && row <= range.last;
   };
+  /** The rows of the thread just jumped to, flashed with it. */
+  const flashed = createMemo((): RowRange | undefined => {
+    const location = props.comments.find((comment) => comment.id === flashingThread())?.location;
+    return location?.kind === 'current'
+      ? { first: location.firstRow, last: location.lastRow }
+      : undefined;
+  });
+  const inFlashed = (row: number) => {
+    const range = flashed();
+    return range !== undefined && row >= range.first && row <= range.last;
+  };
   const inComposing = (row: number) =>
     props.composing !== undefined && row >= props.composing.first && row <= props.composing.last;
   const oldSide = createHighlighted(() =>
@@ -339,6 +350,7 @@ export const DiffView = (props: Props) => {
                             untrackable: !row().trackable,
                             checkable: row().checkable,
                             composing: inComposing(index()),
+                            flashing: inFlashed(index()),
                             // A hunk's unchanged lines do not change on a click on its header.
                             pointed: row().kind !== 'context' && inPointed(index()),
                           }}
