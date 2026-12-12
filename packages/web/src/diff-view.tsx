@@ -1,19 +1,16 @@
-import type { Comment, FileDiff, FileSummary, Row } from '@kaiko/api';
+import type { Comment, FileDiff, FileSummary, Hunk, Row } from '@kaiko/api';
 import type { Accessor } from 'solid-js';
 import { createMemo, createResource, createSignal, For, Index, Show } from 'solid-js';
 
 import { api } from './api';
+import type { RowRange } from './block';
+import { blockAt } from './block';
+import { hangingIndent } from './hanging-indent';
 import type { Highlighted, SourceRequest, Token } from './highlight';
 import { highlight, languageOf, sameRequest, tokensOfLine } from './highlight';
 
 /** Rows `first ..= last` of the file being commented on. */
 export type CommentRange = { readonly first: number; readonly last: number };
-
-/** How a row was clicked: with Shift to extend a range, with Cmd or Ctrl to pick one line. */
-export type ClickKind = 'hunk' | 'line' | 'range';
-
-const clickKind = (event: MouseEvent): ClickKind =>
-  event.shiftKey ? 'range' : event.metaKey || event.ctrlKey ? 'line' : 'hunk';
 
 /** Whether the click ended a text selection, which should not change the review. */
 const isSelecting = (): boolean => window.getSelection()?.isCollapsed === false;
@@ -26,8 +23,6 @@ type Props = {
   readonly diff: FileDiff | undefined;
   /** Whether a row is reviewed now (the rows carry the state they were loaded with). */
   readonly isReviewed: (row: number) => boolean;
-  /** The row a shift-click extends a range from, if it is in this file. */
-  readonly anchorRow: number | undefined;
   /** Comments placed on rows of this file. */
   readonly comments: readonly Comment[];
   /** The range a new comment is being written on, if it is in this file. */
@@ -37,7 +32,7 @@ type Props = {
   readonly onCollapsedChange: (collapsed: boolean) => void;
   /** Marks every change line of the file reviewed, or clears them all when all are. */
   readonly onFileToggle: () => void;
-  readonly onRowClick: (row: number, kind: ClickKind) => void;
+  readonly onRowClick: (row: number) => void;
   readonly onHunkToggle: (hunk: number) => void;
   readonly onCommentClick: (row: number, shift: boolean) => void;
   readonly onCommentAdd: (body: string) => void;
@@ -85,11 +80,89 @@ const sideRequest = (
   return lines === 0 ? undefined : { revision, path, lines, language };
 };
 
-/** How many lines a diff adds and deletes, as `+3 -1`. */
+/**
+ * How much of a file is reviewed, as a pie read out as `38% reviewed` (never 0% or 100% while
+ * partly reviewed), that turns into a check mark once the file is reviewed. It goes before the
+ * path so that the pies line up, and the counts are in its tooltip. With `onToggle`, it is also
+ * the file's check box (REQ-WEB-FILE-MARK). A file without change lines has no pie.
+ */
+export const Progress = (props: {
+  readonly progress: FileSummary['progress'];
+  readonly onToggle?: () => void;
+}) => {
+  const percent = () => {
+    const { reviewed, total } = props.progress;
+    if (reviewed === 0 || reviewed === total) {
+      return reviewed === 0 ? 0 : 100;
+    }
+    return Math.min(99, Math.max(1, Math.floor((reviewed / total) * 100)));
+  };
+  const title = () => `${props.progress.reviewed}/${props.progress.total} lines reviewed`;
+  const pie = (
+    <Show when={props.progress.total > 0}>
+      <svg
+        classList={{ pie: true, done: percent() === 100 }}
+        viewBox="0 0 16 16"
+        role="img"
+        aria-label={`${percent()}% reviewed`}
+      >
+        <circle class="whole" cx="8" cy="8" r="8" />
+        {/* A circle of radius 4 stroked 8 wide fills the disk; its dashes are the reviewed share. */}
+        <Show when={percent() > 0 && percent() < 100}>
+          <circle
+            class="share"
+            cx="8"
+            cy="8"
+            r="4"
+            pathLength="100"
+            stroke-dasharray={`${percent()} 100`}
+            transform="rotate(-90 8 8)"
+          />
+        </Show>
+        <Show when={percent() === 100}>
+          <path class="check" d="M3.75 8.25l2.75 2.75 5.75-5.75" />
+        </Show>
+      </svg>
+    </Show>
+  );
+  return (
+    <Show
+      when={props.onToggle}
+      fallback={
+        <span class="progress" title={title()}>
+          {pie}
+        </span>
+      }
+    >
+      {(onToggle) => (
+        <button
+          type="button"
+          class="progress"
+          role="checkbox"
+          aria-label="Reviewed"
+          aria-checked={
+            percent() === 100 ? 'true' : props.progress.reviewed > 0 ? 'mixed' : 'false'
+          }
+          disabled={props.progress.total === 0}
+          title={title()}
+          onClick={() => onToggle()()}
+        >
+          {pie}
+        </button>
+      )}
+    </Show>
+  );
+};
+
+/** How many lines a diff adds and deletes, as `+3 -1`, leaving out a side that is 0. */
 export const LineStat = (props: { readonly additions: number; readonly deletions: number }) => (
   <span class="line-stat" aria-label={`${props.additions} additions, ${props.deletions} deletions`}>
-    <span class="additions">+{props.additions}</span>
-    <span class="deletions">-{props.deletions}</span>
+    <Show when={props.additions > 0}>
+      <span class="additions">+{props.additions}</span>
+    </Show>
+    <Show when={props.deletions > 0}>
+      <span class="deletions">-{props.deletions}</span>
+    </Show>
   </span>
 );
 
@@ -117,6 +190,11 @@ const Composer = (props: {
   readonly onCancel: () => void;
 }) => {
   const [body, setBody] = createSignal('');
+  const add = () => {
+    if (body().trim() !== '') {
+      props.onAdd(body());
+    }
+  };
   return (
     <tr class="composer">
       <td colSpan={5}>
@@ -125,10 +203,22 @@ const Composer = (props: {
           rows={3}
           value={body()}
           onInput={(event) => setBody(event.currentTarget.value)}
+          onKeyDown={(event) => {
+            // Cmd- or Ctrl-Enter adds the comment, but not while an input method composes text.
+            if (event.key === 'Enter' && (event.metaKey || event.ctrlKey) && !event.isComposing) {
+              event.preventDefault();
+              add();
+            }
+          }}
           ref={(element) => queueMicrotask(() => element.focus())}
         />
         <div class="actions">
-          <button type="button" disabled={body().trim() === ''} onClick={() => props.onAdd(body())}>
+          <button
+            type="button"
+            disabled={body().trim() === ''}
+            title="Cmd+Enter or Ctrl+Enter"
+            onClick={add}
+          >
             Add comment
           </button>
           <button type="button" onClick={() => props.onCancel()}>
@@ -157,12 +247,44 @@ const CommentRow = (props: {
   </tr>
 );
 
+/** Whether Shift is held, which widens a click on a row to its whole hunk. */
+const [shiftHeld, setShiftHeld] = createSignal(false);
+const followShift = (event: KeyboardEvent) => setShiftHeld(event.shiftKey);
+window.addEventListener('keydown', followShift);
+window.addEventListener('keyup', followShift);
+window.addEventListener('blur', () => setShiftHeld(false));
+
+const wholeHunk = (hunk: Hunk): RowRange => ({
+  first: hunk.firstRow,
+  last: hunk.firstRow + hunk.rowCount - 1,
+});
+
 /** A file's diff in the unified layout: two line-number columns, the sign and the text. */
 export const DiffView = (props: Props) => {
   const commentsEndingAt = (row: number) =>
     props.comments.filter(
       (comment) => comment.location.kind === 'current' && comment.location.lastRow === row,
     );
+  /** The hunk header or the row under the pointer. */
+  const [hovered, setHovered] = createSignal<{ readonly hunk: Hunk; readonly row?: number }>();
+  /**
+   * The rows a click would toggle, shown while the pointer is over a row or a hunk header: the
+   * row's block, or the whole hunk on its header or with Shift held.
+   */
+  const pointed = createMemo((): RowRange | undefined => {
+    const target = hovered();
+    const rows = props.diff?.rows;
+    if (target === undefined || rows === undefined) {
+      return undefined;
+    }
+    return target.row === undefined || shiftHeld()
+      ? wholeHunk(target.hunk)
+      : blockAt(rows, target.hunk, target.row);
+  });
+  const inPointed = (row: number) => {
+    const range = pointed();
+    return range !== undefined && row >= range.first && row <= range.last;
+  };
   const inComposing = (row: number) =>
     props.composing !== undefined && row >= props.composing.first && row <= props.composing.last;
   const oldSide = createHighlighted(() =>
@@ -189,6 +311,15 @@ export const DiffView = (props: Props) => {
       ? tokensOfLine(oldSide(), row.oldLine, row.text)
       : tokensOfLine(newSide(), row.newLine, row.text);
 
+  /** The digits of the file's largest line number, which the line-number columns are as wide as. */
+  const lineDigits = createMemo(() => {
+    let largest = 0;
+    for (const row of props.diff?.rows ?? []) {
+      largest = Math.max(largest, row.oldLine ?? 0, row.newLine ?? 0);
+    }
+    return Math.max(2, String(largest).length);
+  });
+
   return (
     <section class="diff">
       <h2 class="file-header">
@@ -199,29 +330,20 @@ export const DiffView = (props: Props) => {
           aria-expanded={!props.collapsed}
           onClick={() => props.onCollapsedChange(!props.collapsed)}
         >
-          {props.collapsed ? '▸' : '▾'}
+          {/* Points right while collapsed, and turns down when open. */}
+          <svg viewBox="0 0 10 10" aria-hidden="true">
+            <path d="M3 1.5 7.5 5 3 8.5Z" />
+          </svg>
         </button>
-        <span class="path">{props.file.path}</span>
-        <LineStat additions={props.file.additions} deletions={props.file.deletions} />
-        <span class="progress">
-          {props.file.progress.reviewed}/{props.file.progress.total}
+        <Progress progress={props.file.progress} onToggle={props.onFileToggle} />
+        {/* The path opens and closes the file too, as a larger target than the triangle. */}
+        <span class="path" onClick={() => props.onCollapsedChange(!props.collapsed)}>
+          {props.file.path}
         </span>
-        <label class="viewed">
-          <input
-            type="checkbox"
-            checked={isDone(props.file)}
-            disabled={props.file.progress.total === 0}
-            onChange={(event) => {
-              // The box follows the review's progress, not the click.
-              event.currentTarget.checked = isDone(props.file);
-              props.onFileToggle();
-            }}
-          />
-          Reviewed
-        </label>
+        <LineStat additions={props.file.additions} deletions={props.file.deletions} />
       </h2>
       <Show when={!props.collapsed}>
-        <table>
+        <table style={{ '--line-digits': lineDigits() }} onMouseLeave={() => setHovered(undefined)}>
           <colgroup>
             <col class="comment-col" />
             <col class="mark" />
@@ -234,6 +356,7 @@ export const DiffView = (props: Props) => {
               <tbody>
                 <tr
                   class="hunk"
+                  onMouseEnter={() => setHovered({ hunk })}
                   onClick={() => {
                     if (!isSelecting()) {
                       props.onHunkToggle(hunkIndex());
@@ -260,18 +383,25 @@ export const DiffView = (props: Props) => {
                             reviewed: props.isReviewed(index()),
                             untrackable: !row().trackable,
                             checkable: row().checkable,
-                            anchor: props.anchorRow === index(),
                             composing: inComposing(index()),
+                            // A hunk's unchanged lines do not change on a click on its header.
+                            pointed: row().kind !== 'context' && inPointed(index()),
                           }}
+                          onMouseEnter={() => setHovered({ hunk, row: index() })}
                           onMouseDown={(event) => {
-                            // A shift-click extends a range of rows, not the text selection.
+                            // A shift-click toggles the hunk, not extends the text selection.
                             if (event.shiftKey) {
                               event.preventDefault();
                             }
                           }}
                           onClick={(event) => {
-                            if (!isSelecting()) {
-                              props.onRowClick(index(), clickKind(event));
+                            if (isSelecting()) {
+                              return;
+                            }
+                            if (event.shiftKey) {
+                              props.onHunkToggle(hunkIndex());
+                            } else {
+                              props.onRowClick(index());
                             }
                           }}
                         >
@@ -293,8 +423,10 @@ export const DiffView = (props: Props) => {
                           <td class="line">{row().oldLine ?? ''}</td>
                           <td class="line">{row().newLine ?? ''}</td>
                           <td class="text">
-                            <code>
-                              {sign(row())}
+                            <code
+                              data-sign={sign(row())}
+                              style={{ '--hang': hangingIndent(row().text) }}
+                            >
                               <Code tokens={tokensOf(row())} text={row().text} />
                             </code>
                           </td>

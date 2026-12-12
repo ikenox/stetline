@@ -1,11 +1,13 @@
 import type { FileDiff, Review, ReviewChange, Target } from '@kaiko/api';
-import { batch, createSignal, For, onCleanup, Show } from 'solid-js';
+import type { Accessor } from 'solid-js';
+import { batch, createEffect, createSignal, For, on, onCleanup, Show } from 'solid-js';
 import { createStore, reconcile } from 'solid-js/store';
 
 import { api } from './api';
+import { blockAt } from './block';
 import { CommentsPanel } from './comments-panel';
-import type { ClickKind, CommentRange } from './diff-view';
-import { DiffView, isDone, LineStat } from './diff-view';
+import type { CommentRange } from './diff-view';
+import { DiffView, isDone, LineStat, Progress } from './diff-view';
 import { createFileTreeLayout } from './file-tree-layout';
 
 const TARGETS: readonly { readonly label: string; readonly target: Target }[] = [
@@ -14,6 +16,60 @@ const TARGETS: readonly { readonly label: string; readonly target: Target }[] = 
 ];
 
 const sameTarget = (a: Target, b: Target): boolean => JSON.stringify(a) === JSON.stringify(b);
+
+/**
+ * The end of the files (REQ-WEB-FOOTER): how many are reviewed, and a way to the first one that is
+ * not, so that the end of the page says where the review stands rather than only running out.
+ */
+const Footer = (props: {
+  readonly files: Review['files'];
+  readonly onGo: (file: number) => void;
+}) => {
+  const withChanges = () => props.files.filter((file) => file.progress.total > 0);
+  const reviewed = () => withChanges().filter(isDone).length;
+  const firstLeft = () => props.files.findIndex((file) => file.progress.total > 0 && !isDone(file));
+  return (
+    <footer class="diffs-footer">
+      <span>
+        {reviewed()} / {withChanges().length} files reviewed
+      </span>
+      <Show when={firstLeft() !== -1} fallback={<span class="all-done">All changes reviewed</span>}>
+        <button type="button" onClick={() => props.onGo(firstLeft())}>
+          Go to the first file left: {props.files[firstLeft()]?.path}
+        </button>
+      </Show>
+    </footer>
+  );
+};
+
+/**
+ * Keeps a file in view when it collapses (REQ-WEB-FILE-COLLAPSE) while read from inside: the
+ * collapsed header would otherwise end up out of the view, and the view somewhere in the files
+ * after it. Instead the header comes to the top of the view, with the next file right below it.
+ */
+const keepInViewOnCollapse = (
+  section: () => HTMLElement | undefined,
+  collapsed: Accessor<boolean>,
+): void => {
+  createEffect(
+    on(collapsed, (now, before) => {
+      const element = section();
+      // The first run has no state before it (`on` with `defer` would not record one).
+      if (now && before === false && element !== undefined) {
+        // Once the collapse is laid out, and again on the next frame, when the page has settled
+        // (style.css turns off the browser's scroll anchoring, which would move the view first).
+        const place = () => {
+          const { top, height } = element.getBoundingClientRect();
+          if (top < 0 || top + height > window.innerHeight) {
+            window.scrollBy({ top });
+          }
+        };
+        place();
+        requestAnimationFrame(place);
+      }
+    }),
+  );
+};
 
 export const App = () => {
   // The review without rows, and the rows of the files loaded so far. Both are stores updated in
@@ -26,8 +82,6 @@ export const App = () => {
   const [error, setError] = createSignal<string>();
   /** The file at the top of the view, highlighted in the file list. */
   const [current, setCurrent] = createSignal(0);
-  /** The row a shift-click extends a range from: the last row clicked without shift. */
-  const [anchor, setAnchor] = createSignal<{ readonly file: number; readonly row: number }>();
   /** The range a new comment is being written on: where the "+" was clicked, extended by shift. */
   const [composing, setComposing] = createSignal<{ readonly file: number } & CommentRange>();
 
@@ -60,7 +114,6 @@ export const App = () => {
     try {
       const next = await call();
       if (options.reload === true) {
-        setAnchor(undefined);
         setComposing(undefined);
         loading.clear();
         setDiffs(reconcile({}));
@@ -88,6 +141,9 @@ export const App = () => {
       setState('review', reconcile(next));
       batch(() => {
         for (const change of changes) {
+          // A mark changes the file's state, which undoes opening or closing it by hand: a file
+          // reviewed again collapses even if it was opened by hand before.
+          setChosen(change.file, undefined);
           if (reviewed[change.file] === undefined) {
             continue;
           }
@@ -216,56 +272,43 @@ export const App = () => {
     );
   };
 
-  /** Clears a hunk whose change lines are all reviewed, and marks every change line otherwise. */
-  const toggleHunk = (file: number, hunkIndex: number) => {
-    const hunk = diffs[file]?.hunks[hunkIndex];
+  /** Clears rows whose change lines are all reviewed, and marks every change line otherwise. */
+  const toggleRows = (file: number, first: number, last: number) => {
     const rows = diffs[file]?.rows;
-    if (hunk === undefined || rows === undefined) {
+    if (rows === undefined) {
       return;
     }
-    const last = hunk.firstRow + hunk.rowCount - 1;
     let allReviewed = true;
     let anyCheckable = false;
-    for (let row = hunk.firstRow; row <= last; row++) {
+    for (let row = first; row <= last; row++) {
       if (rows[row]?.checkable === true && rows[row]?.trackable === true) {
         anyCheckable = true;
         allReviewed &&= isRowReviewed(file, row);
       }
     }
     const reviewedNow = !(anyCheckable && allReviewed);
-    void toggle(() => api.review.mark({ file, first: hunk.firstRow, last, reviewed: reviewedNow }));
+    void toggle(() => api.review.mark({ file, first, last, reviewed: reviewedNow }));
   };
 
-  /**
-   * A click on a row of a hunk toggles the hunk; a Cmd- or Ctrl-click on a change line toggles
-   * that line. Either makes the row the anchor, and a shift-click sets every change line from the
-   * anchor (in the same file) to the clicked line's new state.
-   */
-  const clickRow = (file: number, row: number, kind: ClickKind) => {
+  const toggleHunk = (file: number, hunkIndex: number) => {
+    const hunk = diffs[file]?.hunks[hunkIndex];
+    if (hunk !== undefined) {
+      toggleRows(file, hunk.firstRow, hunk.firstRow + hunk.rowCount - 1);
+    }
+  };
+
+  /** A click on a change line toggles its block; one on an unchanged line does nothing. */
+  const clickRow = (file: number, row: number) => {
     const rows = diffs[file]?.rows;
-    const from = anchor();
-    if (kind === 'hunk') {
-      setAnchor({ file, row });
-      const hunk = diffs[file]?.hunks.findIndex(
-        (candidate) => row >= candidate.firstRow && row < candidate.firstRow + candidate.rowCount,
-      );
-      if (hunk !== undefined && hunk !== -1) {
-        toggleHunk(file, hunk);
+    const hunk = diffs[file]?.hunks.find(
+      (candidate) => row >= candidate.firstRow && row < candidate.firstRow + candidate.rowCount,
+    );
+    if (rows !== undefined && hunk !== undefined) {
+      const block = blockAt(rows, hunk, row);
+      if (block !== undefined) {
+        toggleRows(file, block.first, block.last);
       }
-      return;
     }
-    if (rows?.[row]?.checkable !== true) {
-      return;
-    }
-    const reviewedNow = !isRowReviewed(file, row);
-    if (kind === 'range' && from !== undefined && from.file === file) {
-      const first = Math.min(from.row, row);
-      const last = Math.max(from.row, row);
-      void toggle(() => api.review.mark({ file, first, last, reviewed: reviewedNow }));
-      return;
-    }
-    setAnchor({ file, row });
-    void toggle(() => api.review.mark({ file, first: row, last: row, reviewed: reviewedNow }));
   };
 
   const startOrExtendComment = (file: number, row: number, shift: boolean) => {
@@ -299,28 +342,36 @@ export const App = () => {
         >
           ☰
         </button>
-        <strong>Kaiko</strong>
-        <For each={TARGETS}>
-          {(choice) => (
-            <button
-              type="button"
-              classList={{ active: isShown(choice.target) }}
-              onClick={() => {
-                window.scrollTo({ top: 0 });
-                void run(() => api.review.open({ target: choice.target }), { reload: true });
-              }}
-            >
-              {choice.label}
-            </button>
-          )}
-        </For>
+        <strong class="brand">Kaiko</strong>
+        <div class="targets" role="group" aria-label="Changes to review" title={review()?.label}>
+          <For each={TARGETS}>
+            {(choice) => (
+              <button
+                type="button"
+                aria-pressed={isShown(choice.target)}
+                onClick={() => {
+                  window.scrollTo({ top: 0 });
+                  void run(() => api.review.open({ target: choice.target }), { reload: true });
+                }}
+              >
+                {choice.label}
+              </button>
+            )}
+          </For>
+        </div>
         <button
           type="button"
+          class="refresh"
+          aria-label="Refresh"
+          title="Refresh"
           onClick={() => void run(() => api.review.refresh(), { reload: true })}
         >
-          Refresh
+          ↻
         </button>
-        <span class="label">{review()?.label}</span>
+        {/* The buttons name the usual targets; spell out only one they do not, such as a commit. */}
+        <Show when={review() !== undefined && !TARGETS.some((choice) => isShown(choice.target))}>
+          <span class="label">{review()?.label}</span>
+        </Show>
         <Show when={review()}>
           {(shown) => (
             <LineStat
@@ -331,8 +382,16 @@ export const App = () => {
         </Show>
         <Show when={review()}>
           {(shown) => (
-            <span class="worktree" aria-label="Working tree">
-              {shown().worktree} · {shown().branch ?? 'detached HEAD'}
+            <span
+              class="worktree"
+              aria-label="Working tree"
+              title={`${shown().worktree} · ${shown().branch ?? 'detached HEAD'}`}
+            >
+              <span class="path">
+                <span>{shown().worktree}</span>
+              </span>
+              <span class="separator">{' · '}</span>
+              <span class="branch">{shown().branch ?? 'detached HEAD'}</span>
             </span>
           )}
         </Show>
@@ -360,10 +419,8 @@ export const App = () => {
                   }}
                   onClick={() => scrollToFile(index())}
                 >
+                  <Progress progress={file.progress} />
                   <span class="path">{file.path}</span>
-                  <span class="progress">
-                    {file.progress.reviewed}/{file.progress.total}
-                  </span>
                 </button>
               )}
             </For>
@@ -379,53 +436,65 @@ export const App = () => {
         <div class="diffs">
           <Show when={review()?.files.length !== 0} fallback={<p class="empty">No changes.</p>}>
             <For each={review()?.files ?? []}>
-              {(file, index) => (
-                <div
-                  id={`file-${index()}`}
-                  class="file-section"
-                  ref={(element) => observe(element, index())}
-                  style={
-                    diffs[index()] === undefined && !isCollapsed(index())
-                      ? { 'min-height': `${file.rowCount * 20 + 40}px` }
-                      : undefined
-                  }
-                >
-                  <DiffView
-                    file={file}
-                    revisions={review()?.revisions ?? { old: '', new: '' }}
-                    diff={diffs[index()]}
-                    isReviewed={(row) => isRowReviewed(index(), row)}
-                    anchorRow={anchor()?.file === index() ? anchor()?.row : undefined}
-                    collapsed={isCollapsed(index())}
-                    onCollapsedChange={(collapsed) =>
-                      setChosen(index(), { collapsed, done: isDone(file) })
-                    }
-                    onFileToggle={() => toggleFile(index())}
-                    onRowClick={(row, kind) => clickRow(index(), row, kind)}
-                    onHunkToggle={(hunk) => toggleHunk(index(), hunk)}
-                    comments={commentsOf(index())}
-                    composing={composing()?.file === index() ? composing() : undefined}
-                    onCommentClick={(row, shift) => startOrExtendComment(index(), row, shift)}
-                    onCommentCancel={() => setComposing(undefined)}
-                    onCommentAdd={(body) => {
-                      const range = composing();
-                      if (range !== undefined) {
-                        setComposing(undefined);
-                        void run(() =>
-                          api.comments.add({
-                            file: range.file,
-                            first: range.first,
-                            last: range.last,
-                            body,
-                          }),
-                        );
-                      }
+              {(file, index) => {
+                let section: HTMLDivElement | undefined;
+                keepInViewOnCollapse(
+                  () => section,
+                  () => isCollapsed(index()),
+                );
+                return (
+                  <div
+                    id={`file-${index()}`}
+                    class="file-section"
+                    ref={(element) => {
+                      section = element;
+                      observe(element, index());
                     }}
-                    onCommentDelete={(id) => void run(() => api.comments.delete({ id }))}
-                  />
-                </div>
-              )}
+                    style={
+                      diffs[index()] === undefined && !isCollapsed(index())
+                        ? { 'min-height': `${file.rowCount * 20 + 40}px` }
+                        : undefined
+                    }
+                  >
+                    <DiffView
+                      file={file}
+                      revisions={review()?.revisions ?? { old: '', new: '' }}
+                      diff={diffs[index()]}
+                      isReviewed={(row) => isRowReviewed(index(), row)}
+                      collapsed={isCollapsed(index())}
+                      onCollapsedChange={(collapsed) =>
+                        setChosen(index(), { collapsed, done: isDone(file) })
+                      }
+                      onFileToggle={() => toggleFile(index())}
+                      onRowClick={(row) => clickRow(index(), row)}
+                      onHunkToggle={(hunk) => toggleHunk(index(), hunk)}
+                      comments={commentsOf(index())}
+                      composing={composing()?.file === index() ? composing() : undefined}
+                      onCommentClick={(row, shift) => startOrExtendComment(index(), row, shift)}
+                      onCommentCancel={() => setComposing(undefined)}
+                      onCommentAdd={(body) => {
+                        const range = composing();
+                        if (range !== undefined) {
+                          setComposing(undefined);
+                          void run(() =>
+                            api.comments.add({
+                              file: range.file,
+                              first: range.first,
+                              last: range.last,
+                              body,
+                            }),
+                          );
+                        }
+                      }}
+                      onCommentDelete={(id) => void run(() => api.comments.delete({ id }))}
+                    />
+                  </div>
+                );
+              }}
             </For>
+            <Show when={review()}>
+              {(shown) => <Footer files={shown().files} onGo={scrollToFile} />}
+            </Show>
           </Show>
         </div>
       </div>

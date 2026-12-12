@@ -7,6 +7,9 @@
   --muted: #59636e;
   --border: #d0d7de;
   --subtle: #f6f8fa;
+  --file-header-height: 34px;
+  /* Darker than --subtle, so that a file's header stands out from the code above it. */
+  --file-header: #e6eaef;
   --accent: #0969da;
   --accent-hover: #0969da33;
   --accent-tint: rgb(9 105 218 / 8%);
@@ -16,6 +19,7 @@
   --add: #e6ffec;
   --del: #ffebe9;
   --hunk: #ddf4ff;
+  --pointed: rgb(9 105 218 / 6%);
   --reviewed: #1a7f37;
   --additions: #1a7f37;
   --deletions: #d1242f;
@@ -28,6 +32,7 @@
     --muted: #9198a1;
     --border: #3d444d;
     --subtle: #151b23;
+    --file-header: #262c36;
     --accent: #4493f8;
     --accent-hover: #4493f855;
     --accent-tint: rgb(68 147 248 / 15%);
@@ -37,6 +42,7 @@
     --add: #2ea04326;
     --del: #f8514926;
     --hunk: #388bfd26;
+    --pointed: rgb(68 147 248 / 10%);
     --reviewed: #3fb950;
     --additions: #3fb950;
     --deletions: #f85149;
@@ -46,6 +52,11 @@ body {
   margin: 0;
   background: var(--bg);
 }
+/* The page places a collapsing file itself (keepInViewOnCollapse in app.tsx); the browser's
+   scroll anchoring would move the view first, to wherever it anchored. */
+html {
+  overflow-anchor: none;
+}
 button {
   font: inherit;
   cursor: pointer;
@@ -54,20 +65,76 @@ button {
   display: flex;
   gap: 8px;
   align-items: center;
-  padding: 8px 12px;
+  padding: 6px 12px;
   border-bottom: 1px solid var(--border);
+  white-space: nowrap;
 }
-.toolbar button.active {
-  font-weight: bold;
+.toolbar button {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--subtle);
+  color: var(--fg);
+  padding: 2px 10px;
+}
+.toolbar button:hover {
+  background: var(--accent-tint);
+}
+.toolbar .brand {
+  margin-right: 4px;
+}
+.toolbar .targets {
+  display: flex;
+}
+.toolbar .targets button {
+  border-radius: 0;
+  color: var(--muted);
+}
+.toolbar .targets button + button {
+  border-left: none;
+}
+.toolbar .targets button:first-child {
+  border-radius: 6px 0 0 6px;
+}
+.toolbar .targets button:last-child {
+  border-radius: 0 6px 6px 0;
+}
+.toolbar .targets button[aria-pressed='true'] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #ffffff;
+}
+.toolbar .refresh {
+  padding: 2px 8px;
 }
 .toolbar .label {
   color: var(--muted);
 }
 .toolbar .worktree {
+  display: flex;
+  justify-content: flex-end;
+  flex: 1;
+  min-width: 0;
   margin-left: auto;
   color: var(--muted);
   font-family: ui-monospace, monospace;
   font-size: 12px;
+}
+/* A long path loses its start rather than its end, which names the working tree. */
+.toolbar .worktree .path {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  direction: rtl;
+}
+.toolbar .worktree .path > span {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+.toolbar .worktree .separator {
+  white-space: pre;
+}
+.toolbar .worktree .branch {
+  flex-shrink: 0;
+  color: var(--fg);
 }
 .error {
   background: var(--error-bg);
@@ -104,17 +171,14 @@ button {
   background: var(--accent-hover);
 }
 .toolbar .files-toggle {
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--subtle);
-  padding: 0 8px;
+  padding: 2px 8px;
 }
 .toolbar .files-toggle[aria-pressed='false'] {
   background: none;
 }
 .files .file {
   display: flex;
-  justify-content: space-between;
+  align-items: center;
   gap: 8px;
   padding: 4px 12px;
   border: none;
@@ -131,10 +195,11 @@ button {
 .files .path {
   overflow-wrap: anywhere;
 }
+/* As wide as a pie even without one, so that the paths after it line up. */
 .progress {
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
-  margin-left: 8px;
+  display: inline-flex;
+  flex-shrink: 0;
+  width: 12px;
 }
 .empty {
   padding: 12px;
@@ -143,21 +208,56 @@ button {
   flex: 1;
   min-width: 0;
 }
-.file-section {
+/* At least the view less a collapsed file, so that the last file's header can scroll to the top
+   of the view (REQ-WEB-FILE-COLLAPSE), and the page ends there, with nothing cut off. */
+.diffs-footer {
+  box-sizing: border-box;
+  min-height: calc(100vh - var(--file-header-height));
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 16px 12px;
   border-top: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 13px;
 }
+.diffs-footer .all-done {
+  color: var(--reviewed);
+}
+.diffs-footer button {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--subtle);
+  color: var(--fg);
+  padding: 2px 10px;
+  font-family: ui-monospace, monospace;
+  font-size: 12px;
+}
+.diffs-footer button:hover {
+  background: var(--accent-tint);
+}
+/* A collapsed file is its header alone, --file-header-height high with its borders. */
 .file-header {
   position: sticky;
   top: 0;
   z-index: 1;
+  box-sizing: border-box;
+  height: var(--file-header-height);
   display: flex;
   align-items: center;
   gap: 6px;
   font-size: 14px;
   margin: 0;
-  padding: 6px 12px 6px 4px;
-  background: var(--subtle);
+  padding: 0 12px 0 4px;
+  background: var(--file-header);
+  border-top: 1px solid var(--border);
   border-bottom: 1px solid var(--border);
+}
+/* The path in the font of the code, not in bold. */
+.file-header .path {
+  cursor: pointer;
+  font-family: ui-monospace, monospace;
+  font-weight: normal;
 }
 table {
   width: 100%;
@@ -167,21 +267,41 @@ table {
 td {
   padding: 0 6px;
   vertical-align: top;
+  /* Room between the lines of a wrapped line, as between the rows. */
+  line-height: 20px;
 }
 col.mark {
-  width: 20px;
+  width: 16px;
 }
+/* As wide as the file's largest line number (--line-digits), and no wider. */
 col.line {
-  width: 52px;
+  width: calc(var(--line-digits, 4) * 1ch + 8px);
+  font-family: ui-monospace, monospace;
 }
 td.mark {
+  padding: 0;
+  text-align: center;
   color: var(--reviewed);
 }
+td.comment-gutter {
+  padding: 0 2px;
+}
 td.line {
+  padding: 0 2px 0 6px;
   color: var(--muted);
   text-align: right;
   font-family: ui-monospace, monospace;
   user-select: none;
+}
+td.text {
+  padding-left: 4px;
+}
+/* The sign and a space after it (SIGN_COLUMNS), drawn so that a copied selection leaves it out. */
+td.text code::before {
+  content: attr(data-sign);
+  display: inline-block;
+  width: 2ch;
+  text-indent: 0;
 }
 td.text span {
   color: var(--light, inherit);
@@ -191,9 +311,18 @@ td.text span {
     color: var(--dark, inherit);
   }
 }
+/*
+ * A wrapped line continues under its code rather than under the sign (--hang: the columns of the
+ * sign and the indentation), but never further in than half the column, so that it stays readable.
+ */
 td.text code {
+  display: block;
+  --indent: min(calc(var(--hang, 2) * 1ch), 50%);
+  padding-left: var(--indent);
+  text-indent: calc(-1 * var(--indent));
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+  tab-size: 8;
   font-family: ui-monospace, monospace;
 }
 tr.hunk td {
@@ -218,11 +347,8 @@ tr.reviewed {
 tr.untrackable td.mark {
   color: var(--warning);
 }
-tr.anchor td.mark {
-  box-shadow: inset 2px 0 0 var(--accent);
-}
 col.comment-col {
-  width: 24px;
+  width: 22px;
 }
 td.comment-gutter button {
   visibility: hidden;
@@ -238,6 +364,13 @@ td.comment-gutter button {
 tr:hover td.comment-gutter button,
 tr.composing td.comment-gutter button {
   visibility: visible;
+}
+/* The change lines a click toggles: the pointed row's block, or those of the pointed header's hunk. */
+tr.pointed td {
+  box-shadow: inset 0 0 0 9999px var(--pointed);
+}
+tr.pointed td.mark {
+  box-shadow: inset 0 0 0 9999px var(--accent-hover);
 }
 tr.composing td {
   box-shadow: inset 0 0 0 9999px var(--accent-tint);
@@ -321,22 +454,70 @@ tr.composer .actions {
   color: var(--deletions);
 }
 .file-header .collapse {
+  display: flex;
+  align-items: center;
+  justify-content: center;
   border: none;
   background: none;
   width: 20px;
+  height: 20px;
   padding: 0;
   color: var(--muted);
 }
-.file-header .progress {
-  margin-left: 0;
+.file-header .collapse svg {
+  width: 10px;
+  height: 10px;
+  /* On the path's lowercase letters, as the pie. */
+  translate: 0 1px;
+  fill: currentColor;
+  transition: transform 0.1s;
 }
-.file-header .viewed {
-  margin-left: auto;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 12px;
-  font-weight: normal;
-  color: var(--muted);
+.file-header .collapse[aria-expanded='true'] svg {
+  transform: rotate(90deg);
+}
+.file-header .collapse:hover {
+  color: var(--fg);
+}
+/* The reviewed share of the change lines, clockwise from the top; a check mark once all are. */
+.progress .pie {
+  display: block;
+  width: 12px;
+  height: 12px;
+  /* Centered on the lowercase letters of the path (x-height), not on its line box, which sits
+     about a pixel higher. */
+  transform: translateY(1px);
+}
+.progress .pie .whole {
+  fill: var(--border);
+}
+.progress .pie .share {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 8;
+}
+.progress .pie.done .whole {
+  fill: var(--reviewed);
+}
+.progress .pie .check {
+  fill: none;
+  stroke: var(--bg);
+  stroke-width: 2;
+  stroke-linecap: butt;
+  stroke-linejoin: miter;
+}
+.file-header .progress {
+  width: 14px;
+  margin-right: 3px;
+  padding: 0;
+  border: none;
+  background: none;
   cursor: pointer;
+}
+.file-header .progress .pie {
+  width: 14px;
+  height: 14px;
+}
+.file-header .progress:hover .pie {
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px var(--accent-hover);
 }
