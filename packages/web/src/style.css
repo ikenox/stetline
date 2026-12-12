@@ -7,6 +7,7 @@
   --muted: #59636e;
   --border: #d0d7de;
   --subtle: #f6f8fa;
+  --file-header-height: 34px;
   /* Darker than --subtle, so that a file's header stands out from the code above it. */
   --file-header: #e6eaef;
   --accent: #0969da;
@@ -206,14 +207,14 @@ button {
 .diffs {
   flex: 1;
   min-width: 0;
-  /* Room to scroll the last file's header to the top of the view (REQ-WEB-FILE-COLLAPSE), and
-     no more: the view less the collapsed header (34px) and the footer (52px), so that the page
-     ends with the footer at the bottom of the view. */
-  padding-bottom: calc(100vh - 86px);
 }
+/* At least the view less a collapsed file, so that the last file's header can scroll to the top
+   of the view (REQ-WEB-FILE-COLLAPSE), and the page ends there, with nothing cut off. */
 .diffs-footer {
+  box-sizing: border-box;
+  min-height: calc(100vh - var(--file-header-height));
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 12px;
   padding: 16px 12px;
   border-top: 1px solid var(--border);
@@ -235,20 +236,21 @@ button {
 .diffs-footer button:hover {
   background: var(--accent-tint);
 }
-.file-section {
-  border-top: 1px solid var(--border);
-}
+/* A collapsed file is its header alone, --file-header-height high with its borders. */
 .file-header {
   position: sticky;
   top: 0;
   z-index: 1;
+  box-sizing: border-box;
+  height: var(--file-header-height);
   display: flex;
   align-items: center;
   gap: 6px;
   font-size: 14px;
   margin: 0;
-  padding: 6px 12px 6px 4px;
+  padding: 0 12px 0 4px;
   background: var(--file-header);
+  border-top: 1px solid var(--border);
   border-bottom: 1px solid var(--border);
 }
 /* The path in the font of the code, not in bold. */
