@@ -3,6 +3,7 @@ import type { Accessor } from 'solid-js';
 import { createMemo, createResource, createSignal, For, Index, Show } from 'solid-js';
 
 import { api } from './api';
+import { hangingIndent } from './hanging-indent';
 import type { Highlighted, SourceRequest, Token } from './highlight';
 import { highlight, languageOf, sameRequest, tokensOfLine } from './highlight';
 
@@ -85,11 +86,15 @@ const sideRequest = (
   return lines === 0 ? undefined : { revision, path, lines, language };
 };
 
-/** How many lines a diff adds and deletes, as `+3 -1`. */
+/** How many lines a diff adds and deletes, as `+3 -1`, leaving out a side that is 0. */
 export const LineStat = (props: { readonly additions: number; readonly deletions: number }) => (
   <span class="line-stat" aria-label={`${props.additions} additions, ${props.deletions} deletions`}>
-    <span class="additions">+{props.additions}</span>
-    <span class="deletions">-{props.deletions}</span>
+    <Show when={props.additions > 0}>
+      <span class="additions">+{props.additions}</span>
+    </Show>
+    <Show when={props.deletions > 0}>
+      <span class="deletions">-{props.deletions}</span>
+    </Show>
   </span>
 );
 
@@ -189,6 +194,15 @@ export const DiffView = (props: Props) => {
       ? tokensOfLine(oldSide(), row.oldLine, row.text)
       : tokensOfLine(newSide(), row.newLine, row.text);
 
+  /** The digits of the file's largest line number, which the line-number columns are as wide as. */
+  const lineDigits = createMemo(() => {
+    let largest = 0;
+    for (const row of props.diff?.rows ?? []) {
+      largest = Math.max(largest, row.oldLine ?? 0, row.newLine ?? 0);
+    }
+    return Math.max(2, String(largest).length);
+  });
+
   return (
     <section class="diff">
       <h2 class="file-header">
@@ -221,7 +235,7 @@ export const DiffView = (props: Props) => {
         </label>
       </h2>
       <Show when={!props.collapsed}>
-        <table>
+        <table style={{ '--line-digits': lineDigits() }}>
           <colgroup>
             <col class="comment-col" />
             <col class="mark" />
@@ -293,8 +307,10 @@ export const DiffView = (props: Props) => {
                           <td class="line">{row().oldLine ?? ''}</td>
                           <td class="line">{row().newLine ?? ''}</td>
                           <td class="text">
-                            <code>
-                              {sign(row())}
+                            <code
+                              data-sign={sign(row())}
+                              style={{ '--hang': hangingIndent(row().text) }}
+                            >
                               <Code tokens={tokensOf(row())} text={row().text} />
                             </code>
                           </td>

@@ -299,28 +299,36 @@ export const App = () => {
         >
           ☰
         </button>
-        <strong>Kaiko</strong>
-        <For each={TARGETS}>
-          {(choice) => (
-            <button
-              type="button"
-              classList={{ active: isShown(choice.target) }}
-              onClick={() => {
-                window.scrollTo({ top: 0 });
-                void run(() => api.review.open({ target: choice.target }), { reload: true });
-              }}
-            >
-              {choice.label}
-            </button>
-          )}
-        </For>
+        <strong class="brand">Kaiko</strong>
+        <div class="targets" role="group" aria-label="Changes to review" title={review()?.label}>
+          <For each={TARGETS}>
+            {(choice) => (
+              <button
+                type="button"
+                aria-pressed={isShown(choice.target)}
+                onClick={() => {
+                  window.scrollTo({ top: 0 });
+                  void run(() => api.review.open({ target: choice.target }), { reload: true });
+                }}
+              >
+                {choice.label}
+              </button>
+            )}
+          </For>
+        </div>
         <button
           type="button"
+          class="refresh"
+          aria-label="Refresh"
+          title="Refresh"
           onClick={() => void run(() => api.review.refresh(), { reload: true })}
         >
-          Refresh
+          ↻
         </button>
-        <span class="label">{review()?.label}</span>
+        {/* The buttons name the usual targets; spell out only one they do not, such as a commit. */}
+        <Show when={review() !== undefined && !TARGETS.some((choice) => isShown(choice.target))}>
+          <span class="label">{review()?.label}</span>
+        </Show>
         <Show when={review()}>
           {(shown) => (
             <LineStat
@@ -331,8 +339,16 @@ export const App = () => {
         </Show>
         <Show when={review()}>
           {(shown) => (
-            <span class="worktree" aria-label="Working tree">
-              {shown().worktree} · {shown().branch ?? 'detached HEAD'}
+            <span
+              class="worktree"
+              aria-label="Working tree"
+              title={`${shown().worktree} · ${shown().branch ?? 'detached HEAD'}`}
+            >
+              <span class="path">
+                <span>{shown().worktree}</span>
+              </span>
+              <span class="separator">{' · '}</span>
+              <span class="branch">{shown().branch ?? 'detached HEAD'}</span>
             </span>
           )}
         </Show>

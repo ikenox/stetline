@@ -229,10 +229,10 @@ describe('Web UI', { timeout: 30_000 }, () => {
     await row('add', 'c1').waitFor();
   });
 
-  test('REQ-WEB-LINE-STAT: shows the lines added and deleted per file and in all', async () => {
+  test('REQ-WEB-LINE-STAT: shows the lines added and deleted per file and in all, leaving out 0', async () => {
     const stat = (scope: Locator) => scope.locator('.line-stat').first().textContent();
     await expect(stat(page.locator('.file-header', { hasText: 'a.ts' }))).resolves.toBe('+1-1');
-    await expect(stat(page.locator('.file-header', { hasText: 'b.ts' }))).resolves.toBe('+1-0');
+    await expect(stat(page.locator('.file-header', { hasText: 'b.ts' }))).resolves.toBe('+1');
     await expect(stat(page.locator('header.toolbar'))).resolves.toBe('+2-1');
   });
 
