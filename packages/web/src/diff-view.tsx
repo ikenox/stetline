@@ -1,4 +1,4 @@
-import type { Comment, FileDiff, FileSummary, Row } from '@kaiko/api';
+import type { Comment, FileDiff, FileSummary, Hunk, Row } from '@kaiko/api';
 import type { Accessor } from 'solid-js';
 import { createMemo, createResource, createSignal, For, Index, Show } from 'solid-js';
 
@@ -190,6 +190,11 @@ const Composer = (props: {
   readonly onCancel: () => void;
 }) => {
   const [body, setBody] = createSignal('');
+  const add = () => {
+    if (body().trim() !== '') {
+      props.onAdd(body());
+    }
+  };
   return (
     <tr class="composer">
       <td colSpan={5}>
@@ -198,10 +203,22 @@ const Composer = (props: {
           rows={3}
           value={body()}
           onInput={(event) => setBody(event.currentTarget.value)}
+          onKeyDown={(event) => {
+            // Cmd- or Ctrl-Enter adds the comment, but not while an input method composes text.
+            if (event.key === 'Enter' && (event.metaKey || event.ctrlKey) && !event.isComposing) {
+              event.preventDefault();
+              add();
+            }
+          }}
           ref={(element) => queueMicrotask(() => element.focus())}
         />
         <div class="actions">
-          <button type="button" disabled={body().trim() === ''} onClick={() => props.onAdd(body())}>
+          <button
+            type="button"
+            disabled={body().trim() === ''}
+            title="Cmd+Enter or Ctrl+Enter"
+            onClick={add}
+          >
             Add comment
           </button>
           <button type="button" onClick={() => props.onCancel()}>
@@ -230,14 +247,40 @@ const CommentRow = (props: {
   </tr>
 );
 
+/** Whether Shift is held, which widens a click on a row to its whole hunk. */
+const [shiftHeld, setShiftHeld] = createSignal(false);
+const followShift = (event: KeyboardEvent) => setShiftHeld(event.shiftKey);
+window.addEventListener('keydown', followShift);
+window.addEventListener('keyup', followShift);
+window.addEventListener('blur', () => setShiftHeld(false));
+
+const wholeHunk = (hunk: Hunk): RowRange => ({
+  first: hunk.firstRow,
+  last: hunk.firstRow + hunk.rowCount - 1,
+});
+
 /** A file's diff in the unified layout: two line-number columns, the sign and the text. */
 export const DiffView = (props: Props) => {
   const commentsEndingAt = (row: number) =>
     props.comments.filter(
       (comment) => comment.location.kind === 'current' && comment.location.lastRow === row,
     );
-  /** The rows a click would toggle, shown while the pointer is over a row or a hunk header. */
-  const [pointed, setPointed] = createSignal<RowRange>();
+  /** The hunk header or the row under the pointer. */
+  const [hovered, setHovered] = createSignal<{ readonly hunk: Hunk; readonly row?: number }>();
+  /**
+   * The rows a click would toggle, shown while the pointer is over a row or a hunk header: the
+   * row's block, or the whole hunk on its header or with Shift held.
+   */
+  const pointed = createMemo((): RowRange | undefined => {
+    const target = hovered();
+    const rows = props.diff?.rows;
+    if (target === undefined || rows === undefined) {
+      return undefined;
+    }
+    return target.row === undefined || shiftHeld()
+      ? wholeHunk(target.hunk)
+      : blockAt(rows, target.hunk, target.row);
+  });
   const inPointed = (row: number) => {
     const range = pointed();
     return range !== undefined && row >= range.first && row <= range.last;
@@ -293,11 +336,14 @@ export const DiffView = (props: Props) => {
           </svg>
         </button>
         <Progress progress={props.file.progress} onToggle={props.onFileToggle} />
-        <span class="path">{props.file.path}</span>
+        {/* The path opens and closes the file too, as a larger target than the triangle. */}
+        <span class="path" onClick={() => props.onCollapsedChange(!props.collapsed)}>
+          {props.file.path}
+        </span>
         <LineStat additions={props.file.additions} deletions={props.file.deletions} />
       </h2>
       <Show when={!props.collapsed}>
-        <table style={{ '--line-digits': lineDigits() }} onMouseLeave={() => setPointed(undefined)}>
+        <table style={{ '--line-digits': lineDigits() }} onMouseLeave={() => setHovered(undefined)}>
           <colgroup>
             <col class="comment-col" />
             <col class="mark" />
@@ -310,9 +356,7 @@ export const DiffView = (props: Props) => {
               <tbody>
                 <tr
                   class="hunk"
-                  onMouseEnter={() =>
-                    setPointed({ first: hunk.firstRow, last: hunk.firstRow + hunk.rowCount - 1 })
-                  }
+                  onMouseEnter={() => setHovered({ hunk })}
                   onClick={() => {
                     if (!isSelecting()) {
                       props.onHunkToggle(hunkIndex());
@@ -343,14 +387,20 @@ export const DiffView = (props: Props) => {
                             // A hunk's unchanged lines do not change on a click on its header.
                             pointed: row().kind !== 'context' && inPointed(index()),
                           }}
-                          onMouseEnter={() => {
-                            const rows = props.diff?.rows;
-                            if (rows !== undefined) {
-                              setPointed(blockAt(rows, hunk, index()));
+                          onMouseEnter={() => setHovered({ hunk, row: index() })}
+                          onMouseDown={(event) => {
+                            // A shift-click toggles the hunk, not extends the text selection.
+                            if (event.shiftKey) {
+                              event.preventDefault();
                             }
                           }}
-                          onClick={() => {
-                            if (!isSelecting()) {
+                          onClick={(event) => {
+                            if (isSelecting()) {
+                              return;
+                            }
+                            if (event.shiftKey) {
+                              props.onHunkToggle(hunkIndex());
+                            } else {
                               props.onRowClick(index());
                             }
                           }}

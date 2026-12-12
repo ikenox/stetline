@@ -1,5 +1,6 @@
 import type { FileDiff, Review, ReviewChange, Target } from '@kaiko/api';
-import { batch, createSignal, For, onCleanup, Show } from 'solid-js';
+import type { Accessor } from 'solid-js';
+import { batch, createEffect, createSignal, For, on, onCleanup, Show } from 'solid-js';
 import { createStore, reconcile } from 'solid-js/store';
 
 import { api } from './api';
@@ -15,6 +16,60 @@ const TARGETS: readonly { readonly label: string; readonly target: Target }[] = 
 ];
 
 const sameTarget = (a: Target, b: Target): boolean => JSON.stringify(a) === JSON.stringify(b);
+
+/**
+ * The end of the files (REQ-WEB-FOOTER): how many are reviewed, and a way to the first one that is
+ * not, so that the end of the page says where the review stands rather than only running out.
+ */
+const Footer = (props: {
+  readonly files: Review['files'];
+  readonly onGo: (file: number) => void;
+}) => {
+  const withChanges = () => props.files.filter((file) => file.progress.total > 0);
+  const reviewed = () => withChanges().filter(isDone).length;
+  const firstLeft = () => props.files.findIndex((file) => file.progress.total > 0 && !isDone(file));
+  return (
+    <footer class="diffs-footer">
+      <span>
+        {reviewed()} / {withChanges().length} files reviewed
+      </span>
+      <Show when={firstLeft() !== -1} fallback={<span class="all-done">All changes reviewed</span>}>
+        <button type="button" onClick={() => props.onGo(firstLeft())}>
+          Go to the first file left: {props.files[firstLeft()]?.path}
+        </button>
+      </Show>
+    </footer>
+  );
+};
+
+/**
+ * Keeps a file in view when it collapses (REQ-WEB-FILE-COLLAPSE) while read from inside: the
+ * collapsed header would otherwise end up out of the view, and the view somewhere in the files
+ * after it. Instead the header comes to the top of the view, with the next file right below it.
+ */
+const keepInViewOnCollapse = (
+  section: () => HTMLElement | undefined,
+  collapsed: Accessor<boolean>,
+): void => {
+  createEffect(
+    on(collapsed, (now, before) => {
+      const element = section();
+      // The first run has no state before it (`on` with `defer` would not record one).
+      if (now && before === false && element !== undefined) {
+        // Once the collapse is laid out, and again on the next frame, when the page has settled
+        // (style.css turns off the browser's scroll anchoring, which would move the view first).
+        const place = () => {
+          const { top, height } = element.getBoundingClientRect();
+          if (top < 0 || top + height > window.innerHeight) {
+            window.scrollBy({ top });
+          }
+        };
+        place();
+        requestAnimationFrame(place);
+      }
+    }),
+  );
+};
 
 export const App = () => {
   // The review without rows, and the rows of the files loaded so far. Both are stores updated in
@@ -381,52 +436,65 @@ export const App = () => {
         <div class="diffs">
           <Show when={review()?.files.length !== 0} fallback={<p class="empty">No changes.</p>}>
             <For each={review()?.files ?? []}>
-              {(file, index) => (
-                <div
-                  id={`file-${index()}`}
-                  class="file-section"
-                  ref={(element) => observe(element, index())}
-                  style={
-                    diffs[index()] === undefined && !isCollapsed(index())
-                      ? { 'min-height': `${file.rowCount * 20 + 40}px` }
-                      : undefined
-                  }
-                >
-                  <DiffView
-                    file={file}
-                    revisions={review()?.revisions ?? { old: '', new: '' }}
-                    diff={diffs[index()]}
-                    isReviewed={(row) => isRowReviewed(index(), row)}
-                    collapsed={isCollapsed(index())}
-                    onCollapsedChange={(collapsed) =>
-                      setChosen(index(), { collapsed, done: isDone(file) })
-                    }
-                    onFileToggle={() => toggleFile(index())}
-                    onRowClick={(row) => clickRow(index(), row)}
-                    onHunkToggle={(hunk) => toggleHunk(index(), hunk)}
-                    comments={commentsOf(index())}
-                    composing={composing()?.file === index() ? composing() : undefined}
-                    onCommentClick={(row, shift) => startOrExtendComment(index(), row, shift)}
-                    onCommentCancel={() => setComposing(undefined)}
-                    onCommentAdd={(body) => {
-                      const range = composing();
-                      if (range !== undefined) {
-                        setComposing(undefined);
-                        void run(() =>
-                          api.comments.add({
-                            file: range.file,
-                            first: range.first,
-                            last: range.last,
-                            body,
-                          }),
-                        );
-                      }
+              {(file, index) => {
+                let section: HTMLDivElement | undefined;
+                keepInViewOnCollapse(
+                  () => section,
+                  () => isCollapsed(index()),
+                );
+                return (
+                  <div
+                    id={`file-${index()}`}
+                    class="file-section"
+                    ref={(element) => {
+                      section = element;
+                      observe(element, index());
                     }}
-                    onCommentDelete={(id) => void run(() => api.comments.delete({ id }))}
-                  />
-                </div>
-              )}
+                    style={
+                      diffs[index()] === undefined && !isCollapsed(index())
+                        ? { 'min-height': `${file.rowCount * 20 + 40}px` }
+                        : undefined
+                    }
+                  >
+                    <DiffView
+                      file={file}
+                      revisions={review()?.revisions ?? { old: '', new: '' }}
+                      diff={diffs[index()]}
+                      isReviewed={(row) => isRowReviewed(index(), row)}
+                      collapsed={isCollapsed(index())}
+                      onCollapsedChange={(collapsed) =>
+                        setChosen(index(), { collapsed, done: isDone(file) })
+                      }
+                      onFileToggle={() => toggleFile(index())}
+                      onRowClick={(row) => clickRow(index(), row)}
+                      onHunkToggle={(hunk) => toggleHunk(index(), hunk)}
+                      comments={commentsOf(index())}
+                      composing={composing()?.file === index() ? composing() : undefined}
+                      onCommentClick={(row, shift) => startOrExtendComment(index(), row, shift)}
+                      onCommentCancel={() => setComposing(undefined)}
+                      onCommentAdd={(body) => {
+                        const range = composing();
+                        if (range !== undefined) {
+                          setComposing(undefined);
+                          void run(() =>
+                            api.comments.add({
+                              file: range.file,
+                              first: range.first,
+                              last: range.last,
+                              body,
+                            }),
+                          );
+                        }
+                      }}
+                      onCommentDelete={(id) => void run(() => api.comments.delete({ id }))}
+                    />
+                  </div>
+                );
+              }}
             </For>
+            <Show when={review()}>
+              {(shown) => <Footer files={shown().files} onGo={scrollToFile} />}
+            </Show>
           </Show>
         </div>
       </div>

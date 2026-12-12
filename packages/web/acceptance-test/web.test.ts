@@ -190,6 +190,11 @@ describe('Web UI', { timeout: 30_000 }, () => {
     await page.locator('tr.add.reviewed', { hasText: 'b1' }).waitFor();
     await header.getByRole('button', { name: 'Collapse file' }).click();
     await row('add', 'b1').waitFor({ state: 'detached' });
+    // The path opens and closes it too.
+    await header.locator('.path').click();
+    await row('add', 'b1').waitFor();
+    await header.locator('.path').click();
+    await row('add', 'b1').waitFor({ state: 'detached' });
 
     // A file opened by hand collapses again once it is cleared and reviewed again.
     await header.getByRole('button', { name: 'Expand file' }).click();
@@ -197,6 +202,21 @@ describe('Web UI', { timeout: 30_000 }, () => {
     await page.locator('tr.add:not(.reviewed)', { hasText: 'b1' }).waitFor();
     await row('add', 'b1').click();
     await row('add', 'b1').waitFor({ state: 'detached' });
+
+    // A file read from inside collapses with its header at the top of the view, above the next
+    // file (long enough for the page to scroll there).
+    repo.write({ 'e.ts': lines('e', 100), 'f.ts': lines('f', 100) });
+    await page.getByRole('button', { name: 'Refresh' }).click();
+    await row('add', 'e100').scrollIntoViewIfNeeded();
+    const eSection = page.locator('.file-section', {
+      has: page.locator('.file-header', { hasText: 'e.ts' }),
+    });
+    const topOf = () =>
+      eSection.evaluate((element) => Math.round(element.getBoundingClientRect().top));
+    await expect(topOf()).resolves.toBeLessThan(0);
+    await row('add', 'e100').click();
+    await row('add', 'e100').waitFor({ state: 'detached' });
+    await expect.poll(topOf).toBe(0);
   });
 
   test('REQ-WEB-CLICK: toggles a block on a click on its change lines, and a whole hunk on its header', async () => {
@@ -220,6 +240,12 @@ describe('Web UI', { timeout: 30_000 }, () => {
     await expect.poll(() => fileProgress('a.ts')).toBe('0/2');
     await page.locator('tr.hunk').first().click();
     await expect.poll(() => fileProgress('a.ts')).toBe('2/2');
+
+    // A shift-click on a row toggles its whole hunk.
+    repo.write({ 'g.ts': ['g1', '', 'g2'] });
+    await page.getByRole('button', { name: 'Refresh' }).click();
+    await row('add', 'g2').click({ modifiers: ['Shift'] });
+    await expect.poll(() => fileProgress('g.ts')).toBe('3/3');
   });
 
   test('REQ-WEB-LINE-VISUAL: marks reviewed lines and leaves the others plain', async () => {
@@ -243,6 +269,17 @@ describe('Web UI', { timeout: 30_000 }, () => {
     repo.write({ 'c.ts': ['c1'] });
     await page.getByRole('button', { name: 'Refresh' }).click();
     await row('add', 'c1').waitFor();
+  });
+
+  test('REQ-WEB-FOOTER: shows how many files are reviewed and leads to the first one left', async () => {
+    const footer = page.locator('footer.diffs-footer');
+    await expect(footer.textContent()).resolves.toContain('0 / 2 files reviewed');
+    await row('add', 'b1').click();
+    await expect.poll(() => footer.textContent()).toContain('1 / 2 files reviewed');
+    await footer.getByRole('button', { name: /a\.ts/ }).click();
+    await page.locator('nav.files button.active', { hasText: 'a.ts' }).waitFor();
+    await row('add', 'A2').click();
+    await footer.getByText('All changes reviewed').waitFor();
   });
 
   test('REQ-WEB-LINE-STAT: shows the lines added and deleted per file and in all, leaving out 0', async () => {
@@ -292,7 +329,7 @@ describe('Web UI', { timeout: 30_000 }, () => {
     await row('context', 'a3').first().hover();
     await commentOn(row('context', 'a3').first()).click();
     await page.getByLabel('Comment', { exact: true }).fill('And this?');
-    await page.getByRole('button', { name: 'Add comment' }).click();
+    await page.getByLabel('Comment', { exact: true }).press('ControlOrMeta+Enter');
     const panel = page.getByRole('region', { name: 'Comments' });
     await panel.getByText('2 draft comments').waitFor();
     expect(server.feedback.take()).toEqual([]);
