@@ -188,7 +188,8 @@ button {
 }
 .progress {
   color: var(--muted);
-  font-variant-numeric: tabular-nums;
+  font-family: ui-monospace, monospace;
+  font-size: 12px;
   margin-left: 8px;
 }
 .empty {
@@ -213,6 +214,11 @@ button {
   padding: 6px 12px 6px 4px;
   background: var(--subtle);
   border-bottom: 1px solid var(--border);
+}
+/* The path in the font of the code, not in bold. */
+.file-header .path {
+  font-family: ui-monospace, monospace;
+  font-weight: normal;
 }
 table {
   width: 100%;
@@ -420,6 +426,15 @@ tr.composer .actions {
 }
 .file-header .progress {
   margin-left: 0;
+}
+/* The reviewed part (--percent) of the change lines, clockwise from the top. */
+.progress .pie {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  vertical-align: middle;
+  background: conic-gradient(var(--reviewed) calc(var(--percent) * 1%), var(--border) 0);
 }
 .file-header .viewed {
   margin-left: auto;

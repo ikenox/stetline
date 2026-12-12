@@ -62,8 +62,14 @@ const expand = (path: string) =>
     .getByRole('button', { name: 'Expand file' })
     .click();
 
-const fileProgress = (path: string): Promise<string | null> =>
-  page.locator('nav.files button', { hasText: path }).locator('.progress').textContent();
+/** A file's progress in the file list as `reviewed/total`, from its tooltip. */
+const fileProgress = async (path: string): Promise<string | undefined> => {
+  const title = await page
+    .locator('nav.files button', { hasText: path })
+    .locator('.progress')
+    .getAttribute('title');
+  return title?.replace(/ lines reviewed$/, '');
+};
 
 describe('Web UI', { timeout: 30_000 }, () => {
   test('REQ-WEB-DIFF-VIEW: shows two line-number columns, colored changes and full hunk headers', async () => {
@@ -126,6 +132,14 @@ describe('Web UI', { timeout: 30_000 }, () => {
         return top >= 0 && bottom <= window.innerHeight;
       }),
     ).resolves.toBe(true);
+
+    // The progress is a pie, read out in percent.
+    const pie = page.locator('.file-header', { hasText: 'a.ts' }).locator('.progress [role=img]');
+    await expect(pie.getAttribute('aria-label')).resolves.toBe('0% reviewed');
+    await row('del', 'a2').click({ modifiers: ['ControlOrMeta'] });
+    await expect.poll(() => pie.getAttribute('aria-label')).toBe('50% reviewed');
+    await row('add', 'A2').click({ modifiers: ['ControlOrMeta'] });
+    await expect.poll(() => pie.getAttribute('aria-label')).toBe('100% reviewed');
   });
 
   test('REQ-WEB-FILE-NAV-LAYOUT: collapses and resizes the file tree, and keeps both on reload', async () => {

@@ -6,7 +6,7 @@ import { api } from './api';
 import { blockAt } from './block';
 import { CommentsPanel } from './comments-panel';
 import type { ClickKind, CommentRange } from './diff-view';
-import { DiffView, isDone, LineStat } from './diff-view';
+import { DiffView, isDone, LineStat, Progress } from './diff-view';
 import { createFileTreeLayout } from './file-tree-layout';
 
 const TARGETS: readonly { readonly label: string; readonly target: Target }[] = [
@@ -387,9 +387,7 @@ export const App = () => {
                   onClick={() => scrollToFile(index())}
                 >
                   <span class="path">{file.path}</span>
-                  <span class="progress">
-                    {file.progress.reviewed}/{file.progress.total}
-                  </span>
+                  <Progress progress={file.progress} />
                 </button>
               )}
             </For>

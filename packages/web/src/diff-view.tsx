@@ -88,6 +88,35 @@ const sideRequest = (
   return lines === 0 ? undefined : { revision, path, lines, language };
 };
 
+/**
+ * How much of a file is reviewed, as a pie read out as `38% reviewed`. A partly reviewed file is
+ * never 0% or 100%. The counts are in the tooltip. A file without change lines has no pie.
+ */
+export const Progress = (props: { readonly progress: FileSummary['progress'] }) => {
+  const percent = () => {
+    const { reviewed, total } = props.progress;
+    if (reviewed === 0 || reviewed === total) {
+      return reviewed === 0 ? 0 : 100;
+    }
+    return Math.min(99, Math.max(1, Math.floor((reviewed / total) * 100)));
+  };
+  return (
+    <span
+      class="progress"
+      title={`${props.progress.reviewed}/${props.progress.total} lines reviewed`}
+    >
+      <Show when={props.progress.total > 0}>
+        <span
+          class="pie"
+          role="img"
+          aria-label={`${percent()}% reviewed`}
+          style={{ '--percent': percent() }}
+        />
+      </Show>
+    </span>
+  );
+};
+
 /** How many lines a diff adds and deletes, as `+3 -1`, leaving out a side that is 0. */
 export const LineStat = (props: { readonly additions: number; readonly deletions: number }) => (
   <span class="line-stat" aria-label={`${props.additions} additions, ${props.deletions} deletions`}>
@@ -225,9 +254,7 @@ export const DiffView = (props: Props) => {
         </button>
         <span class="path">{props.file.path}</span>
         <LineStat additions={props.file.additions} deletions={props.file.deletions} />
-        <span class="progress">
-          {props.file.progress.reviewed}/{props.file.progress.total}
-        </span>
+        <Progress progress={props.file.progress} />
         <label class="viewed">
           <input
             type="checkbox"
