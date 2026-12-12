@@ -82,27 +82,6 @@ button {
 .toolbar .brand {
   margin-right: 4px;
 }
-.toolbar .targets {
-  display: flex;
-}
-.toolbar .targets button {
-  border-radius: 0;
-  color: var(--muted);
-}
-.toolbar .targets button + button {
-  border-left: none;
-}
-.toolbar .targets button:first-child {
-  border-radius: 6px 0 0 6px;
-}
-.toolbar .targets button:last-child {
-  border-radius: 0 6px 6px 0;
-}
-.toolbar .targets button[aria-pressed='true'] {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: #ffffff;
-}
 .toolbar .refresh {
   padding: 2px 8px;
 }
