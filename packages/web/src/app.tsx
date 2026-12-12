@@ -88,6 +88,9 @@ export const App = () => {
       setState('review', reconcile(next));
       batch(() => {
         for (const change of changes) {
+          // A mark changes the file's state, which undoes opening or closing it by hand: a file
+          // reviewed again collapses even if it was opened by hand before.
+          setChosen(change.file, undefined);
           if (reviewed[change.file] === undefined) {
             continue;
           }

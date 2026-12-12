@@ -174,6 +174,13 @@ describe('Web UI', { timeout: 30_000 }, () => {
     await page.locator('tr.add.reviewed', { hasText: 'b1' }).waitFor();
     await header.getByRole('button', { name: 'Collapse file' }).click();
     await row('add', 'b1').waitFor({ state: 'detached' });
+
+    // A file opened by hand collapses again once it is cleared and reviewed again.
+    await header.getByRole('button', { name: 'Expand file' }).click();
+    await row('add', 'b1').click();
+    await page.locator('tr.add:not(.reviewed)', { hasText: 'b1' }).waitFor();
+    await row('add', 'b1').click();
+    await row('add', 'b1').waitFor({ state: 'detached' });
   });
 
   test('REQ-WEB-CLICK: toggles a whole hunk on a click on its rows or header', async () => {
