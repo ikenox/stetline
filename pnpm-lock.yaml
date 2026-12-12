@@ -24,9 +24,6 @@ catalogs:
     oxlint-tsgolint:
       specifier: ^7.0.2007
       version: 7.0.2008
-    rolldown:
-      specifier: ~1.2.18
-      version: 1.2.19
     srvx:
       specifier: ^1.0.8
       version: 1.0.8
@@ -122,9 +119,6 @@ importers:
       kaiko:
         specifier: workspace:*
         version: link:../cli
-      rolldown:
-        specifier: 'catalog:'
-        version: 1.2.19
       tsx:
         specifier: 'catalog:'
         version: 4.23.15

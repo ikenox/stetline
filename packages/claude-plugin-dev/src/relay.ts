@@ -4,18 +4,19 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { CallToolResultSchema } from '@modelcontextprotocol/sdk/types.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
-import { OPEN, TAKE_FEEDBACK } from 'kaiko/src/mcp-tools';
+import { OPEN, TAKE_FEEDBACK } from 'kaiko/src/mcp-tools.ts';
 import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 
-// The kaiko-dev plugin's MCP server, for developing Kaiko. Claude Code starts a plugin's MCP server
-// from the copy it made of the plugin when it installed it, even for a session in a worktree, so
-// this server cannot be the working tree's code itself (it runs bundled: src/bundle.ts). It offers the same tools as `kaiko mcp` and relays them: kaiko_open starts
-// the working tree's own `kaiko mcp --dev` (again on each call, so that a changed app server is
-// picked up, at the same URL) and passes the call on; kaiko_take_feedback hands over the feedback of all of them.
+// The kaiko-dev plugin's MCP server, for developing Kaiko. Claude Code starts the plugin's MCP
+// server from the plugin's folder (its installed copy, or the marketplace's checkout), not from the
+// session's worktree; the launcher there (src/launch.js) starts this file, from its source, in the
+// working tree the MCP server is started in. It offers the same tools as `kaiko mcp` and relays them: kaiko_open starts the working
+// tree's own `kaiko mcp --dev` (again on each call, so that a changed app server is picked up, at
+// the same URL) and passes the call on; kaiko_take_feedback hands over the feedback of all of them.
 //
 // It runs the working tree's code: use it on a branch whose code you trust.
 
