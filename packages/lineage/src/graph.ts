@@ -109,7 +109,16 @@ export const buildGraph = async (input: GraphInput): Promise<Graph> => {
     }
   }
 
-  // Snapshot parents: HEAD first, then the previous snapshot observed on the same HEAD.
+  // Snapshot parents: HEAD first, then the snapshot observed on the same HEAD just before the
+  // first observation of this one. A state can be observed again later (A, B, A), and the records
+  // of one state are one vertex; taking the parent of its first observation keeps the graph acyclic.
+  const firstObservation = new Map<string, SnapshotRecord>();
+  for (const snapshot of input.snapshots) {
+    const id = snapshotId(snapshot);
+    if (!firstObservation.has(id)) {
+      firstObservation.set(id, snapshot);
+    }
+  }
   const pending = [...neededSnapshots.values()];
   const added = new Set<string>();
   const known = new Set([...commitIds, ...ordered.order]);
@@ -126,8 +135,9 @@ export const buildGraph = async (input: GraphInput): Promise<Graph> => {
     const edges: ParentEdge[] = [
       { parent: snapshot.head, diff: await input.localDiff(snapshot.head, snapshot.tree) },
     ];
+    const first = firstObservation.get(id) ?? snapshot;
     const previousOnHead = input.snapshots
-      .filter((candidate) => candidate.head === snapshot.head && candidate.seq < snapshot.seq)
+      .filter((candidate) => candidate.head === snapshot.head && candidate.seq < first.seq)
       .at(-1);
     if (previousOnHead !== undefined) {
       edges.push({
