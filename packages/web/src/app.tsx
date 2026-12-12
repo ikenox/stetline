@@ -12,10 +12,12 @@ import { createFileTreeLayout } from './file-tree-layout';
 import type { ThreadActions } from './thread';
 import { Unresolved } from './thread';
 
-const TARGETS: readonly { readonly label: string; readonly target: Target }[] = [
-  { label: 'Branch changes', target: { kind: 'local', mode: 'mainline' } },
-  { label: 'Uncommitted changes', target: { kind: 'local', mode: 'head' } },
-];
+/**
+ * The target the Web UI shows (REQ-WEB-TARGET): the branch's changes with the uncommitted ones. Lines
+ * reviewed before stay reviewed, so the uncommitted changes stand out in it without a view of
+ * their own.
+ */
+const BRANCH: Target = { kind: 'local', mode: 'mainline' };
 
 const sameTarget = (a: Target, b: Target): boolean => JSON.stringify(a) === JSON.stringify(b);
 
@@ -331,7 +333,17 @@ export const App = () => {
       setComposing({ file, first: row, last: row });
     }
   };
-  void run(() => api.review.get(), { reload: true });
+  // The app server keeps the target it last opened; one with only the uncommitted changes, opened
+  // by a Web UI that still offered it, has no way back here, so the branch's changes are opened.
+  void run(
+    async () => {
+      const shown = await api.review.get();
+      return shown.target.kind === 'local' && shown.target.mode === 'head'
+        ? api.review.open({ target: BRANCH })
+        : shown;
+    },
+    { reload: true },
+  );
 
   // Reads the review again when the comments change apart from this page's own calls, e.g. when
   // the agent replies (REQ-WEB-COMMENT-THREAD). A broken stream is opened again after a while.
@@ -369,22 +381,6 @@ export const App = () => {
           ☰
         </button>
         <strong class="brand">Kaiko</strong>
-        <div class="targets" role="group" aria-label="Changes to review" title={review()?.label}>
-          <For each={TARGETS}>
-            {(choice) => (
-              <button
-                type="button"
-                aria-pressed={isShown(choice.target)}
-                onClick={() => {
-                  window.scrollTo({ top: 0 });
-                  void run(() => api.review.open({ target: choice.target }), { reload: true });
-                }}
-              >
-                {choice.label}
-              </button>
-            )}
-          </For>
-        </div>
         <button
           type="button"
           class="refresh"
@@ -394,8 +390,8 @@ export const App = () => {
         >
           ↻
         </button>
-        {/* The buttons name the usual targets; spell out only one they do not, such as a commit. */}
-        <Show when={review() !== undefined && !TARGETS.some((choice) => isShown(choice.target))}>
+        {/* Spell out a target other than the branch's changes, such as a commit opened elsewhere. */}
+        <Show when={review() !== undefined && !isShown(BRANCH)}>
           <span class="label">{review()?.label}</span>
         </Show>
         <Show when={review()}>

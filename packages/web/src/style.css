@@ -82,27 +82,6 @@ button {
 .toolbar .brand {
   margin-right: 4px;
 }
-.toolbar .targets {
-  display: flex;
-}
-.toolbar .targets button {
-  border-radius: 0;
-  color: var(--muted);
-}
-.toolbar .targets button + button {
-  border-left: none;
-}
-.toolbar .targets button:first-child {
-  border-radius: 6px 0 0 6px;
-}
-.toolbar .targets button:last-child {
-  border-radius: 0 6px 6px 0;
-}
-.toolbar .targets button[aria-pressed='true'] {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: #ffffff;
-}
 .toolbar .refresh {
   padding: 2px 8px;
 }
@@ -377,8 +356,9 @@ tr.composing td {
 }
 tr.composer td,
 tr.comment td {
-  padding: 6px 12px;
+  padding: 6px 12px 6px 44px;
   background: var(--subtle);
+  line-height: normal;
 }
 .composer textarea {
   width: 100%;
@@ -391,15 +371,21 @@ tr.comment td {
   gap: 8px;
   margin-top: 4px;
 }
+/* A thread stands out from the code as a card, marked on its left in the accent color while it
+   is unresolved, and in a muted one once resolved. */
 .thread {
-  max-width: 72em;
-  padding: 6px 10px;
+  max-width: 72ch;
+  padding: 8px 12px;
   border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
   border-radius: 6px;
   background: var(--bg);
+  font-family: system-ui, sans-serif;
+  font-size: 14px;
+  line-height: 1.5;
 }
 .thread.resolved {
-  opacity: 0.75;
+  border-left-color: var(--muted);
 }
 .thread-summary {
   display: flex;
@@ -423,7 +409,7 @@ tr.comment td {
 }
 .thread-head {
   display: flex;
-  gap: 8px;
+  gap: 10px;
   align-items: baseline;
   margin-bottom: 4px;
 }
@@ -488,6 +474,7 @@ button.tag {
 .message p {
   flex: 1;
   margin: 0;
+  color: var(--fg);
   white-space: pre-wrap;
 }
 .thread .count,

@@ -87,9 +87,10 @@ describe('Web UI', { timeout: 30_000 }, () => {
   test('REQ-WEB-HIGHLIGHT: highlights a hunk in the context of the whole file', async () => {
     // The hunk starts inside a block comment that opens before it.
     const comment = ['/*', ...lines('x', 8), '*/'];
-    repo.commit('add c', { 'c.ts': [...comment, 'const y = 1;'] });
+    // c.ts is on the mainline, so that only the edit to it is a change of the branch.
+    repo.setMainline(repo.commit('add c', { 'c.ts': [...comment, 'const y = 1;'] }));
     repo.write({ 'c.ts': [...comment.slice(0, 6), 'X6', ...comment.slice(7), 'const y = 2;'] });
-    await page.getByRole('button', { name: 'Uncommitted changes' }).click();
+    await page.getByRole('button', { name: 'Refresh' }).click();
     await page.locator('.file-header', { hasText: 'c.ts' }).waitFor();
     await expect(page.locator('tr.hunk code').first().textContent()).resolves.toMatch(/^@@ -4,/);
     const tokenColor = (locator: Locator, text: string) =>
@@ -264,8 +265,7 @@ describe('Web UI', { timeout: 30_000 }, () => {
   test.todo('REQ-WEB-LINE-VISUAL: marks untrackable lines and does not let them be checked');
 
   test('REQ-WEB-REFRESH: shows edits to the working tree after reloading', async () => {
-    await page.getByRole('button', { name: 'Uncommitted changes' }).click();
-    await page.getByText('No changes.').waitFor();
+    await row('add', 'A2').waitFor();
     repo.write({ 'c.ts': ['c1'] });
     await page.getByRole('button', { name: 'Refresh' }).click();
     await row('add', 'c1').waitFor();
@@ -293,7 +293,7 @@ describe('Web UI', { timeout: 30_000 }, () => {
     const pageBackground = () =>
       page.locator('body').evaluate((element) => getComputedStyle(element).backgroundColor);
     repo.write({ 'e.ts': ['const e = 1;'] });
-    await page.getByRole('button', { name: 'Uncommitted changes' }).click();
+    await page.getByRole('button', { name: 'Refresh' }).click();
     const keyword = row('add', 'const e').locator('td.text span', { hasText: 'const' });
     await keyword.waitFor();
     const colorOf = () => keyword.evaluate((element) => getComputedStyle(element).color);
@@ -306,6 +306,17 @@ describe('Web UI', { timeout: 30_000 }, () => {
     expect(light.background).toBe('rgb(255, 255, 255)');
     expect(dark.background).not.toBe(light.background);
     expect(dark.keyword).not.toBe(light.keyword);
+  });
+
+  test('REQ-WEB-TARGET: shows the changes of the branch with the uncommitted ones, with no switch', async () => {
+    repo.write({ 'c.ts': ['c1'] });
+    await page.getByRole('button', { name: 'Refresh' }).click();
+    // A committed change of the branch and an uncommitted one, side by side.
+    await row('add', 'A2').waitFor();
+    await row('add', 'c1').waitFor();
+    await expect(page.getByRole('button', { name: 'Uncommitted changes' }).count()).resolves.toBe(
+      0,
+    );
   });
 
   test('REQ-WEB-WORKTREE: shows the working tree and its branch', async () => {
