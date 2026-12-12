@@ -183,8 +183,9 @@ export const Unresolved = (props: { readonly count: number }) => (
       aria-label={`${props.count} unresolved ${props.count === 1 ? 'comment' : 'comments'}`}
       title={`${props.count} unresolved ${props.count === 1 ? 'comment' : 'comments'}`}
     >
+      {/* A speech bubble, drawn as an outline. */}
       <svg viewBox="0 0 16 16" aria-hidden="true">
-        <path d="M2 3.5A1.5 1.5 0 0 1 3.5 2h9A1.5 1.5 0 0 1 14 3.5v6a1.5 1.5 0 0 1-1.5 1.5H7l-3 3v-3h-.5A1.5 1.5 0 0 1 2 9.5Z" />
+        <path d="M2.75 3.75a1.5 1.5 0 0 1 1.5-1.5h7.5a1.5 1.5 0 0 1 1.5 1.5v5.5a1.5 1.5 0 0 1-1.5 1.5H7.5l-3 2.75v-2.75h-.25a1.5 1.5 0 0 1-1.5-1.5Z" />
       </svg>
       {props.count}
     </span>
