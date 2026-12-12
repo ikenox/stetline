@@ -311,9 +311,6 @@ tr.reviewed {
 tr.untrackable td.mark {
   color: var(--warning);
 }
-tr.anchor td.mark {
-  box-shadow: inset 2px 0 0 var(--accent);
-}
 col.comment-col {
   width: 22px;
 }

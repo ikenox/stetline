@@ -5,7 +5,7 @@ import { createStore, reconcile } from 'solid-js/store';
 import { api } from './api';
 import { blockAt } from './block';
 import { CommentsPanel } from './comments-panel';
-import type { ClickKind, CommentRange } from './diff-view';
+import type { CommentRange } from './diff-view';
 import { DiffView, isDone, LineStat, Progress } from './diff-view';
 import { createFileTreeLayout } from './file-tree-layout';
 
@@ -27,8 +27,6 @@ export const App = () => {
   const [error, setError] = createSignal<string>();
   /** The file at the top of the view, highlighted in the file list. */
   const [current, setCurrent] = createSignal(0);
-  /** The row a shift-click extends a range from: the last row clicked without shift. */
-  const [anchor, setAnchor] = createSignal<{ readonly file: number; readonly row: number }>();
   /** The range a new comment is being written on: where the "+" was clicked, extended by shift. */
   const [composing, setComposing] = createSignal<{ readonly file: number } & CommentRange>();
 
@@ -61,7 +59,6 @@ export const App = () => {
     try {
       const next = await call();
       if (options.reload === true) {
-        setAnchor(undefined);
         setComposing(undefined);
         loading.clear();
         setDiffs(reconcile({}));
@@ -245,37 +242,16 @@ export const App = () => {
     }
   };
 
-  /**
-   * A click on a row toggles its block (rows between blank lines); a Cmd- or Ctrl-click on a
-   * change line toggles that line. Either makes the row the anchor, and a shift-click sets every
-   * change line from the anchor (in the same file) to the clicked line's new state.
-   */
-  const clickRow = (file: number, row: number, kind: ClickKind) => {
+  /** A click on a row toggles its block: the rows of its hunk between blank lines. */
+  const clickRow = (file: number, row: number) => {
     const rows = diffs[file]?.rows;
-    const from = anchor();
-    if (kind === 'block') {
-      setAnchor({ file, row });
-      const hunk = diffs[file]?.hunks.find(
-        (candidate) => row >= candidate.firstRow && row < candidate.firstRow + candidate.rowCount,
-      );
-      if (rows !== undefined && hunk !== undefined) {
-        const block = blockAt(rows, hunk, row);
-        toggleRows(file, block.first, block.last);
-      }
-      return;
+    const hunk = diffs[file]?.hunks.find(
+      (candidate) => row >= candidate.firstRow && row < candidate.firstRow + candidate.rowCount,
+    );
+    if (rows !== undefined && hunk !== undefined) {
+      const block = blockAt(rows, hunk, row);
+      toggleRows(file, block.first, block.last);
     }
-    if (rows?.[row]?.checkable !== true) {
-      return;
-    }
-    const reviewedNow = !isRowReviewed(file, row);
-    if (kind === 'range' && from !== undefined && from.file === file) {
-      const first = Math.min(from.row, row);
-      const last = Math.max(from.row, row);
-      void toggle(() => api.review.mark({ file, first, last, reviewed: reviewedNow }));
-      return;
-    }
-    setAnchor({ file, row });
-    void toggle(() => api.review.mark({ file, first: row, last: row, reviewed: reviewedNow }));
   };
 
   const startOrExtendComment = (file: number, row: number, shift: boolean) => {
@@ -419,13 +395,12 @@ export const App = () => {
                     revisions={review()?.revisions ?? { old: '', new: '' }}
                     diff={diffs[index()]}
                     isReviewed={(row) => isRowReviewed(index(), row)}
-                    anchorRow={anchor()?.file === index() ? anchor()?.row : undefined}
                     collapsed={isCollapsed(index())}
                     onCollapsedChange={(collapsed) =>
                       setChosen(index(), { collapsed, done: isDone(file) })
                     }
                     onFileToggle={() => toggleFile(index())}
-                    onRowClick={(row, kind) => clickRow(index(), row, kind)}
+                    onRowClick={(row) => clickRow(index(), row)}
                     onHunkToggle={(hunk) => toggleHunk(index(), hunk)}
                     comments={commentsOf(index())}
                     composing={composing()?.file === index() ? composing() : undefined}

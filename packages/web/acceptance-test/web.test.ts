@@ -134,11 +134,13 @@ describe('Web UI', { timeout: 30_000 }, () => {
     ).resolves.toBe(true);
 
     // The progress is a pie, read out in percent.
-    const pie = page.locator('.file-header', { hasText: 'a.ts' }).locator('.progress [role=img]');
+    repo.write({ 'e.ts': ['e1', '', 'e2', 'e3'] });
+    await page.getByRole('button', { name: 'Refresh' }).click();
+    const pie = page.locator('.file-header', { hasText: 'e.ts' }).locator('.progress [role=img]');
     await expect(pie.getAttribute('aria-label')).resolves.toBe('0% reviewed');
-    await row('del', 'a2').click({ modifiers: ['ControlOrMeta'] });
+    await row('add', 'e1').click();
     await expect.poll(() => pie.getAttribute('aria-label')).toBe('50% reviewed');
-    await row('add', 'A2').click({ modifiers: ['ControlOrMeta'] });
+    await row('add', 'e2').click();
     await expect.poll(() => pie.getAttribute('aria-label')).toBe('100% reviewed');
   });
 
@@ -219,34 +221,14 @@ describe('Web UI', { timeout: 30_000 }, () => {
     await expect.poll(() => fileProgress('a.ts')).toBe('2/2');
   });
 
-  test('REQ-WEB-CLICK: toggles a line on a Cmd- or Ctrl-click and a range on shift-click', async () => {
-    await row('del', 'a2').click({ modifiers: ['ControlOrMeta'] });
-    await page.locator('tr.del.reviewed', { hasText: 'a2' }).waitFor();
-    await expect(fileProgress('a.ts')).resolves.toBe('1/2');
-
-    await row('del', 'a2').click({ modifiers: ['ControlOrMeta'] });
-    await page.locator('tr.del:not(.reviewed)', { hasText: 'a2' }).waitFor();
-
-    await row('del', 'a2').click({ modifiers: ['ControlOrMeta'] });
-    await row('add', 'A2').click({ modifiers: ['Shift'] });
-    await expect.poll(() => fileProgress('a.ts')).toBe('2/2');
-  });
-
-  test('REQ-WEB-CLICK: a shift-click whose anchor is in another file toggles only that line', async () => {
-    await row('add', 'A2').click({ modifiers: ['ControlOrMeta'] });
-    await page.locator('tr.add.reviewed', { hasText: 'A2' }).waitFor();
-    await page.locator('nav.files button', { hasText: 'b.ts' }).click();
-    await row('add', 'b1').click({ modifiers: ['Shift'] });
-    await expect.poll(() => fileProgress('b.ts')).toBe('1/1');
-    await expect(fileProgress('a.ts')).resolves.toBe('1/2');
-  });
-
   test('REQ-WEB-LINE-VISUAL: marks reviewed lines and leaves the others plain', async () => {
-    await row('add', 'A2').click({ modifiers: ['ControlOrMeta'] });
-    const reviewed = page.locator('tr.add.reviewed', { hasText: 'A2' });
+    repo.write({ 'e.ts': ['e1', '', 'e2'] });
+    await page.getByRole('button', { name: 'Refresh' }).click();
+    await row('add', 'e1').click();
+    const reviewed = page.locator('tr.add.reviewed', { hasText: 'e1' });
     await reviewed.waitFor();
     await expect(reviewed.locator('td.mark').textContent()).resolves.toBe('✓');
-    await expect(row('del', 'a2').locator('td.mark').textContent()).resolves.toBe('');
+    await expect(row('add', 'e2').locator('td.mark').textContent()).resolves.toBe('');
     await expect(
       reviewed.evaluate((element) => getComputedStyle(element).opacity),
     ).resolves.not.toBe('1');

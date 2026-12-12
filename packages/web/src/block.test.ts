@@ -67,6 +67,18 @@ describe('blockAt', () => {
     expect(blockAt(rows, whole, 4)).toEqual({ first: 4, last: 4 });
   });
 
+  test('gives a blank line added after unchanged code the change after it', () => {
+    const rows = rowsOf('});', '+', '+test(', '+});', '});');
+    const whole = hunkOf(rows);
+    expect(blockAt(rows, whole, 2)).toEqual({ first: 1, last: 4 });
+    expect(blockAt(rows, whole, 1)).toEqual({ first: 1, last: 4 });
+  });
+
+  test('gives blank lines after an unchanged blank line the change after them', () => {
+    const rows = rowsOf('a', '', '+', '+b');
+    expect(blockAt(rows, hunkOf(rows), 3)).toEqual({ first: 2, last: 3 });
+  });
+
   test('takes the whole hunk for a block without a change line', () => {
     const rows = rowsOf('a', 'b', '', '+c', '+d');
     expect(blockAt(rows, hunkOf(rows), 0)).toEqual({ first: 0, last: 4 });

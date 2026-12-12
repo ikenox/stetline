@@ -12,12 +12,6 @@ import { highlight, languageOf, sameRequest, tokensOfLine } from './highlight';
 /** Rows `first ..= last` of the file being commented on. */
 export type CommentRange = { readonly first: number; readonly last: number };
 
-/** How a row was clicked: with Shift to extend a range, with Cmd or Ctrl to pick one line. */
-export type ClickKind = 'block' | 'line' | 'range';
-
-const clickKind = (event: MouseEvent): ClickKind =>
-  event.shiftKey ? 'range' : event.metaKey || event.ctrlKey ? 'line' : 'block';
-
 /** Whether the click ended a text selection, which should not change the review. */
 const isSelecting = (): boolean => window.getSelection()?.isCollapsed === false;
 
@@ -29,8 +23,6 @@ type Props = {
   readonly diff: FileDiff | undefined;
   /** Whether a row is reviewed now (the rows carry the state they were loaded with). */
   readonly isReviewed: (row: number) => boolean;
-  /** The row a shift-click extends a range from, if it is in this file. */
-  readonly anchorRow: number | undefined;
   /** Comments placed on rows of this file. */
   readonly comments: readonly Comment[];
   /** The range a new comment is being written on, if it is in this file. */
@@ -40,7 +32,7 @@ type Props = {
   readonly onCollapsedChange: (collapsed: boolean) => void;
   /** Marks every change line of the file reviewed, or clears them all when all are. */
   readonly onFileToggle: () => void;
-  readonly onRowClick: (row: number, kind: ClickKind) => void;
+  readonly onRowClick: (row: number) => void;
   readonly onHunkToggle: (hunk: number) => void;
   readonly onCommentClick: (row: number, shift: boolean) => void;
   readonly onCommentAdd: (body: string) => void;
@@ -347,7 +339,6 @@ export const DiffView = (props: Props) => {
                             reviewed: props.isReviewed(index()),
                             untrackable: !row().trackable,
                             checkable: row().checkable,
-                            anchor: props.anchorRow === index(),
                             composing: inComposing(index()),
                             pointed: inPointed(index()),
                           }}
@@ -357,15 +348,9 @@ export const DiffView = (props: Props) => {
                               setPointed(blockAt(rows, hunk, index()));
                             }
                           }}
-                          onMouseDown={(event) => {
-                            // A shift-click extends a range of rows, not the text selection.
-                            if (event.shiftKey) {
-                              event.preventDefault();
-                            }
-                          }}
-                          onClick={(event) => {
+                          onClick={() => {
                             if (!isSelecting()) {
-                              props.onRowClick(index(), clickKind(event));
+                              props.onRowClick(index());
                             }
                           }}
                         >
