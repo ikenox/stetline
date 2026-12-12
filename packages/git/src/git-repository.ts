@@ -36,6 +36,14 @@ export const DIFF_ARGS = [
   '--unified=3',
 ] as const;
 
+/**
+ * How long a snapshot waits, in milliseconds between attempts, while another process holds the
+ * lock of Kaiko's index. A lock still held after that is reported, as it may be left behind.
+ */
+const INDEX_LOCK_RETRY_DELAYS = [50, 100, 200, 400, 800] as const;
+
+const isIndexLocked = (stderr: string): boolean => /kaiko-index\.lock'?: File exists/.test(stderr);
+
 const SNAPSHOT_REF_PREFIX = 'refs/kaiko/snapshots';
 
 /** The ref that keeps a snapshot reachable. */
@@ -46,6 +54,7 @@ export const snapshotRef = (snapshot: SnapshotRef): string =>
 export class GitRepository implements LocalRepository {
   readonly #runner: CommandRunner;
   readonly #cwd: string;
+  #snapshotting: Promise<unknown> = Promise.resolve();
 
   constructor(runner: CommandRunner, cwd: string) {
     this.#runner = runner;
@@ -113,16 +122,40 @@ export class GitRepository implements LocalRepository {
 
   /**
    * Writes the working tree as a tree object through an index of its own, so the person's index,
-   * branches and files stay untouched.
+   * branches and files stay untouched. Snapshots are taken one at a time, since they share that
+   * index; when another process holds its lock, the snapshot waits for it a little.
    */
-  async snapshot(): Promise<string> {
+  snapshot(): Promise<string> {
+    const taken = this.#snapshotting.then(() => this.#snapshot());
+    this.#snapshotting = taken.catch(() => undefined);
+    return taken;
+  }
+
+  async #snapshot(): Promise<string> {
     const root = await this.root();
     const indexPath = (
       await this.#git(['rev-parse', '--path-format=absolute', '--git-path', 'kaiko-index'])
     ).trim();
-    const env = { GIT_INDEX_FILE: indexPath };
-    await this.#git(['add', '--all', '--', '.'], { cwd: root, env });
-    return (await this.#git(['write-tree'], { cwd: root, env })).trim();
+    const options = { cwd: root, env: { GIT_INDEX_FILE: indexPath } };
+    await this.#gitWaitingForIndex(['add', '--all', '--', '.'], options);
+    return (await this.#gitWaitingForIndex(['write-tree'], options)).trim();
+  }
+
+  async #gitWaitingForIndex(
+    args: readonly string[],
+    options: { readonly cwd: string; readonly env: Readonly<Record<string, string>> },
+  ): Promise<string> {
+    for (const delay of INDEX_LOCK_RETRY_DELAYS) {
+      const result = await this.#run(args, options);
+      if (result.exitCode === 0) {
+        return result.stdout;
+      }
+      if (!isIndexLocked(result.stderr)) {
+        throw new GitCommandError(`git ${args.join(' ')} failed: ${result.stderr.trim()}`);
+      }
+      await new Promise((resolve) => setTimeout(resolve, delay));
+    }
+    return this.#git(args, options);
   }
 
   async retain(snapshot: SnapshotRef): Promise<void> {

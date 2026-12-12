@@ -63,23 +63,47 @@ describe('comments', () => {
 });
 
 describe('snapshots', () => {
+  const observe = async (worktree: string, tree: string, head: string, now: number) =>
+    store.observeSnapshot(worktree, { tree, head }, now);
+
   test('records snapshots in observation order per working tree', async () => {
-    const first = await store.addSnapshot('/w', { tree: 't1', head: 'h' }, 1);
-    const second = await store.addSnapshot('/w', { tree: 't2', head: 'h' }, 2);
-    await store.addSnapshot('/other', { tree: 't3', head: 'h' }, 3);
-    expect(second.seq).toBeGreaterThan(first.seq);
+    const first = await observe('/w', 't1', 'h', 1);
+    const second = await observe('/w', 't2', 'h', 2);
+    await observe('/other', 't3', 'h', 3);
+    expect([first.added, second.added]).toEqual([true, true]);
+    expect(second.snapshot.seq).toBeGreaterThan(first.snapshot.seq);
     expect(await store.snapshots('/w')).toEqual([
-      { seq: first.seq, tree: 't1', head: 'h', observedAt: 1 },
-      { seq: second.seq, tree: 't2', head: 'h', observedAt: 2 },
+      { seq: first.snapshot.seq, tree: 't1', head: 'h', observedAt: 1 },
+      { seq: second.snapshot.seq, tree: 't2', head: 'h', observedAt: 2 },
     ]);
   });
 
+  test('marks the last snapshot on the same HEAD observed again when the contents are the same', async () => {
+    const first = await observe('/w', 't1', 'h', 1);
+    await observe('/w', 't2', 'g', 2);
+    expect(await observe('/w', 't1', 'h', 3)).toEqual({
+      snapshot: { ...first.snapshot, observedAt: 3 },
+      added: false,
+    });
+    expect((await store.snapshots('/w')).map((s) => [s.tree, s.observedAt])).toEqual([
+      ['t1', 3],
+      ['t2', 2],
+    ]);
+  });
+
+  test('records contents again when they differ from the last snapshot on the same HEAD', async () => {
+    await observe('/w', 't1', 'h', 1);
+    await observe('/w', 't2', 'h', 2);
+    expect((await observe('/w', 't1', 'h', 3)).added).toBe(true);
+    expect((await store.snapshots('/w')).map((s) => s.tree)).toEqual(['t1', 't2', 't1']);
+  });
+
   test('prunes snapshots by their last observation and releases refs no one uses', async () => {
-    const kept = await store.addSnapshot('/w', { tree: 't1', head: 'h' }, 1);
-    await store.addSnapshot('/w', { tree: 't2', head: 'h' }, 1);
-    await store.addSnapshot('/w', { tree: 't3', head: 'h' }, 1);
-    await store.addSnapshot('/other', { tree: 't3', head: 'h' }, 100);
-    await store.touchSnapshot('/w', kept.seq, 100);
+    await observe('/w', 't1', 'g', 1);
+    await observe('/w', 't2', 'h', 1);
+    await observe('/w', 't3', 'h', 1);
+    await observe('/other', 't3', 'h', 100);
+    await observe('/w', 't1', 'g', 100);
     expect(await store.prune(50)).toEqual([{ tree: 't2', head: 'h' }]);
     expect((await store.snapshots('/w')).map((s) => s.tree)).toEqual(['t1']);
   });

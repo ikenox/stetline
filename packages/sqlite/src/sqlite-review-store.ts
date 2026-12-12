@@ -1,5 +1,6 @@
 import type { ReviewStore } from '@kaiko/application';
 import type { SnapshotRecord, SnapshotRef } from '@kaiko/lineage';
+import { observeWorkingTree } from '@kaiko/lineage';
 import type { Comment } from '@kaiko/review';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
@@ -155,29 +156,33 @@ export class SqliteReviewStore implements ReviewStore {
   }
 
   snapshots(worktree: string): Promise<SnapshotRecord[]> {
-    const rows = this.#db
-      .prepare('SELECT seq, tree, head, observed_at FROM snapshots WHERE worktree = ? ORDER BY seq')
-      .all(worktree);
-    return Promise.resolve(rows.map(toSnapshot));
+    return Promise.resolve(this.#snapshots(worktree));
   }
 
-  addSnapshot(worktree: string, snapshot: SnapshotRef, now: number): Promise<SnapshotRecord> {
-    const row = this.#db
-      .prepare(
-        'INSERT INTO snapshots (worktree, tree, head, observed_at) VALUES (?, ?, ?, ?) RETURNING seq, tree, head, observed_at',
-      )
-      .get(worktree, snapshot.tree, snapshot.head, now);
-    if (row === undefined) {
-      throw new Error('the snapshot was not recorded');
-    }
-    return Promise.resolve(toSnapshot(row));
-  }
-
-  touchSnapshot(worktree: string, seq: number, now: number): Promise<void> {
-    this.#db
-      .prepare('UPDATE snapshots SET observed_at = ? WHERE worktree = ? AND seq = ?')
-      .run(now, worktree, seq);
-    return Promise.resolve();
+  observeSnapshot(
+    worktree: string,
+    snapshot: SnapshotRef,
+    now: number,
+  ): Promise<{ readonly snapshot: SnapshotRecord; readonly added: boolean }> {
+    const result = this.#transaction(() => {
+      const observation = observeWorkingTree(this.#snapshots(worktree), snapshot);
+      if (observation.kind === 'same') {
+        this.#db
+          .prepare('UPDATE snapshots SET observed_at = ? WHERE seq = ?')
+          .run(now, observation.snapshot.seq);
+        return { snapshot: { ...observation.snapshot, observedAt: now }, added: false };
+      }
+      const row = this.#db
+        .prepare(
+          'INSERT INTO snapshots (worktree, tree, head, observed_at) VALUES (?, ?, ?, ?) RETURNING seq, tree, head, observed_at',
+        )
+        .get(worktree, snapshot.tree, snapshot.head, now);
+      if (row === undefined) {
+        throw new Error('the snapshot was not recorded');
+      }
+      return { snapshot: toSnapshot(row), added: true };
+    });
+    return Promise.resolve(result);
   }
 
   prune(limit: number): Promise<readonly SnapshotRef[]> {
@@ -195,6 +200,13 @@ export class SqliteReviewStore implements ReviewStore {
       return [...unique.values()].filter((ref) => stillUsed.get(ref.tree, ref.head) === undefined);
     });
     return Promise.resolve(released);
+  }
+
+  #snapshots(worktree: string): SnapshotRecord[] {
+    return this.#db
+      .prepare('SELECT seq, tree, head, observed_at FROM snapshots WHERE worktree = ? ORDER BY seq')
+      .all(worktree)
+      .map(toSnapshot);
   }
 
   #transaction<T>(body: () => T): T {

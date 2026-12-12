@@ -1,5 +1,5 @@
 import type { Ancestry, Commit, EdgeDiff, FileDiff, SnapshotRecord } from '@kaiko/lineage';
-import { snapshotId } from '@kaiko/lineage';
+import { observeWorkingTree, snapshotId } from '@kaiko/lineage';
 import { describe, expect, test } from 'vitest';
 
 import { DiffCache } from './diff-cache';
@@ -78,11 +78,14 @@ const setup = (
   };
   const store = {
     snapshots: () => Promise.resolve([...records]),
-    touchSnapshot: () => Promise.resolve(),
-    addSnapshot: (_worktree: string, ref: { tree: string; head: string }, now: number) => {
+    observeSnapshot: (_worktree: string, ref: { tree: string; head: string }, now: number) => {
+      const observation = observeWorkingTree(records, ref);
+      if (observation.kind === 'same') {
+        return Promise.resolve({ snapshot: observation.snapshot, added: false });
+      }
       const record = { ...ref, seq: records.length, observedAt: now };
       records.push(record);
-      return Promise.resolve(record);
+      return Promise.resolve({ snapshot: record, added: true });
     },
   };
   return { deps: { local, store }, records, diffCalls, head };

@@ -46,7 +46,7 @@ describe('SqliteReviewStore', () => {
   test('REQ-SQLITE-PERSIST: data survive closing and opening again', async () => {
     const store = SqliteReviewStore.open(path);
     await store.addReviewed(['a'], 1);
-    await store.addSnapshot('/w', { tree: 't', head: 'h' }, 1);
+    await store.observeSnapshot('/w', { tree: 't', head: 'h' }, 1);
     store.close();
     const reopened = SqliteReviewStore.open(path);
     try {

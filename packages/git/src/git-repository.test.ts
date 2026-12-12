@@ -1,3 +1,4 @@
+import { rmSync, writeFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 
 import { GitFixture, lines } from '../test-support/git-fixture';
@@ -95,6 +96,29 @@ describe('GitRepository', () => {
     repo.write({ 'a.ts': ['x'] });
     const first = await git.snapshot();
     expect(await git.snapshot()).toBe(first);
+  });
+
+  test('snapshots taken at once give the same tree', async () => {
+    repo.commit('one', { 'a.ts': ['a'] });
+    repo.write({ 'a.ts': ['x'] });
+    const trees = await Promise.all([git.snapshot(), git.snapshot(), git.snapshot()]);
+    expect(new Set(trees).size).toBe(1);
+  });
+
+  test('a snapshot waits while another process holds the lock of the index', async () => {
+    repo.commit('one', { 'a.ts': ['a'] });
+    repo.write({ 'a.ts': ['x'] });
+    const expected = await git.snapshot();
+    const lock = `${repo.git('rev-parse', '--absolute-git-dir')}/kaiko-index.lock`;
+    writeFileSync(lock, '');
+    setTimeout(() => rmSync(lock), 100);
+    expect(await git.snapshot()).toBe(expected);
+  });
+
+  test('a snapshot fails when the lock of the index is never released', async () => {
+    repo.commit('one', { 'a.ts': ['a'] });
+    writeFileSync(`${repo.git('rev-parse', '--absolute-git-dir')}/kaiko-index.lock`, '');
+    await expect(git.snapshot()).rejects.toThrow(/kaiko-index\.lock/);
   });
 
   test('readFile reads a file of a commit or a tree by its path from the root', async () => {
