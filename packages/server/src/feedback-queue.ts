@@ -1,18 +1,17 @@
 import type { FeedbackSink } from '@kaiko/application';
 
-export type Feedback = { readonly text: string; readonly mode: 'fill' | 'submit' };
+/**
+ * A message for the agent session. `mode` is always `submit` (send it as a prompt); it stays in
+ * the MCP tools' contract for adapters that also knew `fill`.
+ */
+export type Feedback = { readonly text: string; readonly mode: 'submit' };
 
 /** Feedback from the Web UI, kept until an adapter or an agent takes it. */
 export class FeedbackQueue implements FeedbackSink {
   #pending: Feedback[] = [];
   #waiters: (() => void)[] = [];
 
-  fill(text: string): Promise<void> {
-    this.#push({ text, mode: 'fill' });
-    return Promise.resolve();
-  }
-
-  submit(text: string): Promise<void> {
+  send(text: string): Promise<void> {
     this.#push({ text, mode: 'submit' });
     return Promise.resolve();
   }

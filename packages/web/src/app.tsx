@@ -9,6 +9,8 @@ import { CommentsPanel } from './comments-panel';
 import type { CommentRange } from './diff-view';
 import { DiffView, isDone, LineStat, Progress } from './diff-view';
 import { createFileTreeLayout } from './file-tree-layout';
+import type { ThreadActions } from './thread';
+import { Unresolved } from './thread';
 
 const TARGETS: readonly { readonly label: string; readonly target: Target }[] = [
   { label: 'Branch changes', target: { kind: 'local', mode: 'mainline' } },
@@ -236,10 +238,16 @@ export const App = () => {
     document.getElementById(`file-${file}`)?.scrollIntoView({ block: 'start' });
     setCurrent(file);
   };
+  /** The threads shown in a file: on its rows, or outdated ones written on it. */
   const commentsOf = (file: number) =>
-    (review()?.comments ?? []).filter(
-      (comment) => comment.location.kind === 'current' && comment.location.file === file,
-    );
+    (review()?.comments ?? []).filter((comment) => comment.location.file === file);
+  const unresolvedIn = (file: number) =>
+    commentsOf(file).filter((comment) => !comment.resolved).length;
+  const threadActions: ThreadActions = {
+    onReply: (id, body) => void run(() => api.comments.reply({ id, body })),
+    onResolve: (id, resolved) => void run(() => api.comments.resolve({ id, resolved })),
+    onDelete: (id) => void run(() => api.comments.delete({ id })),
+  };
   const isRowReviewed = (file: number, row: number) => reviewed[file]?.[row] ?? false;
 
   /**
@@ -325,6 +333,24 @@ export const App = () => {
   };
   void run(() => api.review.get(), { reload: true });
 
+  // Reads the review again when the comments change apart from this page's own calls, e.g. when
+  // the agent replies (REQ-WEB-COMMENT-THREAD). A broken stream is opened again after a while.
+  const following = new AbortController();
+  onCleanup(() => following.abort());
+  void (async () => {
+    while (!following.signal.aborted) {
+      try {
+        const changes = await api.comments.changes(undefined, { signal: following.signal });
+        for await (const _change of changes) {
+          await run(() => api.review.get());
+        }
+      } catch {
+        // The server went away or the stream broke: try again below.
+      }
+      await new Promise((resolve) => setTimeout(resolve, 2000));
+    }
+  })();
+
   const isShown = (target: Target): boolean => {
     const shown = review();
     return shown !== undefined && sameTarget(shown.target, target);
@@ -396,13 +422,7 @@ export const App = () => {
           )}
         </Show>
       </header>
-      <CommentsPanel
-        comments={review()?.comments ?? []}
-        files={review()?.files ?? []}
-        onSend={(mode) => void run(() => api.comments.submit({ mode }))}
-        onResend={(id, mode) => void run(() => api.comments.resend({ id, mode }))}
-        onDelete={(id) => void run(() => api.comments.delete({ id }))}
-      />
+      <CommentsPanel comments={review()?.comments ?? []} onGo={scrollToFile} {...threadActions} />
       <Show when={error()}>{(message) => <div class="error">{message()}</div>}</Show>
       <For each={review()?.errors ?? []}>{(message) => <div class="error">{message}</div>}</For>
       <div class="main">
@@ -421,6 +441,7 @@ export const App = () => {
                 >
                   <Progress progress={file.progress} />
                   <span class="path">{file.path}</span>
+                  <Unresolved count={unresolvedIn(index())} />
                 </button>
               )}
             </For>
@@ -486,7 +507,7 @@ export const App = () => {
                           );
                         }
                       }}
-                      onCommentDelete={(id) => void run(() => api.comments.delete({ id }))}
+                      {...threadActions}
                     />
                   </div>
                 );

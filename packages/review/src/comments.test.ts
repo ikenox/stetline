@@ -50,7 +50,8 @@ describe('createComment', () => {
       id: '1',
       anchors: ['c1', 'd2', 'a2'],
       body: 'why?',
-      state: 'draft',
+      resolved: false,
+      replies: [],
       origin: {
         path: 'f',
         oldLines: [1, 2],

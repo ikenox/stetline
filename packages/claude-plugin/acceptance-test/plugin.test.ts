@@ -5,7 +5,7 @@ import type { Engine } from 'claude-code/testing';
 const SERVER = 'plugin:kaiko:kaiko';
 const URL = 'http://127.0.0.1:4000/token/';
 
-type Feedback = { readonly text: string; readonly mode: 'fill' | 'submit' };
+type Feedback = { readonly text: string; readonly mode: 'submit' };
 
 /**
  * Stands in for the engine beneath the plugin: Kaiko's MCP server, which hands out `feedback`
@@ -92,17 +92,17 @@ test('REQ-PLUGIN-WORKTREE: /kaiko shows the working tree the session works in', 
   expect(seen.calls).toContainEqual({ tool: 'kaiko_open', args: { cwd: worktree } });
 });
 
-test('REQ-PLUGIN-FILL, REQ-PLUGIN-SUBMIT: feedback goes into the prompt box or is sent, as asked', async ($, on) => {
+test('REQ-PLUGIN-SUBMIT: each piece of feedback is sent to the session as a prompt', async ($, on) => {
   const clock = mock.clock(on);
   const seen = engine(on, {
     feedback: [
-      { text: 'into the box', mode: 'fill' },
-      { text: 'send it', mode: 'submit' },
+      { text: 'a comment', mode: 'submit' },
+      { text: 'a reply', mode: 'submit' },
     ],
   });
   await start($);
   await clock.advance(1000);
   expect(seen.calls[0]).toEqual({ tool: 'kaiko_take_feedback', args: { wait_seconds: 20 } });
-  expect(seen.filled).toEqual(['into the box']);
-  expect(seen.submitted).toEqual(['send it']);
+  expect(seen.submitted).toEqual(['a comment', 'a reply']);
+  expect(seen.filled).toEqual([]);
 });

@@ -1,7 +1,7 @@
 import type { DisplayedFile } from '@kaiko/lineage';
-import type { Comment, CommentLocation } from '@kaiko/review';
+import type { Comment, CommentLocation, Reply, ReplyAuthor } from '@kaiko/review';
 import { createComment, isOnBranch, locateComment } from '@kaiko/review';
-import { formatFeedback } from '@kaiko/review';
+import { formatComment, formatReply } from '@kaiko/review';
 import type { Progress, Reviewed } from '@kaiko/review';
 import { checkableKeys, markRows, fileProgress, setKeys } from '@kaiko/review';
 
@@ -21,6 +21,11 @@ export type Dependencies = {
 };
 
 export type CommentView = Comment & { readonly location: CommentLocation };
+
+/** There is no comment with the ID in the working tree. */
+export class CommentNotFoundError extends Error {
+  override readonly name = 'CommentNotFoundError';
+}
 
 /** The comments of the loaded target's working tree that belong to its checked-out branch. */
 const commentsOf = async (
@@ -138,7 +143,10 @@ export class ReviewSession {
     await this.#setReviewed(setKeys(this.#reviewed, keys, false));
   }
 
-  /** REQ-APP-COMMENT-RANGE: adds a draft comment on rows `first ..= last` of a file. */
+  /**
+   * Adds a comment on rows `first ..= last` of a file (REQ-APP-COMMENT-RANGE) and sends it at once
+   * (REQ-APP-COMMENT-SEND). Returns its ID.
+   */
   async addComment(fileIndex: number, first: number, last: number, body: string): Promise<string> {
     const now = await this.#deps.clock.now();
     const id = `${now.toString(36)}-${(this.#nextCommentId++).toString(36)}`;
@@ -153,42 +161,46 @@ export class ReviewSession {
     });
     this.#comments = [...this.#comments, comment];
     await this.#deps.store.saveComment(this.#loaded.worktree, comment, now);
+    await this.#deps.feedback.send(formatComment(this.#target, comment));
     return id;
   }
 
+  /**
+   * Adds a reply to a comment of the working tree, whichever branch it was written on
+   * (REQ-APP-COMMENT-THREAD). The reviewer's replies are sent to the agent; the agent's are not.
+   * Neither resolves the comment.
+   */
+  async reply(id: string, author: ReplyAuthor, body: string): Promise<void> {
+    const comment = (await this.#deps.store.comments(this.#loaded.worktree)).find(
+      (candidate) => candidate.id === id,
+    );
+    if (comment === undefined) {
+      throw new CommentNotFoundError(`there is no comment ${id} in ${this.#loaded.worktree}`);
+    }
+    const now = await this.#deps.clock.now();
+    const reply: Reply = { author, body, at: now };
+    await this.#deps.store.addReply(this.#loaded.worktree, id, reply, now);
+    this.#comments = await commentsOf(this.#deps, this.#loaded);
+    if (author === 'user') {
+      await this.#deps.feedback.send(formatReply(this.#target, comment, reply));
+    }
+  }
+
+  /** REQ-APP-COMMENT-RESOLVE: resolves a comment, or opens it again. */
+  async resolve(id: string, resolved: boolean): Promise<void> {
+    const comment = this.#comments.find((candidate) => candidate.id === id);
+    if (comment === undefined) {
+      throw new CommentNotFoundError(`there is no comment ${id} in ${this.#loaded.worktree}`);
+    }
+    const now = await this.#deps.clock.now();
+    await this.#deps.store.saveComment(this.#loaded.worktree, { ...comment, resolved }, now);
+    this.#comments = await commentsOf(this.#deps, this.#loaded);
+  }
+
+  /** REQ-APP-COMMENT-DELETE: deletes a comment with its replies. */
   async deleteComment(id: string): Promise<void> {
     this.#comments = this.#comments.filter((comment) => comment.id !== id);
     await this.#deps.store.deleteComment(this.#loaded.worktree, id);
-  }
-
-  /**
-   * Sends every draft comment as one message (REQ-APP-COMMENT-BATCH) to the prompt box
-   * (REQ-APP-COMMENT-SEND-MODE) or as a prompt (REQ-APP-COMMENT-SEND-MODE), then marks them sent
-   * (REQ-APP-COMMENT-SENT). Returns the number of comments sent.
-   */
-  async submitComments(mode: 'fill' | 'submit'): Promise<number> {
-    const drafts = this.#comments.filter((comment) => comment.state === 'draft');
-    if (drafts.length === 0) {
-      return 0;
-    }
-    await this.#send(mode, drafts);
-    const now = await this.#deps.clock.now();
-    const sent = new Set(drafts.map((comment) => comment.id));
-    this.#comments = this.#comments.map((comment) =>
-      sent.has(comment.id) ? { ...comment, state: 'sent' } : comment,
-    );
-    for (const comment of this.#comments.filter((candidate) => sent.has(candidate.id))) {
-      await this.#deps.store.saveComment(this.#loaded.worktree, comment, now);
-    }
-    return drafts.length;
-  }
-
-  /** REQ-APP-COMMENT-SENT: sends a comment again. */
-  async resendComment(id: string, mode: 'fill' | 'submit'): Promise<void> {
-    const comment = this.#comments.find((candidate) => candidate.id === id);
-    if (comment !== undefined) {
-      await this.#send(mode, [comment]);
-    }
   }
 
   /** Reloads the target, taking a new snapshot for local changes. */
@@ -200,16 +212,12 @@ export class ReviewSession {
     await this.#touchDisplayed(now);
   }
 
-  async #send(mode: 'fill' | 'submit', comments: readonly Comment[]): Promise<void> {
-    const text = formatFeedback(
-      { label: this.#loaded.label, worktree: this.#loaded.worktree, branch: this.#loaded.branch },
-      comments,
-    );
-    if (mode === 'fill') {
-      await this.#deps.feedback.fill(text);
-    } else {
-      await this.#deps.feedback.submit(text);
-    }
+  get #target() {
+    return {
+      label: this.#loaded.label,
+      worktree: this.#loaded.worktree,
+      branch: this.#loaded.branch,
+    };
   }
 
   #file(fileIndex: number): DisplayedFile {

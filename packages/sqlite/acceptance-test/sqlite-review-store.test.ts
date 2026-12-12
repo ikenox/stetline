@@ -10,7 +10,8 @@ const comment = (id: string): Comment => ({
   id,
   anchors: ['x'],
   body: 'b',
-  state: 'draft',
+  resolved: false,
+  replies: [],
   origin: { path: 'a.ts', oldLines: null, newLines: [1, 1], excerpt: [], state: 's' },
 });
 
@@ -90,5 +91,33 @@ describe('SqliteReviewStore', () => {
       check.prepare("SELECT json_extract(comment, '$.future') AS future FROM comments").get(),
     ).toEqual({ future: 'kept' });
     check.close();
+  });
+
+  test('REQ-SQLITE-COMPATIBLE: comments stay readable to versions that kept drafts, and theirs to this one', async () => {
+    const store = SqliteReviewStore.open(path);
+    await store.saveComment('/w', comment('1'), 1);
+    store.close();
+
+    // A version that kept drafts reads only comments whose state is draft or sent, and writes
+    // comments with a state and without the resolved field.
+    const older = new DatabaseSync(path);
+    expect(
+      older.prepare("SELECT json_extract(comment, '$.state') AS state FROM comments").get(),
+    ).toEqual({ state: 'sent' });
+    const { resolved: _resolved, replies: _replies, ...draft } = comment('2');
+    older
+      .prepare("INSERT INTO comments (worktree, id, comment, last_used) VALUES ('/w', '2', ?, 1)")
+      .run(JSON.stringify({ ...draft, state: 'draft' }));
+    older.close();
+
+    const reopened = SqliteReviewStore.open(path);
+    try {
+      expect(await reopened.comments('/w')).toMatchObject([
+        { id: '1', resolved: false, replies: [] },
+        { id: '2', resolved: false, replies: [] },
+      ]);
+    } finally {
+      reopened.close();
+    }
   });
 });

@@ -1,6 +1,14 @@
 import type { DisplayedFile, Row } from '@kaiko/lineage';
 
-export type CommentState = 'draft' | 'sent';
+/** Who wrote a reply: the reviewer in the Web UI, or the agent the comments were sent to. */
+export type ReplyAuthor = 'user' | 'agent';
+
+export type Reply = {
+  readonly author: ReplyAuthor;
+  readonly body: string;
+  /** When it was written, in milliseconds since the epoch. */
+  readonly at: number;
+};
 
 /** Where a comment was written, kept for showing outdated comments and for the feedback message. */
 export type CommentOrigin = {
@@ -17,6 +25,7 @@ export type CommentOrigin = {
   readonly branch?: string | null;
 };
 
+/** A comment and the replies to it: a thread, which only the reviewer resolves. */
 export type Comment = {
   readonly id: string;
   /**
@@ -25,8 +34,10 @@ export type Comment = {
    */
   readonly anchors: readonly (string | null)[];
   readonly body: string;
-  readonly state: CommentState;
   readonly origin: CommentOrigin;
+  readonly resolved: boolean;
+  /** In the order they were written. */
+  readonly replies: readonly Reply[];
 };
 
 export type CommentLocation =
@@ -61,7 +72,8 @@ export const createComment = (params: {
     id: params.id,
     anchors: rows.map((row) => row.anchor),
     body: params.body,
-    state: 'draft',
+    resolved: false,
+    replies: [],
     origin: {
       path: file.path,
       oldLines: lineSpan(rows.map((row) => row.oldLine)),

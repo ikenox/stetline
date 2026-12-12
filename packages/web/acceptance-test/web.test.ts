@@ -315,46 +315,113 @@ describe('Web UI', { timeout: 30_000 }, () => {
   });
 
   test.todo('REQ-WEB-LAYOUT: switches between unified and split layouts');
-  test('REQ-WEB-COMMENT: writes comments on a range, keeps them as drafts and sends them together', async () => {
-    const commentOn = (locator: Locator) =>
-      locator.getByRole('button', { name: 'Comment on this line' });
+  const commentOn = (locator: Locator) =>
+    locator.getByRole('button', { name: 'Comment on this line' });
+
+  /** Writes a comment on one row and waits for its thread; returns the comment's ID. */
+  const writeComment = async (locator: Locator, body: string): Promise<string> => {
+    await locator.hover();
+    await commentOn(locator).click();
+    await page.getByLabel('Comment', { exact: true }).fill(body);
+    await page.getByRole('button', { name: 'Comment', exact: true }).click();
+    await page.getByRole('group', { name: 'Comment thread' }).filter({ hasText: body }).waitFor();
+    const [feedback] = server.feedback.take();
+    return /Review comment (\S+) /.exec(feedback?.text ?? '')?.[1] ?? '';
+  };
+
+  test('REQ-WEB-COMMENT: writes a comment on a range and sends it at once', async () => {
     await row('del', 'a2').hover();
     await commentOn(row('del', 'a2')).click();
     await row('add', 'A2').hover();
     await commentOn(row('add', 'A2')).click({ modifiers: ['Shift'] });
     await page.getByLabel('Comment', { exact: true }).fill('Why rename a2?');
-    await page.getByRole('button', { name: 'Add comment' }).click();
+    await page.getByRole('button', { name: 'Comment', exact: true }).click();
     await page.locator('tr.comment', { hasText: 'Why rename a2?' }).waitFor();
+    const sent = server.feedback.take();
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.text).toContain('Why rename a2?');
 
     await row('context', 'a3').first().hover();
     await commentOn(row('context', 'a3').first()).click();
     await page.getByLabel('Comment', { exact: true }).fill('And this?');
     await page.getByLabel('Comment', { exact: true }).press('ControlOrMeta+Enter');
-    const panel = page.getByRole('region', { name: 'Comments' });
-    await panel.getByText('2 draft comments').waitFor();
-    expect(server.feedback.take()).toEqual([]);
-
-    await panel.getByRole('button', { name: 'Put in the prompt box' }).click();
-    await panel.getByText('0 draft comments').waitFor();
-    const [feedback, ...rest] = server.feedback.take();
-    expect(rest).toEqual([]);
-    expect(feedback?.mode).toBe('fill');
-    expect(feedback?.text).toContain('Why rename a2?');
-    expect(feedback?.text).toContain('And this?');
-    await expect(panel.locator('li.sent').count()).resolves.toBe(2);
+    await page.locator('tr.comment', { hasText: 'And this?' }).waitFor();
+    expect(server.feedback.take().map((feedback) => feedback.text)).toEqual([
+      expect.stringContaining('And this?'),
+    ]);
   });
 
-  test('REQ-WEB-COMMENT-DELETE: deletes a sent comment from the list', async () => {
-    await row('add', 'A2').hover();
-    await row('add', 'A2').getByRole('button', { name: 'Comment on this line' }).click();
-    await page.getByLabel('Comment', { exact: true }).fill('Sent and done');
-    await page.getByRole('button', { name: 'Add comment' }).click();
-    const panel = page.getByRole('region', { name: 'Comments' });
-    await panel.getByRole('button', { name: 'Put in the prompt box' }).click();
-    await panel.locator('li.sent').waitFor();
-    await panel.getByRole('button', { name: 'Delete' }).click();
-    await panel.waitFor({ state: 'detached' });
+  test("REQ-WEB-COMMENT-THREAD: shows replies under the comment, sends the reviewer's and shows the agent's at once", async () => {
+    const id = await writeComment(row('add', 'A2'), 'Why rename a2?');
+    const thread = page.getByRole('group', { name: 'Comment thread' });
+    await thread.getByRole('button', { name: 'Reply', exact: true }).click();
+    await thread.getByLabel('Reply').fill('Keep the old name');
+    await thread.getByLabel('Reply').press('ControlOrMeta+Enter');
+    await thread.locator('.message.user', { hasText: 'Keep the old name' }).waitFor();
+    expect(server.feedback.take().map((feedback) => feedback.text)).toEqual([
+      expect.stringContaining('Keep the old name'),
+    ]);
+
+    expect(await server.reply(id, 'Renamed it back.')).toBe(true);
+    await thread.locator('.message.agent', { hasText: 'Renamed it back.' }).waitFor();
+    await expect(thread.locator('.message .author').allTextContents()).resolves.toEqual([
+      'You',
+      'You',
+      'Agent',
+    ]);
   });
+
+  test('REQ-WEB-COMMENT-RESOLVE: resolves a thread into one line, opens it, and unresolves it', async () => {
+    await writeComment(row('add', 'A2'), 'Fix this');
+    const thread = page.getByRole('group', { name: 'Comment thread' });
+    await thread.getByRole('button', { name: 'Resolve', exact: true }).click();
+    await thread.locator('.thread-summary', { hasText: 'Fix this' }).click();
+    await thread.getByRole('button', { name: 'Unresolve', exact: true }).click();
+    await thread.getByRole('button', { name: 'Resolve', exact: true }).waitFor();
+  });
+
+  test('REQ-WEB-COMMENT-OUTDATED: shows an outdated thread at the top of its file with its rows', async () => {
+    await writeComment(row('add', 'A2'), 'Rename this');
+    repo.commit('rewrite', { 'a.ts': ['a1', 'B2', ...lines('a', 10).slice(2)], 'b.ts': ['b1'] });
+    await page.getByRole('button', { name: 'Refresh' }).click();
+    const outdated = page
+      .locator('.outdated-threads')
+      .getByRole('group', { name: 'Comment thread' });
+    await outdated.getByText('Outdated').waitFor();
+    await expect(outdated.locator('.excerpt').textContent()).resolves.toContain('+A2');
+    await outdated.getByRole('button', { name: 'Resolve', exact: true }).click();
+    await outdated.locator('.thread-summary').waitFor();
+  });
+
+  test('REQ-WEB-COMMENT-UNRESOLVED: counts unresolved threads in the file header, the file list and the comments', async () => {
+    await writeComment(row('add', 'A2'), 'first');
+    await writeComment(row('context', 'a3').first(), 'second');
+    const header = page.locator('.file-header', { hasText: 'a.ts' });
+    await header.getByRole('img', { name: '2 unresolved comments' }).waitFor();
+    await page
+      .locator('nav.files button', { hasText: 'a.ts' })
+      .getByRole('img', { name: '2 unresolved comments' })
+      .waitFor();
+    const panel = page.getByRole('region', { name: 'Comments' });
+    await panel.getByText('2 unresolved comments').waitFor();
+    await page
+      .getByRole('group', { name: 'Comment thread' })
+      .filter({ hasText: 'first' })
+      .getByRole('button', { name: 'Resolve', exact: true })
+      .click();
+    await header.getByRole('img', { name: '1 unresolved comment' }).waitFor();
+    await panel.getByText('1 unresolved comment').waitFor();
+  });
+
+  test('REQ-WEB-COMMENT-DELETE: deletes a thread', async () => {
+    await writeComment(row('add', 'A2'), 'Delete me');
+    await page
+      .getByRole('group', { name: 'Comment thread' })
+      .getByRole('button', { name: 'Delete' })
+      .click();
+    await page.getByRole('region', { name: 'Comments' }).waitFor({ state: 'detached' });
+  });
+
   test.todo('REQ-WEB-NO-ADAPTER: shows how to have the agent fetch comments without an adapter');
   test.todo('REQ-WEB-SESSION-ENDED: shows that the session ended and stops accepting input');
 });

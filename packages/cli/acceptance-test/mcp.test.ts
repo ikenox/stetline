@@ -91,7 +91,6 @@ describe('kaiko mcp', () => {
       new RPCLink({ url: `${await openUrl({ cwd: other })}rpc` }),
     );
     await api.comments.add({ file: 0, first: 0, last: 0, body: 'In the other tree' });
-    await api.comments.submit({ mode: 'submit' });
     const result = await client.callTool({
       name: 'kaiko_take_feedback',
       arguments: { wait_seconds: 0 },
@@ -106,12 +105,11 @@ describe('kaiko mcp', () => {
       name: 'kaiko_take_feedback',
       arguments: { wait_seconds: 20 },
     });
-    await api.comments.add({ file: 0, first: 1, last: 2, body: 'Why this change?' });
     const started = Date.now();
-    await api.comments.submit({ mode: 'fill' });
+    await api.comments.add({ file: 0, first: 1, last: 2, body: 'Why this change?' });
     const result = await waiting;
     expect(Date.now() - started).toBeLessThan(5_000);
-    expect(result.structuredContent).toMatchObject({ feedback: [{ mode: 'fill' }] });
+    expect(result.structuredContent).toMatchObject({ feedback: [{ mode: 'submit' }] });
     expect(JSON.stringify(result.structuredContent)).toContain('Why this change?');
   });
 
@@ -123,6 +121,42 @@ describe('kaiko mcp', () => {
     expect(result.structuredContent).toEqual({ feedback: [] });
   });
 
+  test("REQ-MCP-REPLY: kaiko_reply adds the agent's reply to the comment with the ID, without resolving it", async () => {
+    const api: ApiClient = createORPCClient(
+      new RPCLink({ url: `${await openUrl({ cwd: other })}rpc` }),
+    );
+    const added = await api.comments.add({ file: 0, first: 0, last: 0, body: 'Rename this' });
+    const id = added.comments.at(-1)?.id ?? '';
+    await client.callTool({ name: 'kaiko_take_feedback', arguments: { wait_seconds: 0 } });
+    const result = await client.callTool({
+      name: 'kaiko_reply',
+      arguments: { comment_id: id, body: 'Renamed it.' },
+    });
+    expect(result.isError).not.toBe(true);
+    const comment = (await api.review.get()).comments.find((shown) => shown.id === id);
+    expect(comment).toMatchObject({
+      resolved: false,
+      replies: [{ author: 'agent', body: 'Renamed it.' }],
+    });
+    // The agent's own reply is not sent back to it.
+    const taken = await client.callTool({
+      name: 'kaiko_take_feedback',
+      arguments: { wait_seconds: 0 },
+    });
+    expect(taken.structuredContent).toEqual({ feedback: [] });
+  });
+
+  test('REQ-MCP-REPLY: kaiko_reply reports a comment that does not exist', async () => {
+    await openUrl();
+    const result = await client.callTool({
+      name: 'kaiko_reply',
+      arguments: { comment_id: 'missing', body: 'x' },
+    });
+    expect(result.isError).toBe(true);
+  });
+
   test.todo('REQ-MCP-OPEN: chooses the target to show and opens the default browser on request');
-  test.todo('REQ-MCP-COMMENTS: returns draft and sent comments with their places and excerpts');
+  test.todo(
+    'REQ-MCP-COMMENTS: returns the comments with their places, excerpts, replies and whether they are resolved',
+  );
 });

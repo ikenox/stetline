@@ -1,4 +1,4 @@
-import { oc, type } from '@orpc/contract';
+import { eventIterator, oc, type } from '@orpc/contract';
 import type { ContractRouterClient } from '@orpc/contract';
 import { z } from 'zod';
 
@@ -58,11 +58,23 @@ export type RowChange = {
   readonly reviewed: boolean;
 };
 
+export type Reply = {
+  readonly author: 'user' | 'agent';
+  readonly body: string;
+  /** Milliseconds since the epoch. */
+  readonly at: number;
+};
+
+/** A comment and its replies: a thread. */
 export type Comment = {
   readonly id: string;
   readonly body: string;
-  readonly state: 'draft' | 'sent';
-  /** Where the commented rows are now, or `outdated` when they were rewritten. */
+  readonly resolved: boolean;
+  readonly replies: readonly Reply[];
+  /**
+   * Where the commented rows are now, or `outdated` when they were rewritten, with the file of the
+   * path it was written on if that file is in the diff.
+   */
   readonly location:
     | {
         readonly kind: 'current';
@@ -70,12 +82,13 @@ export type Comment = {
         readonly firstRow: number;
         readonly lastRow: number;
       }
-    | { readonly kind: 'outdated' };
-  /** Where the comment was written. */
+    | { readonly kind: 'outdated'; readonly file: number | null };
+  /** Where the comment was written, with the rows it was written on. */
   readonly origin: {
     readonly path: string;
     readonly oldLines: readonly [number, number] | null;
     readonly newLines: readonly [number, number] | null;
+    readonly excerpt: readonly { readonly kind: Row['kind']; readonly text: string }[];
   };
 };
 
@@ -114,7 +127,6 @@ export type ReviewChange = { readonly review: Review; readonly changes: readonly
 const review = type<Review>();
 const change = type<ReviewChange>();
 const fileDiff = type<FileDiff>();
-const sendMode = z.enum(['fill', 'submit']);
 const index = z.number().int().nonnegative();
 /** A full object name, whose content never changes. */
 const objectName = z.string().regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/);
@@ -150,9 +162,15 @@ export const contract = {
     add: base
       .input(z.object({ file: index, first: index, last: index, body: z.string().min(1) }))
       .output(review),
+    /** Adds a reply of the reviewer's, which is sent to the agent. */
+    reply: base.input(z.object({ id: z.string(), body: z.string().min(1) })).output(review),
+    resolve: base.input(z.object({ id: z.string(), resolved: z.boolean() })).output(review),
     delete: base.input(z.object({ id: z.string() })).output(review),
-    submit: base.input(z.object({ mode: sendMode })).output(review),
-    resend: base.input(z.object({ id: z.string(), mode: sendMode })).output(review),
+    /**
+     * An event each time the comments change apart from the Web UI's own calls, e.g. when the agent
+     * replies; the review is then to be read again.
+     */
+    changes: oc.output(eventIterator(z.object({}))),
   },
   source: {
     /**

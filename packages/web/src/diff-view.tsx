@@ -8,6 +8,8 @@ import { blockAt } from './block';
 import { hangingIndent } from './hanging-indent';
 import type { Highlighted, SourceRequest, Token } from './highlight';
 import { highlight, languageOf, sameRequest, tokensOfLine } from './highlight';
+import type { ThreadActions } from './thread';
+import { Composer, Thread, Unresolved } from './thread';
 
 /** Rows `first ..= last` of the file being commented on. */
 export type CommentRange = { readonly first: number; readonly last: number };
@@ -15,7 +17,7 @@ export type CommentRange = { readonly first: number; readonly last: number };
 /** Whether the click ended a text selection, which should not change the review. */
 const isSelecting = (): boolean => window.getSelection()?.isCollapsed === false;
 
-type Props = {
+type Props = ThreadActions & {
   readonly file: FileSummary;
   /** The commits or trees the diff is between, to read the file's sides from. */
   readonly revisions: { readonly old: string; readonly new: string };
@@ -23,7 +25,10 @@ type Props = {
   readonly diff: FileDiff | undefined;
   /** Whether a row is reviewed now (the rows carry the state they were loaded with). */
   readonly isReviewed: (row: number) => boolean;
-  /** Comments placed on rows of this file. */
+  /**
+   * The threads of this file: on its rows, and outdated ones written on it, which are shown at
+   * its top (REQ-WEB-COMMENT-OUTDATED).
+   */
   readonly comments: readonly Comment[];
   /** The range a new comment is being written on, if it is in this file. */
   readonly composing: CommentRange | undefined;
@@ -37,7 +42,6 @@ type Props = {
   readonly onCommentClick: (row: number, shift: boolean) => void;
   readonly onCommentAdd: (body: string) => void;
   readonly onCommentCancel: () => void;
-  readonly onCommentDelete: (id: string) => void;
 };
 
 /** Whether every change line of a file that has any is reviewed. */
@@ -185,68 +189,6 @@ const Code = (props: { readonly tokens: readonly Token[] | undefined; readonly t
   </Show>
 );
 
-const Composer = (props: {
-  readonly onAdd: (body: string) => void;
-  readonly onCancel: () => void;
-}) => {
-  const [body, setBody] = createSignal('');
-  const add = () => {
-    if (body().trim() !== '') {
-      props.onAdd(body());
-    }
-  };
-  return (
-    <tr class="composer">
-      <td colSpan={5}>
-        <textarea
-          aria-label="Comment"
-          rows={3}
-          value={body()}
-          onInput={(event) => setBody(event.currentTarget.value)}
-          onKeyDown={(event) => {
-            // Cmd- or Ctrl-Enter adds the comment, but not while an input method composes text.
-            if (event.key === 'Enter' && (event.metaKey || event.ctrlKey) && !event.isComposing) {
-              event.preventDefault();
-              add();
-            }
-          }}
-          ref={(element) => queueMicrotask(() => element.focus())}
-        />
-        <div class="actions">
-          <button
-            type="button"
-            disabled={body().trim() === ''}
-            title="Cmd+Enter or Ctrl+Enter"
-            onClick={add}
-          >
-            Add comment
-          </button>
-          <button type="button" onClick={() => props.onCancel()}>
-            Cancel
-          </button>
-        </div>
-      </td>
-    </tr>
-  );
-};
-
-const CommentRow = (props: {
-  readonly comment: Comment;
-  readonly onDelete: (id: string) => void;
-}) => (
-  <tr class="comment">
-    <td colSpan={5}>
-      <div classList={{ 'comment-box': true, sent: props.comment.state === 'sent' }}>
-        <span class="state">{props.comment.state === 'sent' ? 'Sent' : 'Draft'}</span>
-        <p>{props.comment.body}</p>
-        <button type="button" onClick={() => props.onDelete(props.comment.id)}>
-          Delete
-        </button>
-      </div>
-    </td>
-  </tr>
-);
-
 /** Whether Shift is held, which widens a click on a row to its whole hunk. */
 const [shiftHeld, setShiftHeld] = createSignal(false);
 const followShift = (event: KeyboardEvent) => setShiftHeld(event.shiftKey);
@@ -265,6 +207,13 @@ export const DiffView = (props: Props) => {
     props.comments.filter(
       (comment) => comment.location.kind === 'current' && comment.location.lastRow === row,
     );
+  const outdated = () => props.comments.filter((comment) => comment.location.kind === 'outdated');
+  const unresolved = () => props.comments.filter((comment) => !comment.resolved).length;
+  const actions: ThreadActions = {
+    onReply: (id, body) => props.onReply(id, body),
+    onResolve: (id, resolved) => props.onResolve(id, resolved),
+    onDelete: (id) => props.onDelete(id),
+  };
   /** The hunk header or the row under the pointer. */
   const [hovered, setHovered] = createSignal<{ readonly hunk: Hunk; readonly row?: number }>();
   /**
@@ -341,7 +290,13 @@ export const DiffView = (props: Props) => {
           {props.file.path}
         </span>
         <LineStat additions={props.file.additions} deletions={props.file.deletions} />
+        <Unresolved count={unresolved()} />
       </h2>
+      <Show when={!props.collapsed && outdated().length > 0}>
+        <div class="outdated-threads">
+          <For each={outdated()}>{(comment) => <Thread comment={comment} {...actions} />}</For>
+        </div>
+      </Show>
       <Show when={!props.collapsed}>
         <table style={{ '--line-digits': lineDigits() }} onMouseLeave={() => setHovered(undefined)}>
           <colgroup>
@@ -433,11 +388,24 @@ export const DiffView = (props: Props) => {
                         </tr>
                         <For each={commentsEndingAt(index())}>
                           {(comment) => (
-                            <CommentRow comment={comment} onDelete={props.onCommentDelete} />
+                            <tr class="comment">
+                              <td colSpan={5}>
+                                <Thread comment={comment} {...actions} />
+                              </td>
+                            </tr>
                           )}
                         </For>
                         <Show when={props.composing?.last === index()}>
-                          <Composer onAdd={props.onCommentAdd} onCancel={props.onCommentCancel} />
+                          <tr class="composer">
+                            <td colSpan={5}>
+                              <Composer
+                                label="Comment"
+                                action="Comment"
+                                onSend={props.onCommentAdd}
+                                onCancel={props.onCommentCancel}
+                              />
+                            </td>
+                          </tr>
                         </Show>
                       </>
                     );

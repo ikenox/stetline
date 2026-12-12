@@ -10,11 +10,16 @@ import type {
 } from '@kaiko/api';
 import { contract } from '@kaiko/api';
 import type { CommentView, Dependencies } from '@kaiko/application';
-import { readSource, ReviewSession, TargetUnavailableError } from '@kaiko/application';
+import {
+  CommentNotFoundError,
+  readSource,
+  ReviewSession,
+  TargetUnavailableError,
+} from '@kaiko/application';
 import { MainlineUnknownError } from '@kaiko/git';
 import type { DisplayedFile, DisplayedHunk } from '@kaiko/lineage';
 import { RowOutOfRangeError } from '@kaiko/review';
-import { implement, ORPCError } from '@orpc/server';
+import { EventPublisher, implement, ORPCError } from '@orpc/server';
 
 const DEFAULT_TARGET: Target = { kind: 'local', mode: 'mainline' };
 
@@ -80,21 +85,28 @@ const rowChanges = (
   return changes;
 };
 
+/** The index of the file at `path`, on either side, or -1. */
+const fileAt = (files: readonly DisplayedFile[], path: string): number =>
+  files.findIndex((file) => file.path === path || file.oldPath === path || file.newPath === path);
+
 const toComment = (comment: CommentView, files: readonly DisplayedFile[]): Comment => {
   const { location } = comment;
-  const file = location.kind === 'current' ? files.findIndex((f) => f.path === location.path) : -1;
+  const current = location.kind === 'current' ? fileAt(files, location.path) : -1;
+  const written = fileAt(files, comment.origin.path);
   return {
     id: comment.id,
     body: comment.body,
-    state: comment.state,
+    resolved: comment.resolved,
+    replies: comment.replies,
     location:
-      location.kind === 'current' && file !== -1
-        ? { kind: 'current', file, firstRow: location.firstRow, lastRow: location.lastRow }
-        : { kind: 'outdated' },
+      location.kind === 'current' && current !== -1
+        ? { kind: 'current', file: current, firstRow: location.firstRow, lastRow: location.lastRow }
+        : { kind: 'outdated', file: written === -1 ? null : written },
     origin: {
       path: comment.origin.path,
       oldLines: comment.origin.oldLines,
       newLines: comment.origin.newLines,
+      excerpt: comment.origin.excerpt,
     },
   };
 };
@@ -110,9 +122,14 @@ const toReview = (session: ReviewSession): Review => ({
   errors: session.errors,
 });
 
-/** The API of one app server: one review at a time, of the repository the server was started in. */
+/**
+ * The API of one app server: one review at a time, of the repository the server was started in;
+ * and the agent's way to reply to its comments.
+ */
 export const createReviewApi = (deps: Dependencies) => {
   let current: ReviewSession | undefined;
+  /** Tells open Web UIs that the comments changed apart from their own calls. */
+  const changes = new EventPublisher<{ comments: Record<string, never> }>();
 
   const os = implement(contract);
 
@@ -151,7 +168,38 @@ export const createReviewApi = (deps: Dependencies) => {
     };
   };
 
-  return os.router({
+  /** Runs a call on a comment, reporting an unknown comment as a bad request. */
+  const onComment = async (call: (reviewing: ReviewSession) => Promise<void>): Promise<Review> => {
+    const reviewing = await session();
+    try {
+      await call(reviewing);
+    } catch (error) {
+      if (error instanceof CommentNotFoundError) {
+        throw new ORPCError('NOT_FOUND', { message: error.message });
+      }
+      throw error;
+    }
+    return toReview(reviewing);
+  };
+
+  /**
+   * The agent's reply to a comment (REQ-MCP-REPLY). Returns false when the working tree has no
+   * comment with the ID.
+   */
+  const reply = async (id: string, body: string): Promise<boolean> => {
+    try {
+      await (await session()).reply(id, 'agent', body);
+    } catch (error) {
+      if (error instanceof CommentNotFoundError) {
+        return false;
+      }
+      throw error;
+    }
+    changes.publish('comments', {});
+    return true;
+  };
+
+  const router = os.router({
     review: {
       get: os.review.get.handler(async () => toReview(await session())),
       open: os.review.open.handler(async ({ input }) => toReview(await open(input.target))),
@@ -185,20 +233,19 @@ export const createReviewApi = (deps: Dependencies) => {
         await reviewing.addComment(input.file, input.first, input.last, input.body);
         return toReview(reviewing);
       }),
-      delete: os.comments.delete.handler(async ({ input }) => {
-        const reviewing = await session();
-        await reviewing.deleteComment(input.id);
-        return toReview(reviewing);
-      }),
-      submit: os.comments.submit.handler(async ({ input }) => {
-        const reviewing = await session();
-        await reviewing.submitComments(input.mode);
-        return toReview(reviewing);
-      }),
-      resend: os.comments.resend.handler(async ({ input }) => {
-        const reviewing = await session();
-        await reviewing.resendComment(input.id, input.mode);
-        return toReview(reviewing);
+      reply: os.comments.reply.handler(async ({ input }) =>
+        onComment((reviewing) => reviewing.reply(input.id, 'user', input.body)),
+      ),
+      resolve: os.comments.resolve.handler(async ({ input }) =>
+        onComment((reviewing) => reviewing.resolve(input.id, input.resolved)),
+      ),
+      delete: os.comments.delete.handler(async ({ input }) =>
+        onComment((reviewing) => reviewing.deleteComment(input.id)),
+      ),
+      changes: os.comments.changes.handler(async function* ({ signal }) {
+        for await (const _change of changes.subscribe('comments', { signal })) {
+          yield {};
+        }
       }),
     },
     source: {
@@ -207,4 +254,6 @@ export const createReviewApi = (deps: Dependencies) => {
       ),
     },
   });
+
+  return { router, reply };
 };

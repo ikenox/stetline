@@ -57,6 +57,7 @@ describe('the kaiko-dev relay', () => {
     const { tools } = await client.listTools();
     expect(tools.map((tool) => tool.name).toSorted()).toEqual([
       'kaiko_open',
+      'kaiko_reply',
       'kaiko_take_feedback',
     ]);
   });
@@ -70,14 +71,24 @@ describe('the kaiko-dev relay', () => {
 
     // The feedback sent from that Web UI comes through kaiko_take_feedback.
     const api: ApiClient = createORPCClient(new RPCLink({ url: `${url}rpc` }));
-    await api.comments.add({ file: 0, first: 1, last: 1, body: 'Through the relay' });
-    await api.comments.submit({ mode: 'fill' });
+    const added = await api.comments.add({ file: 0, first: 1, last: 1, body: 'Through the relay' });
     const taken = await client.callTool({
       name: 'kaiko_take_feedback',
       arguments: { wait_seconds: 20 },
     });
-    expect(taken.structuredContent).toMatchObject({ feedback: [{ mode: 'fill' }] });
+    expect(taken.structuredContent).toMatchObject({ feedback: [{ mode: 'submit' }] });
     expect(JSON.stringify(taken.structuredContent)).toContain('Through the relay');
+
+    // A reply through the relay reaches the comment.
+    const id = added.comments[0]?.id ?? '';
+    const replied = await client.callTool({
+      name: 'kaiko_reply',
+      arguments: { comment_id: id, body: 'Through the relay too' },
+    });
+    expect(replied.isError).not.toBe(true);
+    expect((await api.review.get()).comments[0]?.replies).toMatchObject([
+      { author: 'agent', body: 'Through the relay too' },
+    ]);
 
     // Opened again, it runs a new server of the working tree, at the same URL.
     const again = await client.callTool({ name: 'kaiko_open', arguments: { cwd: repo.dir } });

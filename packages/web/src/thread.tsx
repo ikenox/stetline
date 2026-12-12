@@ -1,0 +1,192 @@
+import type { Comment } from '@kaiko/api';
+import { createSignal, For, Show } from 'solid-js';
+
+export type ThreadActions = {
+  readonly onReply: (id: string, body: string) => void;
+  readonly onResolve: (id: string, resolved: boolean) => void;
+  readonly onDelete: (id: string) => void;
+};
+
+const SIGNS = { context: ' ', add: '+', del: '-' } as const;
+
+/** Where a comment was written, e.g. `src/a.ts:3-5`, by its new lines or else its old ones. */
+export const placeOf = (comment: Comment): string => {
+  const lines = comment.origin.newLines ?? comment.origin.oldLines;
+  const range =
+    lines === null ? '' : lines[0] === lines[1] ? `:${lines[0]}` : `:${lines[0]}-${lines[1]}`;
+  return `${comment.origin.path}${range}`;
+};
+
+/** A text box that sends its text with a button or Cmd/Ctrl-Enter. */
+export const Composer = (props: {
+  readonly label: string;
+  readonly action: string;
+  readonly onSend: (body: string) => void;
+  readonly onCancel: () => void;
+}) => {
+  const [body, setBody] = createSignal('');
+  const send = () => {
+    if (body().trim() !== '') {
+      props.onSend(body());
+      setBody('');
+    }
+  };
+  return (
+    <div class="composer">
+      <textarea
+        aria-label={props.label}
+        rows={3}
+        value={body()}
+        onInput={(event) => setBody(event.currentTarget.value)}
+        onKeyDown={(event) => {
+          // Cmd- or Ctrl-Enter sends, but not while an input method composes text.
+          if (event.key === 'Enter' && (event.metaKey || event.ctrlKey) && !event.isComposing) {
+            event.preventDefault();
+            send();
+          }
+        }}
+        ref={(element) => queueMicrotask(() => element.focus())}
+      />
+      <div class="actions">
+        <button
+          type="button"
+          disabled={body().trim() === ''}
+          title="Cmd+Enter or Ctrl+Enter"
+          onClick={send}
+        >
+          {props.action}
+        </button>
+        <button type="button" onClick={() => props.onCancel()}>
+          Cancel
+        </button>
+      </div>
+    </div>
+  );
+};
+
+/**
+ * A comment and its replies (REQ-WEB-COMMENT-THREAD), which the reviewer replies to, resolves and
+ * deletes. A resolved thread folds into one line (REQ-WEB-COMMENT-RESOLVE). With `standalone`, it
+ * is shown away from its rows, so it says where it was written and shows those rows.
+ */
+export const Thread = (
+  props: ThreadActions & { readonly comment: Comment; readonly standalone?: boolean },
+) => {
+  const [opened, setOpened] = createSignal(false);
+  const [replying, setReplying] = createSignal(false);
+  const outdated = () => props.comment.location.kind === 'outdated';
+  const folded = () => props.comment.resolved && !opened();
+  return (
+    <div
+      classList={{ thread: true, resolved: props.comment.resolved, outdated: outdated() }}
+      role="group"
+      aria-label="Comment thread"
+    >
+      <Show
+        when={!folded()}
+        fallback={
+          <button type="button" class="thread-summary" onClick={() => setOpened(true)}>
+            <span class="tag resolved">Resolved</span>
+            <Show when={outdated()}>
+              <span class="tag outdated">Outdated</span>
+            </Show>
+            <span class="summary">{props.comment.body.split('\n')[0]}</span>
+            <Show when={props.comment.replies.length > 0}>
+              <span class="count">
+                {props.comment.replies.length}{' '}
+                {props.comment.replies.length === 1 ? 'reply' : 'replies'}
+              </span>
+            </Show>
+          </button>
+        }
+      >
+        <Show when={props.standalone === true || outdated() || props.comment.resolved}>
+          <div class="thread-head">
+            <Show when={props.standalone === true || outdated()}>
+              <span class="place">{placeOf(props.comment)}</span>
+            </Show>
+            <Show when={outdated()}>
+              <span class="tag outdated">Outdated</span>
+            </Show>
+            <Show when={props.comment.resolved}>
+              <button type="button" class="tag resolved" onClick={() => setOpened(false)}>
+                Resolved
+              </button>
+            </Show>
+          </div>
+        </Show>
+        <Show when={props.standalone === true || outdated()}>
+          <pre class="excerpt">
+            <For each={props.comment.origin.excerpt}>
+              {(line) => (
+                <code class={line.kind}>
+                  {SIGNS[line.kind]}
+                  {line.text}
+                  {'\n'}
+                </code>
+              )}
+            </For>
+          </pre>
+        </Show>
+        <div class="message user">
+          <span class="author">You</span>
+          <p>{props.comment.body}</p>
+        </div>
+        <For each={props.comment.replies}>
+          {(reply) => (
+            <div classList={{ message: true, [reply.author]: true }}>
+              <span class="author">{reply.author === 'agent' ? 'Agent' : 'You'}</span>
+              <p>{reply.body}</p>
+            </div>
+          )}
+        </For>
+        <Show
+          when={replying()}
+          fallback={
+            <div class="thread-actions">
+              <button type="button" onClick={() => setReplying(true)}>
+                Reply
+              </button>
+              <button
+                type="button"
+                onClick={() => props.onResolve(props.comment.id, !props.comment.resolved)}
+              >
+                {props.comment.resolved ? 'Unresolve' : 'Resolve'}
+              </button>
+              <button type="button" class="delete" onClick={() => props.onDelete(props.comment.id)}>
+                Delete
+              </button>
+            </div>
+          }
+        >
+          <Composer
+            label="Reply"
+            action="Reply"
+            onSend={(body) => {
+              setReplying(false);
+              props.onReply(props.comment.id, body);
+            }}
+            onCancel={() => setReplying(false)}
+          />
+        </Show>
+      </Show>
+    </div>
+  );
+};
+
+/** The number of unresolved threads, as a speech bubble with the count (REQ-WEB-COMMENT-UNRESOLVED). */
+export const Unresolved = (props: { readonly count: number }) => (
+  <Show when={props.count > 0}>
+    <span
+      class="unresolved"
+      role="img"
+      aria-label={`${props.count} unresolved ${props.count === 1 ? 'comment' : 'comments'}`}
+      title={`${props.count} unresolved ${props.count === 1 ? 'comment' : 'comments'}`}
+    >
+      <svg viewBox="0 0 16 16" aria-hidden="true">
+        <path d="M2 3.5A1.5 1.5 0 0 1 3.5 2h9A1.5 1.5 0 0 1 14 3.5v6a1.5 1.5 0 0 1-1.5 1.5H7l-3 3v-3h-.5A1.5 1.5 0 0 1 2 9.5Z" />
+      </svg>
+      {props.count}
+    </span>
+  </Show>
+);

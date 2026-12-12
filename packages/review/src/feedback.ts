@@ -1,4 +1,4 @@
-import type { Comment } from './comments';
+import type { Comment, Reply } from './comments';
 
 /** A human-readable description of the reviewed target, e.g. a pull request or the working tree. */
 export type TargetDescription = {
@@ -8,6 +8,9 @@ export type TargetDescription = {
   /** The branch checked out in that working tree, or null when HEAD is detached. */
   readonly branch: string | null;
 };
+
+/** The MCP tool an agent replies to a comment with (REQ-MCP-REPLY). */
+const REPLY_TOOL = 'kaiko_reply';
 
 const MARKERS = { context: ' ', add: '+', del: '-' } as const;
 
@@ -22,38 +25,64 @@ const span = (lines: readonly [number, number] | null): string | null => {
 const describeState = (state: string): string =>
   state.startsWith('snapshot:') ? 'the working tree (uncommitted changes)' : `commit ${state}`;
 
-/**
- * Formats review comments as one feedback message (REQ-APP-COMMENT-BATCH, REQ-APP-COMMENT-FORMAT): for
- * the working tree and its branch, then for each comment, the file, the line ranges on both sides, the sign of the lines, an excerpt, the
- * reviewed state and the comment itself.
- */
-export const formatFeedback = (target: TargetDescription, comments: readonly Comment[]): string => {
-  const sections = comments.map((comment, index) => {
-    const { origin } = comment;
-    const lines = [
-      origin.newLines === null ? null : `new ${span(origin.newLines)}`,
-      origin.oldLines === null ? null : `old ${span(origin.oldLines)}`,
-    ]
-      .filter((part): part is string => part !== null)
-      .join(', ');
-    const excerpt = origin.excerpt.map((line) => `${MARKERS[line.kind]}${line.text}`).join('\n');
-    return [
-      `## ${index + 1}. ${origin.path} (${lines})`,
-      '',
-      `Reviewed state: ${describeState(origin.state)}`,
-      '',
-      '```diff',
-      excerpt,
-      '```',
-      '',
-      comment.body,
-    ].join('\n');
-  });
-  return [
-    `Review comments on ${target.label}, in the working tree ${target.worktree} (${
-      target.branch === null ? 'detached HEAD' : `branch ${target.branch}`
-    }). Please address each of them.`,
-    '',
-    sections.join('\n\n'),
-  ].join('\n');
+const describeWorktree = (target: TargetDescription): string =>
+  `in the working tree ${target.worktree} (${
+    target.branch === null ? 'detached HEAD' : `branch ${target.branch}`
+  })`;
+
+/** The file and the line ranges on both sides, e.g. `src/a.ts (new L2, old L2-L3)`. */
+const place = (comment: Comment): string => {
+  const { origin } = comment;
+  const lines = [
+    origin.newLines === null ? null : `new ${span(origin.newLines)}`,
+    origin.oldLines === null ? null : `old ${span(origin.oldLines)}`,
+  ]
+    .filter((part): part is string => part !== null)
+    .join(', ');
+  return `${origin.path} (${lines})`;
 };
+
+const howToReply = (comment: Comment): string =>
+  `When you have addressed it, or to answer it, reply with the ${REPLY_TOOL} tool (comment_id "${comment.id}"). Only the reviewer resolves it.`;
+
+/**
+ * Formats a review comment as the message sent for it (REQ-APP-COMMENT-SEND,
+ * REQ-APP-COMMENT-FORMAT): its ID, the working tree and its branch, the file, the line ranges on
+ * both sides, the sign of the lines, an excerpt, the reviewed state and the comment itself.
+ */
+export const formatComment = (target: TargetDescription, comment: Comment): string =>
+  [
+    `Review comment ${comment.id} on ${target.label}, ${describeWorktree(target)}. Please address it.`,
+    '',
+    `## ${place(comment)}`,
+    '',
+    `Reviewed state: ${describeState(comment.origin.state)}`,
+    '',
+    '```diff',
+    comment.origin.excerpt.map((line) => `${MARKERS[line.kind]}${line.text}`).join('\n'),
+    '```',
+    '',
+    comment.body,
+    '',
+    howToReply(comment),
+  ].join('\n');
+
+/**
+ * Formats the reviewer's reply to a comment as the message sent for it (REQ-APP-COMMENT-THREAD):
+ * which comment it continues, where that comment is, its body, and the reply.
+ */
+export const formatReply = (target: TargetDescription, comment: Comment, reply: Reply): string =>
+  [
+    `A reply to review comment ${comment.id} on ${target.label}, ${describeWorktree(target)}.`,
+    '',
+    `## ${place(comment)}`,
+    '',
+    comment.body
+      .split('\n')
+      .map((line) => `> ${line}`)
+      .join('\n'),
+    '',
+    reply.body,
+    '',
+    howToReply(comment),
+  ].join('\n');
