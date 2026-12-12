@@ -119,7 +119,13 @@ export const Thread = (
       <Show
         when={!folded()}
         fallback={
-          <button type="button" class="thread-summary" onClick={() => setOpened(true)}>
+          <button
+            type="button"
+            class="thread-summary"
+            aria-expanded="false"
+            onClick={() => setOpened(true)}
+          >
+            <Chevron />
             <span class="tag resolved">Resolved</span>
             <Show when={outdated()}>
               <span class="tag outdated">Outdated</span>
@@ -143,8 +149,15 @@ export const Thread = (
               <span class="tag outdated">Outdated</span>
             </Show>
             <Show when={props.comment.resolved}>
-              <button type="button" class="tag resolved" onClick={() => setOpened(false)}>
-                Resolved
+              <span class="tag resolved">Resolved</span>
+              <button
+                type="button"
+                class="hide"
+                aria-expanded="true"
+                onClick={() => setOpened(false)}
+              >
+                <Chevron />
+                Hide
               </button>
             </Show>
           </div>
@@ -207,6 +220,13 @@ export const Thread = (
     </div>
   );
 };
+
+/** Points right while a resolved thread is folded, and down while it is open. */
+const Chevron = () => (
+  <svg class="chevron" viewBox="0 0 10 10" aria-hidden="true">
+    <path d="M3 1.5 7.5 5 3 8.5Z" />
+  </svg>
+);
 
 /** The number of unresolved threads, as a speech bubble with the count (REQ-WEB-COMMENT-UNRESOLVED). */
 export const Unresolved = (props: { readonly count: number }) => (

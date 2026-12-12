@@ -382,10 +382,12 @@ describe('Web UI', { timeout: 30_000 }, () => {
     ]);
   });
 
-  test('REQ-WEB-COMMENT-RESOLVE: resolves a thread into one line, opens it, and unresolves it', async () => {
+  test('REQ-WEB-COMMENT-RESOLVE: resolves a thread into one line, opens and hides it, and unresolves it', async () => {
     await writeComment(row('add', 'A2'), 'Fix this');
     const thread = page.getByRole('group', { name: 'Comment thread' });
     await thread.getByRole('button', { name: 'Resolve', exact: true }).click();
+    await thread.locator('.thread-summary', { hasText: 'Fix this' }).click();
+    await thread.getByRole('button', { name: 'Hide', exact: true }).click();
     await thread.locator('.thread-summary', { hasText: 'Fix this' }).click();
     await thread.getByRole('button', { name: 'Unresolve', exact: true }).click();
     await thread.getByRole('button', { name: 'Resolve', exact: true }).waitFor();

@@ -438,6 +438,32 @@ tr.flashing td {
   white-space: nowrap;
   text-overflow: ellipsis;
 }
+.thread .chevron {
+  flex: none;
+  align-self: center;
+  width: 10px;
+  height: 10px;
+  fill: var(--muted);
+}
+[aria-expanded='true'] > .chevron {
+  transform: rotate(90deg);
+}
+.thread-head .hide {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  margin-left: auto;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.thread-head .hide:hover {
+  color: var(--fg);
+}
 .thread-head {
   display: flex;
   gap: 10px;
@@ -462,9 +488,6 @@ tr.flashing td {
 }
 .tag.resolved {
   color: var(--reviewed);
-}
-button.tag {
-  cursor: pointer;
 }
 .thread .excerpt {
   margin: 0 0 6px;
