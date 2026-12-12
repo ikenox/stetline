@@ -7,6 +7,8 @@
   --muted: #59636e;
   --border: #d0d7de;
   --subtle: #f6f8fa;
+  /* Darker than --subtle, so that a file's header stands out from the code above it. */
+  --file-header: #e6eaef;
   --accent: #0969da;
   --accent-hover: #0969da33;
   --accent-tint: rgb(9 105 218 / 8%);
@@ -29,6 +31,7 @@
     --muted: #9198a1;
     --border: #3d444d;
     --subtle: #151b23;
+    --file-header: #262c36;
     --accent: #4493f8;
     --accent-hover: #4493f855;
     --accent-tint: rgb(68 147 248 / 15%);
@@ -212,7 +215,7 @@ button {
   font-size: 14px;
   margin: 0;
   padding: 6px 12px 6px 4px;
-  background: var(--subtle);
+  background: var(--file-header);
   border-bottom: 1px solid var(--border);
 }
 /* The path in the font of the code, not in bold. */
@@ -418,17 +421,38 @@ tr.composer .actions {
   color: var(--deletions);
 }
 .file-header .collapse {
+  display: flex;
+  align-items: center;
+  justify-content: center;
   border: none;
   background: none;
   width: 20px;
+  height: 20px;
   padding: 0;
   color: var(--muted);
+}
+.file-header .collapse svg {
+  width: 10px;
+  height: 10px;
+  /* On the path's lowercase letters, as the pie. */
+  translate: 0 1px;
+  fill: currentColor;
+  transition: transform 0.1s;
+}
+.file-header .collapse[aria-expanded='true'] svg {
+  transform: rotate(90deg);
+}
+.file-header .collapse:hover {
+  color: var(--fg);
 }
 /* The reviewed share of the change lines, clockwise from the top; a check mark once all are. */
 .progress .pie {
   display: block;
   width: 12px;
   height: 12px;
+  /* Centered on the lowercase letters of the path (x-height), not on its line box, which sits
+     about a pixel higher. */
+  transform: translateY(1px);
 }
 .progress .pie .whole {
   fill: var(--border);
@@ -444,12 +468,13 @@ tr.composer .actions {
 .progress .pie .check {
   fill: none;
   stroke: var(--bg);
-  stroke-width: 1.5;
+  stroke-width: 2;
   stroke-linecap: butt;
   stroke-linejoin: miter;
 }
 .file-header .progress {
   width: 14px;
+  margin-right: 3px;
   padding: 0;
   border: none;
   background: none;

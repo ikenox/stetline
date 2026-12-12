@@ -128,7 +128,7 @@ export const Progress = (props: {
           />
         </Show>
         <Show when={percent() === 100}>
-          <path class="check" d="M3.75 8.25 6.75 11.25l5.5-6.25" />
+          <path class="check" d="M3.75 8.25l2.75 2.75 5.75-5.75" />
         </Show>
       </svg>
     </Show>
@@ -295,7 +295,10 @@ export const DiffView = (props: Props) => {
           aria-expanded={!props.collapsed}
           onClick={() => props.onCollapsedChange(!props.collapsed)}
         >
-          {props.collapsed ? '▸' : '▾'}
+          {/* Points right while collapsed, and turns down when open. */}
+          <svg viewBox="0 0 10 10" aria-hidden="true">
+            <path d="M3 1.5 7.5 5 3 8.5Z" />
+          </svg>
         </button>
         <Progress progress={props.file.progress} onToggle={props.onFileToggle} />
         <span class="path">{props.file.path}</span>
