@@ -16,7 +16,7 @@ switch (command.kind) {
       serve: command.serve,
       openBrowser,
       // For developing Kaiko, the app servers start again with the new code when it changes.
-      codeLoader: command.serve.dev === true ? await reloadingLoader() : importingLoader(),
+      loader: command.serve.dev === true ? await reloadingLoader() : importingLoader(),
     });
     break;
   case 'start': {

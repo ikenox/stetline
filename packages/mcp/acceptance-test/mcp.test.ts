@@ -1,7 +1,7 @@
 import type { ApiClient } from '@kaiko/api';
 import { GitFixture, lines } from '@kaiko/git/test-support';
 import { importingLoader, serveMcp } from '@kaiko/mcp';
-import type { CodeLoader } from '@kaiko/mcp';
+import type { McpLoader } from '@kaiko/mcp';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { ToolListChangedNotificationSchema } from '@modelcontextprotocol/sdk/types.js';
@@ -32,7 +32,7 @@ beforeAll(async () => {
     cwd: repo.dir,
     serve: { dev: false },
     openBrowser: () => undefined,
-    codeLoader: importingLoader(),
+    loader: importingLoader(),
   });
   client = new Client({ name: 'acceptance-test', version: '0.0.0' });
   await client.connect(clientSide);
@@ -166,7 +166,7 @@ describe("Kaiko's MCP server, when its code changes", () => {
     let changed: () => void = () => undefined;
     let started = 0;
     let registered = 0;
-    const loader: CodeLoader = {
+    const loader: McpLoader = {
       load: async () => ({
         startServer: async (options) => {
           started += 1;
@@ -188,7 +188,7 @@ describe("Kaiko's MCP server, when its code changes", () => {
       cwd: repo.dir,
       serve: { dev: false },
       openBrowser: () => undefined,
-      codeLoader: loader,
+      loader: loader,
     });
     const reloading = new Client({ name: 'acceptance-test', version: '0.0.0' });
     let toldChanged = 0;

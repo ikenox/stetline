@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import * as loaded from './loaded';
 
 /** The code the MCP server loads: the tools' handling and the app server (loaded.ts). */
-export type LoadedCode = {
+export type McpCode = {
   readonly startServer: typeof loaded.startServer;
   readonly registerTools: typeof loaded.registerTools;
 };
@@ -12,16 +12,16 @@ export type LoadedCode = {
  * How the MCP server gets the code it loads: imported once, or, for developing Kaiko, loaded
  * through Vite and loaded again when it changes (docs/architecture.md).
  */
-export type CodeLoader = {
+export type McpLoader = {
   /** The code as it stands now. */
-  load(): Promise<LoadedCode>;
+  load(): Promise<McpCode>;
   /** Calls `listener` each time the code has changed; `load` then returns the new code. */
   onChange(listener: () => void): void;
   close(): Promise<void>;
 };
 
 /** The code as imported with this module: it never changes. */
-export const importingLoader = (): CodeLoader => ({
+export const importingLoader = (): McpLoader => ({
   load: async () => loaded,
   onChange: () => undefined,
   close: async () => undefined,
@@ -40,9 +40,7 @@ export type ReloadingLoaderOptions = {
  * it changes. Packages from node_modules are imported as usual and not loaded again;
  * Kaiko's own packages, linked into the workspace, are.
  */
-export const reloadingLoader = async (
-  options: ReloadingLoaderOptions = {},
-): Promise<CodeLoader> => {
+export const reloadingLoader = async (options: ReloadingLoaderOptions = {}): Promise<McpLoader> => {
   const entry = options.entry ?? fileURLToPath(new URL('loaded.ts', import.meta.url));
   const root = options.root ?? fileURLToPath(new URL('../../..', import.meta.url));
   // Vite is a development dependency: loaded only here.
@@ -79,7 +77,7 @@ export const reloadingLoader = async (
     }
   });
   return {
-    load: async () => runner.import<LoadedCode>(entry),
+    load: async () => runner.import<McpCode>(entry),
     onChange: (listener) => {
       listeners.push(listener);
     },

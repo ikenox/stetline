@@ -7,7 +7,7 @@ import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 
-import type { CodeLoader } from './code-loader';
+import type { McpLoader } from './mcp-loader';
 import type { ToolSession } from './tool-handlers';
 
 /** What the entry that starts the MCP server decides for it. */
@@ -23,7 +23,7 @@ export type McpOptions = {
    * The code of the tools' handling and the app server: imported once, or, for developing Kaiko,
    * loaded again when it changes. Closed with the server.
    */
-  readonly codeLoader: CodeLoader;
+  readonly loader: McpLoader;
 };
 
 /** The app server of one working tree, and how it serves, kept to start it again. */
@@ -51,14 +51,14 @@ const worktreeRoot = async (cwd: string): Promise<string> => {
  * one queue that `kaiko_take_feedback` reads.
  *
  * This function holds what outlives a reload: the connection, the queue, and the app servers with
- * their URLs. The tools' handling and the app server's code come from `codeLoader`; when they
+ * their URLs. The tools' handling and the app server's code come from `loader`; when they
  * change, the tools are registered again (the SDK tells the client that the list changed) and the
  * app servers are started again at the same URLs.
  */
 export const serveMcp = async (transport: Transport, options: McpOptions): Promise<void> => {
   const feedback = new FeedbackQueue();
   const apps = new Map<string, App>();
-  const loader = options.codeLoader;
+  const loader = options.loader;
 
   /**
    * Starts the app server of `root`. Right after an app server is closed, its port may still be
