@@ -43,6 +43,8 @@ export type LoadedTarget = {
   /** The objects (commits or trees) the displayed diff is between, by full name. */
   readonly revisions: { readonly old: string; readonly new: string };
   readonly files: readonly DisplayedFile[];
+  /** The paths of the files the new side's attributes mark as generated (REQ-APP-GENERATED). */
+  readonly generated: ReadonlySet<string>;
   readonly violations: readonly InvariantViolation[];
   readonly untrackableReason: string | undefined;
 };
@@ -106,7 +108,7 @@ export const loadTarget = async (
     hasLocalCommit: () => Promise.resolve(true),
   });
   const display = knownDiff(await local.diff(old, newTree), `${old}..${newTree}`);
-  return finish({
+  const loaded = finish({
     worktree,
     branch,
     label,
@@ -115,6 +117,13 @@ export const loadTarget = async (
     display,
     graph,
   });
+  return {
+    ...loaded,
+    generated: await local.generated(
+      newTree,
+      loaded.files.map((file) => file.path),
+    ),
+  };
 };
 
 const knownDiff = (diff: EdgeDiff, what: string): readonly FileDiff[] => {
@@ -148,7 +157,7 @@ const finish = (params: {
   readonly revisions: { readonly old: string; readonly new: string };
   readonly display: readonly FileDiff[];
   readonly graph: Graph;
-}): LoadedTarget => {
+}): Omit<LoadedTarget, 'generated'> => {
   const untrackableReason =
     params.graph.kind === 'precondition-failed' ? params.graph.reason : undefined;
   const resolver = new BirthResolver(params.graph.kind === 'ok' ? params.graph.nodes : []);

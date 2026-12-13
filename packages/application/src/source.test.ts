@@ -26,6 +26,7 @@ const repositoryWith = (content: FileContent) => {
       calls.push([revision, path, maxBytes]);
       return Promise.resolve(content);
     },
+    generated: unused,
   };
   return { local, calls };
 };

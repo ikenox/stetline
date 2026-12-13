@@ -39,6 +39,8 @@ const setup = (
     readonly commits?: readonly Commit[];
     readonly diffs?: Readonly<Record<string, EdgeDiff>>;
     readonly history?: readonly string[];
+    /** The paths the new side's attributes mark as generated. */
+    readonly generated?: readonly string[];
   } = {},
 ) => {
   const commits = options.commits ?? [
@@ -48,6 +50,7 @@ const setup = (
   const head = commits.at(-1)?.sha ?? BASE;
   const history = options.history ?? [BASE, ...commits.map((commit) => commit.sha)];
   const diffCalls: string[] = [];
+  const generatedCalls: (readonly [string, readonly string[]])[] = [];
   const records: SnapshotRecord[] = [];
   const local: LocalRepository = {
     root: () => Promise.resolve('/repo'),
@@ -75,6 +78,10 @@ const setup = (
     },
     hasCommit: () => Promise.resolve(true),
     readFile: () => Promise.resolve({ kind: 'missing' }),
+    generated: (revision, paths) => {
+      generatedCalls.push([revision, paths]);
+      return Promise.resolve(new Set(paths.filter((path) => options.generated?.includes(path))));
+    },
   };
   const store = {
     snapshots: () => Promise.resolve([...records]),
@@ -88,7 +95,7 @@ const setup = (
       return Promise.resolve({ snapshot: record, added: true });
     },
   };
-  return { deps: { local, store }, records, diffCalls, head };
+  return { deps: { local, store }, records, diffCalls, generatedCalls, head };
 };
 
 describe('loadTarget', () => {
@@ -106,6 +113,17 @@ describe('loadTarget', () => {
     expect(loaded.files[0]?.rows[0]?.key).not.toBeNull();
     expect(loaded.untrackableReason).toBeUndefined();
     expect(loaded.violations).toEqual([]);
+  });
+
+  test('REQ-APP-GENERATED: asks the new side which displayed files are generated', async () => {
+    const deleted: FileDiff = { ...addLine, oldPath: 'gone.txt', newPath: null, status: 'deleted' };
+    const { deps, generatedCalls } = setup({
+      diffs: { [`${C2}..${TREE}`]: { kind: 'known', files: [addLine, deleted] } },
+      generated: ['gone.txt'],
+    });
+    const loaded = await loadTarget(deps, { kind: 'local', mode: 'head' }, 10);
+    expect(generatedCalls).toEqual([[TREE, ['a.txt', 'gone.txt']]]);
+    expect(loaded.generated).toEqual(new Set(['gone.txt']));
   });
 
   test('shows the changes of the branch from the merge-base with the mainline', async () => {

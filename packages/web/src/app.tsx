@@ -7,7 +7,7 @@ import { api } from './api';
 import { blockAt } from './block';
 import { CommentsPanel } from './comments-panel';
 import type { CommentRange } from './diff-view';
-import { DiffView, isDone, LineStat, Progress } from './diff-view';
+import { DiffView, Generated, isDone, LineStat, Progress } from './diff-view';
 import { createFileTreeLayout } from './file-tree-layout';
 import type { ThreadActions } from './thread';
 import { jumpToThread, Unresolved } from './thread';
@@ -123,6 +123,7 @@ export const App = () => {
         setDiffs(reconcile({}));
         setReviewed(reconcile({}));
         setChosen(reconcile({}));
+        setRevealed(reconcile({}));
       }
       setState('review', reconcile(next));
       if (options.reload === true) {
@@ -166,7 +167,7 @@ export const App = () => {
   const loading = new Set<number>();
   /** Loads the rows of a file once per review, when it comes near the view. */
   const load = (file: number) => {
-    if (loading.has(file) || review()?.files[file] === undefined) {
+    if (loading.has(file) || review()?.files[file] === undefined || isWithheld(file)) {
       return;
     }
     loading.add(file);
@@ -249,6 +250,9 @@ export const App = () => {
     if (isCollapsed(file)) {
       setChosen(file, { collapsed: false, done: isDone(summary) });
     }
+    if (isWithheld(file)) {
+      reveal(file);
+    }
     scrollToFile(file);
     jumpToThread(comment.id);
   };
@@ -284,6 +288,15 @@ export const App = () => {
     const done = isDone(summary);
     const choice = chosen[file];
     return choice !== undefined && choice.done === done ? choice.collapsed : done;
+  };
+
+  /** Generated files whose diff was asked for; the others' diffs are left out (REQ-WEB-GENERATED). */
+  const [revealed, setRevealed] = createStore<Record<number, boolean | undefined>>({});
+  const isWithheld = (file: number): boolean =>
+    review()?.files[file]?.generated === true && revealed[file] !== true;
+  const reveal = (file: number) => {
+    setRevealed(file, true);
+    load(file);
   };
 
   /** Marks every change line of a file reviewed, or clears them all when all are. */
@@ -453,6 +466,7 @@ export const App = () => {
                 >
                   <Progress progress={file.progress} />
                   <span class="path">{file.path}</span>
+                  <Generated file={file} />
                   <Unresolved count={unresolvedIn(index())} />
                 </button>
               )}
@@ -484,7 +498,7 @@ export const App = () => {
                       observe(element, index());
                     }}
                     style={
-                      diffs[index()] === undefined && !isCollapsed(index())
+                      diffs[index()] === undefined && !isCollapsed(index()) && !isWithheld(index())
                         ? { 'min-height': `${file.rowCount * 20 + 40}px` }
                         : undefined
                     }
@@ -495,6 +509,8 @@ export const App = () => {
                       diff={diffs[index()]}
                       isReviewed={(row) => isRowReviewed(index(), row)}
                       collapsed={isCollapsed(index())}
+                      withheld={isWithheld(index())}
+                      onReveal={() => reveal(index())}
                       onCollapsedChange={(collapsed) =>
                         setChosen(index(), { collapsed, done: isDone(file) })
                       }

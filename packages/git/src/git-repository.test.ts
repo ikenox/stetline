@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 
 import { GitFixture, lines } from '../test-support/git-fixture';
 import { nodeRunner } from '../test-support/node-runner';
-import { GitRepository } from './git-repository';
+import { GitCommandError, GitRepository } from './git-repository';
 
 let repo: GitFixture;
 let git: GitRepository;
@@ -144,5 +144,25 @@ describe('GitRepository', () => {
     expect(await git.readFile(sha, 'dir', 100)).toEqual({ kind: 'missing' });
     expect(await git.readFile(sha, '*.ts', 100)).toEqual({ kind: 'missing' });
     expect(await git.readFile('f'.repeat(40), 'b.ts', 100)).toEqual({ kind: 'missing' });
+  });
+
+  test('generated asks nothing of git for no paths', async () => {
+    const sha = repo.commit('one', { '.gitattributes': ['* linguist-generated'] });
+    expect(await git.generated(sha, [])).toEqual(new Set());
+  });
+
+  test('generated takes paths literally, with any character but NUL', async () => {
+    const sha = repo.commit('one', {
+      '.gitattributes': ['*.gen linguist-generated', '[*].ts linguist-generated'],
+    });
+    const paths = ['日本語.gen', 'tab\there.gen', '"quoted".gen', '*.ts', 'a.ts'];
+    expect([...(await git.generated(sha, paths))].sort()).toEqual(
+      ['"quoted".gen', '*.ts', 'tab\there.gen', '日本語.gen'].sort(),
+    );
+  });
+
+  test('generated fails on a revision that is not in the repository', async () => {
+    repo.commit('one', { 'a.ts': ['a'] });
+    await expect(git.generated('f'.repeat(40), ['a.ts'])).rejects.toThrow(GitCommandError);
   });
 });
