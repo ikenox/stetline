@@ -159,6 +159,9 @@ importers:
       '@orpc/client':
         specifier: ^1.17.0
         version: 1.17.0
+      vite:
+        specifier: 'catalog:'
+        version: 8.3.8(@types/node@24.13.6)(esbuild@0.28.2)(tsx@4.23.15)
 
   packages/review:
     dependencies:

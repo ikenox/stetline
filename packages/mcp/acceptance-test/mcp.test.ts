@@ -1,6 +1,8 @@
 import type { ApiClient } from '@kaiko/api';
 import { GitFixture, lines } from '@kaiko/git/test-support';
-import { serveMcp } from '@kaiko/mcp';
+import { importedServerCode, serveMcp } from '@kaiko/mcp';
+import type { ServerCode } from '@kaiko/mcp';
+import * as server from '@kaiko/server';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { createORPCClient } from '@orpc/client';
@@ -30,6 +32,7 @@ beforeAll(async () => {
     cwd: repo.dir,
     serve: { dev: false },
     openBrowser: () => undefined,
+    serverCode: importedServerCode(),
   });
   client = new Client({ name: 'acceptance-test', version: '0.0.0' });
   await client.connect(clientSide);
@@ -154,4 +157,54 @@ describe("Kaiko's MCP server", () => {
   test.todo(
     'REQ-MCP-COMMENTS: returns the comments with their places, excerpts, replies and whether they are resolved',
   );
+});
+
+describe("Kaiko's MCP server, when the app server's code changes", () => {
+  test('REQ-MCP-RELOAD: starts the app servers again with the new code, at the same URL', async () => {
+    // The app server's code, whose change the test tells, counting the servers started with it.
+    let changed: () => void = () => undefined;
+    let started = 0;
+    const code: ServerCode = {
+      load: async () => ({
+        startServer: async (options) => {
+          started += 1;
+          return server.startServer(options);
+        },
+      }),
+      onChange: (listener) => {
+        changed = listener;
+      },
+      close: async () => undefined,
+    };
+    const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+    await serveMcp(serverSide, {
+      version: '0.0.0',
+      cwd: repo.dir,
+      serve: { dev: false },
+      openBrowser: () => undefined,
+      serverCode: code,
+    });
+    const reloading = new Client({ name: 'acceptance-test', version: '0.0.0' });
+    await reloading.connect(clientSide);
+    try {
+      const open = async () => {
+        const result = await reloading.callTool({ name: 'kaiko_open', arguments: {} });
+        return JSON.stringify(result.content);
+      };
+      const before = await open();
+      const url = /http:\/\/127\.0\.0\.1:\d+\/[^"\\]+/.exec(before)?.[0] ?? '';
+      expect(started).toBe(1);
+
+      changed();
+      // The restart runs in the background: wait for the new server.
+      await expect.poll(() => started, { timeout: 10_000 }).toBe(2);
+      expect(await open()).toContain(url);
+      const api: ApiClient = createORPCClient(new RPCLink({ url: `${url}rpc` }));
+      await expect
+        .poll(async () => (await api.review.get()).branch, { timeout: 10_000 })
+        .toBe('feature');
+    } finally {
+      await reloading.close();
+    }
+  }, 30_000);
 });
