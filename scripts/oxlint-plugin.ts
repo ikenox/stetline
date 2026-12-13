@@ -12,9 +12,12 @@ const MESSAGE =
   'at the top level of a module: keep state in what a function makes, so that loading the module again starts afresh (docs/architecture.md).';
 
 /**
- * No state at the top level of a module: no `let` or `var` there, and no Map, Set or other
- * collection made there. Such state outlives what a module does when it is loaded again in the
- * same process. A `const` object or array changed later is not caught.
+ * No state, and nothing done, at the top level of a module: no `let` or `var` there, no Map, Set or
+ * other collection made there, and no statement there that does something when the module is
+ * loaded (a call, an assignment, an `await`; the packages also say `"sideEffects": false`). Such
+ * state, and what such a statement started, outlives what a module does when it is loaded again
+ * in the same process. A `const` object or array changed later is not caught, nor a call in the
+ * value of a `const` (`const timer = setInterval(...)`).
  */
 const noModuleState: Rule = {
   meta: { type: 'problem', docs: { description: 'Disallow state at the top level of a module' } },
@@ -22,6 +25,13 @@ const noModuleState: Rule = {
     return {
       Program(program) {
         for (const statement of program.body) {
+          if (statement.type === 'ExpressionStatement') {
+            context.report({
+              node: statement,
+              message: `No statement that does something when the module is loaded ${MESSAGE}`,
+            });
+            continue;
+          }
           const declaration =
             statement.type === 'ExportNamedDeclaration' ? statement.declaration : statement;
           if (declaration?.type !== 'VariableDeclaration') {

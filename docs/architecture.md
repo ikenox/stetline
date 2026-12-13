@@ -59,6 +59,6 @@ mod（packages/claude-plugin）        └────────────�
 Kaiko を開発するときの `kaiko mcp --dev` は、プロセスを起動し直さずに、MCP のツールの処理とアプリサーバーのコードを読み直す（#56）。読み直す対象は `packages/server` とそれが使うワークスペースのパッケージ（`api`・`application`・`git`・`lineage`・`review`・`sqlite`）、それに `packages/mcp`。これらのパッケージは、同じプロセスで何度読み込まれ、何度アプリサーバーを起動して閉じても、前の分が残らないように書く。
 
 - **資源（サーバー、接続、監視、タイマー）は `startServer` が作ったものの中に持ち、すべて `close()` で片付ける。** 読み直すときは古いものを `close()` してから新しいものを起動するため。`packages/server/src/close.test.ts` が、アプリサーバーを起動して `close()` したあと、プロセスが自分で終われる（何も残っていない）ことを確かめる。
-- **モジュールの一番外側に状態を持たない。** `let`・`var` や、そこで作った `Map`・`Set` などは、読み直したあとも古いモジュールに残り、新しいモジュールとは食い違う。lint（`kaiko/no-module-state`、`scripts/oxlint-plugin.ts`）が禁じる。一番外側の `const` のオブジェクトや配列を後から書き換えるものは、lint では拾えない。
+- **モジュールの一番外側に状態を持たず、読み込むだけで何かをしない。** `let`・`var` や、そこで作った `Map`・`Set` など、そこでの呼び出しや代入は、読み直したあとも古いモジュールに残り、新しいモジュールとは食い違う。lint（`kaiko/no-module-state`、`scripts/oxlint-plugin.ts`）が禁じる。一番外側の `const` のオブジェクトや配列を後から書き換えるものと、`const` の値の中の呼び出しは、lint では拾えない。
 - **プロセス全体に掛かるものを使わない。** `process.on` などのリスナー、`process.exit`・`process.exitCode`・`process.chdir`、`globalThis` は、読み直しをまたいで残るか、MCP サーバーごと巻き込む。lint（`no-restricted-properties`、`no-restricted-globals`）が禁じる。`process.env` や `process.pid` のように読むだけのものは使ってよい。
 - **読み直しをまたいで残すもの（フィードバックの待ち行列、作業ツリーごとのポートとトークン）は、読み直さない側が持ち、引数で渡す。** 今の `FeedbackQueue` を `startServer` に渡す形と同じ。

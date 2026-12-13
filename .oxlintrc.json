@@ -32,7 +32,16 @@
     },
     {
       // The packages that `kaiko mcp --dev` loads again in the same process when their files change
-      // (docs/architecture.md): no state that outlives a reload, nothing on the whole process.
+      // (docs/architecture.md). Loading a module again makes a new module; what the old one left
+      // lives on. So these rules forbid, by where it lives:
+      // - the module: state at its top level, and statements that do something when it is loaded
+      //   (kaiko/no-module-state, scripts/oxlint-plugin.ts);
+      // - the process: what is registered on it or changes it for every module (process.on and the
+      //   other listeners, exit, exitCode, chdir);
+      // - the global object: globalThis.
+      // Not caught: a const object or array changed later; a call in the value of a const; writing
+      // to process.env; changing a built-in (a prototype, Error.stackTraceLimit); resources a
+      // server makes and does not close, which packages/server/src/close.test.ts catches instead.
       "files": [
         "packages/server/src/**",
         "packages/mcp/src/**",
@@ -95,8 +104,8 @@
       }
     },
     {
-      // Tests keep their fixtures at the top level.
-      "files": ["**/*.test.ts"],
+      // Tests keep their fixtures at the top level, and a fixture script runs when it is loaded.
+      "files": ["**/*.test.ts", "**/*.fixture.ts"],
       "rules": { "kaiko/no-module-state": "off" }
     },
     {
