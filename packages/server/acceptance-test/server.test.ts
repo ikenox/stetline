@@ -3,6 +3,7 @@ import { startServer } from '@kaiko/server';
 import type { KaikoServer } from '@kaiko/server';
 import { statSync, utimesSync } from 'node:fs';
 import { request } from 'node:http';
+import { createServer } from 'node:net';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 
@@ -91,6 +92,35 @@ describe('server', () => {
       const main = await fetch(new URL('src/main.tsx', url));
       expect(main.status).toBe(200);
       expect(main.headers.get('content-type')).toContain('javascript');
+    } finally {
+      await dev.close();
+    }
+  });
+
+  test('REQ-SERVER-WEB-DEV: in development, a request that comes before the Web UI is up waits for it', async () => {
+    // A port free now, and a token: the URL the server will serve, known before it is up, as an
+    // open page knows it when the server starts again at the same URL.
+    const probe = createServer();
+    await new Promise<void>((resolve) => probe.listen(0, '127.0.0.1', resolve));
+    const address = probe.address();
+    await new Promise((resolve) => probe.close(resolve));
+    const port = typeof address === 'object' && address !== null ? address.port : 0;
+    const token = crypto.randomUUID();
+    const url = `http://127.0.0.1:${port}/${token}/`;
+
+    // Asks for the page from before the server listens until something answers.
+    const asking = (async () => {
+      for (;;) {
+        const response = await fetch(url).catch(() => undefined);
+        if (response !== undefined) {
+          return response.status;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 5));
+      }
+    })();
+    const dev = await startServer({ cwd: repo.dir, serve: { dev: true, port, token } });
+    try {
+      expect(await asking).toBe(200);
     } finally {
       await dev.close();
     }
