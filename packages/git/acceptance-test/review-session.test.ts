@@ -133,6 +133,48 @@ describe('provided form', () => {
   });
 });
 
+describe('generated files', () => {
+  const generated = (session: ReviewSession) =>
+    session.files.filter((_, index) => session.generated(index)).map((file) => file.path);
+
+  test('REQ-APP-GENERATED: files marked linguist-generated on the new side are generated', async () => {
+    env.repo.commit('generated', {
+      '.gitattributes': ['gen/** linguist-generated', '*.lock linguist-generated=true'],
+      'gen/a.ts': ['a'],
+      'b.lock': ['b'],
+      'c.ts': ['c'],
+    });
+    const session = await open();
+    expect(generated(session)).toEqual(['b.lock', 'gen/a.ts']);
+    // Generated files are checked like any other.
+    await click(session, 'gen/a.ts', 'add', 'a');
+    expect(isReviewedAt(session, 'gen/a.ts', 'add', 'a')).toBe(true);
+  });
+
+  test('REQ-APP-GENERATED, REQ-GIT-ATTRIBUTES: the attributes are those of the state under review', async () => {
+    const one = env.repo.commit('one', { 'gen.ts': ['g'] });
+    env.repo.write({ '.gitattributes': ['gen.ts linguist-generated'] });
+    // The commit has no attributes, whatever the working tree says.
+    expect(generated(await open({ kind: 'commits', from: one, to: one }))).toEqual([]);
+    // The working tree's snapshot has them, uncommitted as they are.
+    expect(generated(await open())).toEqual(['gen.ts']);
+  });
+
+  test('REQ-APP-GENERATED: a file is not generated when its attribute is unset or false', async () => {
+    env.repo.commit('generated', {
+      '.gitattributes': [
+        '*.ts linguist-generated',
+        'b.ts -linguist-generated',
+        'c.ts linguist-generated=false',
+      ],
+      'a.ts': ['x'],
+      'b.ts': ['b'],
+      'c.ts': ['c'],
+    });
+    expect(generated(await open())).toEqual(['a.ts']);
+  });
+});
+
 describe('review targets', () => {
   test('REQ-APP-TARGET-COMMITS: shows the changes of a commit range of the branch', async () => {
     const one = env.repo.commit('one', { 'a.ts': replace(lines('a', 10), 0, 'A1') });

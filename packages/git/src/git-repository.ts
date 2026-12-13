@@ -1,4 +1,5 @@
 import type {
+  CommandOptions,
   CommandResult,
   CommandRunner,
   FileContent,
@@ -228,14 +229,38 @@ export class GitRepository implements LocalRepository {
     return { kind: 'text', text: await this.#git(['cat-file', 'blob', entry[2] ?? '']) };
   }
 
+  /**
+   * Reads `linguist-generated` from the `.gitattributes` files of the revision itself, not of the
+   * working tree, so that a file is judged by the attributes of the state under review. Set or
+   * `true` marks a file as generated; anything else does not.
+   */
+  async generated(revision: string, paths: readonly string[]): Promise<ReadonlySet<string>> {
+    if (paths.length === 0) {
+      return new Set();
+    }
+    // `check-attr` reads no attributes, without failing, from a revision it cannot find.
+    const tree = (await this.#git(['rev-parse', '--verify', `${revision}^{tree}`])).trim();
+    // Paths are read from the root, unquoted and separated by NUL (`-z --stdin`).
+    const output = await this.#git(
+      ['check-attr', `--source=${tree}`, '-z', '--stdin', 'linguist-generated'],
+      { cwd: await this.root(), stdin: paths.map((path) => `${path}\0`).join('') },
+    );
+    const fields = output.split('\0');
+    const generated = new Set<string>();
+    for (let index = 0; index + 2 < fields.length; index += 3) {
+      const value = fields[index + 2];
+      if (value === 'set' || value === 'true') {
+        generated.add(fields[index] ?? '');
+      }
+    }
+    return generated;
+  }
+
   async #resolve(revision: string): Promise<string> {
     return (await this.#git(['rev-parse', '--verify', `${revision}^{commit}`])).trim();
   }
 
-  async #git(
-    args: readonly string[],
-    options: { readonly cwd?: string; readonly env?: Readonly<Record<string, string>> } = {},
-  ): Promise<string> {
+  async #git(args: readonly string[], options: CommandOptions = {}): Promise<string> {
     const result = await this.#run(args, options);
     if (result.exitCode !== 0) {
       throw new GitCommandError(`git ${args.join(' ')} failed: ${result.stderr.trim()}`);
@@ -243,13 +268,7 @@ export class GitRepository implements LocalRepository {
     return result.stdout;
   }
 
-  #run(
-    args: readonly string[],
-    options: { readonly cwd?: string; readonly env?: Readonly<Record<string, string>> } = {},
-  ): Promise<CommandResult> {
-    return this.#runner.run(['git', ...args], {
-      cwd: options.cwd ?? this.#cwd,
-      ...(options.env === undefined ? {} : { env: options.env }),
-    });
+  #run(args: readonly string[], options: CommandOptions = {}): Promise<CommandResult> {
+    return this.#runner.run(['git', ...args], { ...options, cwd: options.cwd ?? this.#cwd });
   }
 }

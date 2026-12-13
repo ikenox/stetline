@@ -170,6 +170,15 @@ export const LineStat = (props: { readonly additions: number; readonly deletions
   </span>
 );
 
+/** Marks a generated file (REQ-WEB-GENERATED). */
+export const Generated = (props: { readonly file: FileSummary }) => (
+  <Show when={props.file.generated}>
+    <span class="generated" title="Marked linguist-generated in .gitattributes">
+      Generated
+    </span>
+  </Show>
+);
+
 const Code = (props: { readonly tokens: readonly Token[] | undefined; readonly text: string }) => (
   <Show when={props.tokens} fallback={props.text}>
     {(tokens) => (
@@ -300,6 +309,7 @@ export const DiffView = (props: Props) => {
         <span class="path" onClick={() => props.onCollapsedChange(!props.collapsed)}>
           {props.file.path}
         </span>
+        <Generated file={props.file} />
         <LineStat additions={props.file.additions} deletions={props.file.deletions} />
         <Unresolved count={unresolved()} />
       </h2>

@@ -39,6 +39,8 @@ export type FileSummary = {
   readonly newPath: string | null;
   readonly status: 'added' | 'deleted' | 'modified' | 'renamed';
   readonly binary: boolean;
+  /** Whether the new side's attributes mark the file as generated (`linguist-generated`). */
+  readonly generated: boolean;
   /** How many rows the file's diff has, to size it before its rows are loaded. */
   readonly rowCount: number;
   /** How many lines the file's diff adds and deletes. */

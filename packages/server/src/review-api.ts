@@ -37,6 +37,7 @@ const toSummary = (session: ReviewSession, file: DisplayedFile, index: number): 
   newPath: file.newPath,
   status: file.status,
   binary: file.binary,
+  generated: session.generated(index),
   rowCount: file.rows.length,
   additions: file.rows.filter((row) => row.kind === 'add').length,
   deletions: file.rows.filter((row) => row.kind === 'del').length,

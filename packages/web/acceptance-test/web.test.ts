@@ -220,6 +220,27 @@ describe('Web UI', { timeout: 30_000 }, () => {
     await expect.poll(topOf).toBe(0);
   });
 
+  test('REQ-WEB-GENERATED: marks a generated file and starts it collapsed, to be opened by hand', async () => {
+    repo.write({ '.gitattributes': ['g.ts linguist-generated'], 'g.ts': ['g1', '', 'g2'] });
+    await page.getByRole('button', { name: 'Refresh' }).click();
+    const header = page.locator('.file-header', { hasText: 'g.ts' });
+    await header.getByText('Generated').waitFor();
+    await page.locator('nav.files button', { hasText: 'g.ts' }).getByText('Generated').waitFor();
+    await expect(
+      page.locator('.file-header', { hasText: 'a.ts' }).getByText('Generated').count(),
+    ).resolves.toBe(0);
+    await header.getByRole('button', { name: 'Expand file' }).waitFor();
+    await expect(row('add', 'g1').count()).resolves.toBe(0);
+
+    // Opened by hand, it stays open while its lines are checked, until all of them are.
+    await header.getByRole('button', { name: 'Expand file' }).click();
+    await row('add', 'g1').click();
+    await page.locator('tr.add.reviewed', { hasText: 'g1' }).waitFor();
+    await row('add', 'g2').waitFor();
+    await row('add', 'g2').click();
+    await row('add', 'g2').waitFor({ state: 'detached' });
+  });
+
   test('REQ-WEB-CLICK: toggles a block on a click on its change lines, and a whole hunk on its header', async () => {
     repo.write({ 'e.ts': ['e1', 'e2', '', 'e3'] });
     await page.getByRole('button', { name: 'Refresh' }).click();

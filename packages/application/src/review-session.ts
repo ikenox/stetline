@@ -93,6 +93,14 @@ export class ReviewSession {
     return this.#loaded.files;
   }
 
+  /**
+   * Whether a file is generated, as the attributes (`linguist-generated`) of the new side say
+   * (REQ-APP-GENERATED).
+   */
+  generated(fileIndex: number): boolean {
+    return this.#loaded.generated.has(this.#file(fileIndex).path);
+  }
+
   /** The objects (commits or trees) the displayed diff is between, to read its files from. */
   get revisions(): { readonly old: string; readonly new: string } {
     return this.#loaded.revisions;

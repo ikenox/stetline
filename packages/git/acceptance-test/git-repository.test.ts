@@ -77,4 +77,26 @@ describe('GitRepository', () => {
     await git.release({ tree, head });
     expect(repo.git('for-each-ref', 'refs/kaiko/')).toBe('');
   });
+
+  test('REQ-GIT-ATTRIBUTES: reads attributes from the tree of the revision, subdirectories included', async () => {
+    const sha = repo.commit('one', {
+      '.gitattributes': ['*.gen.ts linguist-generated'],
+      'sub/.gitattributes': ['b.ts linguist-generated'],
+      'a.gen.ts': ['a'],
+      'sub/b.ts': ['b'],
+      'sub/c.ts': ['c'],
+      'd e.gen.ts': ['d'],
+    });
+    repo.write({ '.gitattributes': null, 'sub/.gitattributes': ['c.ts linguist-generated'] });
+    const paths = ['a.gen.ts', 'sub/b.ts', 'sub/c.ts', 'd e.gen.ts', 'missing.ts'];
+    expect([...(await git.generated(sha, paths))].sort()).toEqual([
+      'a.gen.ts',
+      'd e.gen.ts',
+      'sub/b.ts',
+    ]);
+    const tree = await git.snapshot();
+    expect([...(await git.generated(tree, paths))]).toEqual(['sub/c.ts']);
+    const sub = new GitRepository(nodeRunner, `${repo.dir}/sub`);
+    expect((await sub.generated(sha, ['sub/b.ts'])).has('sub/b.ts')).toBe(true);
+  });
 });

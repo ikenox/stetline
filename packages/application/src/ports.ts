@@ -114,4 +114,9 @@ export interface LocalRepository {
   hasCommit(sha: string): Promise<boolean>;
   /** The file at `path` (from the repository root) of a tree-ish object, if it is at most `maxBytes` long. */
   readFile(revision: string, path: string, maxBytes: number): Promise<FileContent>;
+  /**
+   * The paths among `paths` (from the repository root) that the attributes of a tree-ish object
+   * mark as generated (`linguist-generated`).
+   */
+  generated(revision: string, paths: readonly string[]): Promise<ReadonlySet<string>>;
 }

@@ -7,7 +7,7 @@ import { api } from './api';
 import { blockAt } from './block';
 import { CommentsPanel } from './comments-panel';
 import type { CommentRange } from './diff-view';
-import { DiffView, isDone, LineStat, Progress } from './diff-view';
+import { DiffView, Generated, isDone, LineStat, Progress } from './diff-view';
 import { createFileTreeLayout } from './file-tree-layout';
 import type { ThreadActions } from './thread';
 import { jumpToThread, Unresolved } from './thread';
@@ -142,12 +142,20 @@ export const App = () => {
   const toggle = async (call: () => Promise<ReviewChange>) => {
     try {
       const { review: next, changes } = await call();
+      const wasDone = (file: number) => {
+        const summary = review()?.files[file];
+        return summary !== undefined && isDone(summary);
+      };
+      const doneBefore = new Map(changes.map((change) => [change.file, wasDone(change.file)]));
       setState('review', reconcile(next));
       batch(() => {
         for (const change of changes) {
-          // A mark changes the file's state, which undoes opening or closing it by hand: a file
-          // reviewed again collapses even if it was opened by hand before.
-          setChosen(change.file, undefined);
+          // A mark that finishes or reopens the file's review undoes opening or closing it by
+          // hand: a file reviewed again collapses even if it was opened by hand before. A
+          // generated file opened by hand stays open while its lines are checked one by one.
+          if (doneBefore.get(change.file) !== wasDone(change.file)) {
+            setChosen(change.file, undefined);
+          }
           if (reviewed[change.file] === undefined) {
             continue;
           }
@@ -270,8 +278,8 @@ export const App = () => {
 
   /**
    * Files opened or closed by hand, with whether they were reviewed then. A file is collapsed
-   * once every change line is reviewed, until it is opened by hand; a change of its state undoes
-   * the choice.
+   * once every change line is reviewed, and a generated file from the start (REQ-WEB-GENERATED),
+   * until it is opened by hand; a change of its state undoes the choice.
    */
   const [chosen, setChosen] = createStore<
     Record<number, { readonly collapsed: boolean; readonly done: boolean } | undefined>
@@ -283,7 +291,9 @@ export const App = () => {
     }
     const done = isDone(summary);
     const choice = chosen[file];
-    return choice !== undefined && choice.done === done ? choice.collapsed : done;
+    return choice !== undefined && choice.done === done
+      ? choice.collapsed
+      : done || summary.generated;
   };
 
   /** Marks every change line of a file reviewed, or clears them all when all are. */
@@ -453,6 +463,7 @@ export const App = () => {
                 >
                   <Progress progress={file.progress} />
                   <span class="path">{file.path}</span>
+                  <Generated file={file} />
                   <Unresolved count={unresolvedIn(index())} />
                 </button>
               )}
