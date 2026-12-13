@@ -1,4 +1,4 @@
-import { FeedbackQueue, startServer } from '@kaiko/server';
+import { FeedbackQueue } from '@kaiko/server';
 import type { KaikoServer, ServeOptions } from '@kaiko/server';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
@@ -7,6 +7,7 @@ import { execFile } from 'node:child_process';
 import { resolve } from 'node:path';
 import { promisify } from 'node:util';
 
+import type { AppServerLoader } from './app-server-loader';
 import { OPEN, REPLY, TAKE_FEEDBACK } from './tools';
 
 /** What the entry that starts the MCP server decides for it. */
@@ -18,7 +19,23 @@ export type McpOptions = {
   readonly serve: ServeOptions;
   /** Opens a URL in the user's default browser, for `kaiko_open` with `open_browser`. */
   readonly openBrowser: (url: string) => void;
+  /**
+   * The app server's code: imported once, or, for developing Kaiko, loaded again when it changes.
+   * Closed with the server.
+   */
+  readonly appServerLoader: AppServerLoader;
 };
+
+/** The app server of one working tree, and how it serves, kept to start it again. */
+type App = { server: Promise<KaikoServer>; serve: ServeOptions };
+
+/** The port and token of a server's URL, to start it again at the same URL. */
+const addressOf = (url: string): ServeOptions => {
+  const { port, pathname } = new URL(url);
+  return { port: Number(port), token: pathname.split('/')[1] ?? '' };
+};
+
+const sleep = (ms: number) => new Promise((resolveSleep) => setTimeout(resolveSleep, ms));
 
 /** The top-level directory of the working tree that contains `cwd`. */
 const worktreeRoot = async (cwd: string): Promise<string> => {
@@ -35,18 +52,65 @@ const worktreeRoot = async (cwd: string): Promise<string> => {
  */
 export const serveMcp = async (transport: Transport, options: McpOptions): Promise<void> => {
   const feedback = new FeedbackQueue();
-  const apps = new Map<string, Promise<KaikoServer>>();
+  const apps = new Map<string, App>();
+  const loader = options.appServerLoader;
+
+  /**
+   * Starts the app server of `root`. Right after an app server is closed, its port may still be
+   * taken for a moment; a start at a given port waits for it a little.
+   */
+  const start = async (root: string, serve: ServeOptions): Promise<KaikoServer> => {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        const { startServer } = await loader.load();
+        return await startServer({ cwd: root, feedback, serve });
+      } catch (error) {
+        if (serve.port === undefined || attempt >= 20 || !String(error).includes('EADDRINUSE')) {
+          throw error;
+        }
+        await sleep(100);
+      }
+    }
+  };
+
   const appFor = async (cwd: string): Promise<KaikoServer> => {
     const root = await worktreeRoot(cwd);
-    let app = apps.get(root);
-    if (app === undefined) {
-      app = startServer({ cwd: root, feedback, serve: options.serve });
-      apps.set(root, app);
-      // A failed start is not kept, so that a later call can try again.
-      void app.catch(() => apps.delete(root));
+    const app = apps.get(root);
+    if (app !== undefined) {
+      return app.server;
     }
-    return app;
+    const started: App = { server: start(root, options.serve), serve: options.serve };
+    apps.set(root, started);
+    try {
+      const server = await started.server;
+      // Started again after a change, it keeps its URL, so that an open page finds it again.
+      started.serve = { ...options.serve, ...addressOf(server.url) };
+      return server;
+    } catch (error) {
+      // A failed start is not kept, so that a later call can try again.
+      apps.delete(root);
+      throw error;
+    }
   };
+
+  // When the code changes, every app server is closed and started again with the new code, at the
+  // same URL. A server that fails to start stays failed until the next change.
+  let restarting: Promise<void> = Promise.resolve();
+  const restartAll = async () => {
+    await Promise.allSettled(
+      [...apps].map(async ([root, app]) => {
+        const old = app.server;
+        app.server = (async () => {
+          await (await old.catch(() => undefined))?.close();
+          return start(root, app.serve);
+        })();
+        await app.server;
+      }),
+    );
+  };
+  loader.onChange(() => {
+    restarting = restarting.then(restartAll);
+  });
 
   const mcp = new McpServer({ name: 'kaiko', version: options.version });
 
@@ -73,7 +137,7 @@ export const serveMcp = async (transport: Transport, options: McpOptions): Promi
   // Comments belong to one working tree; the reply goes to the one whose comment has the ID.
   mcp.registerTool(REPLY.name, REPLY.config, async ({ comment_id: id, body }) => {
     for (const app of apps.values()) {
-      const replied = await app.then(
+      const replied = await app.server.then(
         async (server) => server.reply(id, body),
         () => false,
       );
@@ -93,11 +157,15 @@ export const serveMcp = async (transport: Transport, options: McpOptions): Promi
   });
 
   transport.onclose = () => {
-    void Promise.allSettled(
-      [...apps.values()].map(async (app) => {
-        await (await app).close();
-      }),
-    );
+    void (async () => {
+      await restarting;
+      await Promise.allSettled(
+        [...apps.values()].map(async (app) => {
+          await (await app.server).close();
+        }),
+      );
+      await loader.close();
+    })();
   };
   await mcp.connect(transport);
 };

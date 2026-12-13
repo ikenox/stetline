@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { runMcp } from '@kaiko/mcp';
+import { importingLoader, reloadingLoader, runMcp } from '@kaiko/mcp';
 import { startServer } from '@kaiko/server';
 
 import { openBrowser } from './browser';
@@ -10,7 +10,14 @@ const VERSION = '0.0.0';
 const command = parseCommand(process.argv.slice(2));
 switch (command.kind) {
   case 'mcp':
-    await runMcp({ version: VERSION, cwd: process.cwd(), serve: command.serve, openBrowser });
+    await runMcp({
+      version: VERSION,
+      cwd: process.cwd(),
+      serve: command.serve,
+      openBrowser,
+      // For developing Kaiko, the app servers start again with the new code when it changes.
+      appServerLoader: command.serve.dev === true ? await reloadingLoader() : importingLoader(),
+    });
     break;
   case 'start': {
     const app = await startServer({ cwd: process.cwd(), serve: command.serve });

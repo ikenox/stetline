@@ -58,7 +58,8 @@ claude plugin install kaiko-dev@kaiko
 切り替えたあと:
 
 - mod は、保存すると読み直される。Web UI は、保存すると HMR で反映される。
-- アプリサーバーや MCP サーバーを変えたら、`/mcp` で `kaiko` の MCP サーバーをつなぎ直す。URL は変わるので、`/kaiko` で開き直す。
+- アプリサーバー（`packages/server` とそれが使うパッケージ）は、保存すると同じプロセスのまま読み直され、同じ URL で起動し直す。開いている画面は新しいサーバーで読み直される。
+- MCP サーバー（`packages/mcp`、`packages/cli`）を変えたら、`/mcp` で `kaiko` の MCP サーバーをつなぎ直す。URL は変わるので、`/kaiko` で開き直す。
 - 作業ツリーに `pnpm install` してから使う。
 
 しくみ: `/kaiko-dev attach` は、作業ツリーの `packages/claude-plugin` へのリンクを、セッションの mods フォルダ（`~/.claude/dev-mods/<セッション ID>/kaiko`）に置く。Claude Code は、mod 作成用のスキル（plugin-authoring）が読み込まれたセッションでこのフォルダを監視し、中のプラグインをそのセッションのプラグインとして読み込む。同じ名前のインストール済みのプラグインは置き換えられる。そのため `/kaiko-dev attach` は、スキルも読み込む（本文は会話に入らない）。許可モードが auto や bypass でなければ、最初の1回、mod を有効にするかを聞かれる。
