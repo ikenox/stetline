@@ -1,5 +1,5 @@
 import { FeedbackQueue, startServer } from '@kaiko/server';
-import type { KaikoServer, ServerOptions } from '@kaiko/server';
+import type { KaikoServer, ServeOptions } from '@kaiko/server';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
@@ -14,8 +14,8 @@ export type McpOptions = {
   readonly version: string;
   /** Where a `kaiko_open` without `cwd` looks: the directory the server was started in. */
   readonly cwd: string;
-  /** How the app servers are started: the options of `startServer` that the command line sets. */
-  readonly serve: Omit<ServerOptions, 'cwd' | 'feedback'>;
+  /** How the app servers serve, as the command line sets it. */
+  readonly serve: ServeOptions;
   /** Opens a URL in the user's default browser, for `kaiko_open` with `open_browser`. */
   readonly openBrowser: (url: string) => void;
 };

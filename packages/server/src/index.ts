@@ -29,14 +29,8 @@ export type KaikoServer = {
   close(): Promise<void>;
 };
 
-export type ServerOptions = {
-  /** A directory inside the git repository to review. */
-  readonly cwd: string;
-  /**
-   * Where feedback sent from the Web UI goes. Servers that report to the same agent session share
-   * one. Defaults to a queue of the server's own.
-   */
-  readonly feedback?: FeedbackQueue;
+/** How an app server serves: what the command line that starts it sets. */
+export type ServeOptions = {
   /**
    * Serves the Web UI from its source with Vite, so that an edit reaches an open page; for
    * developing Kaiko. Otherwise the built Web UI is served, built first when its source is newer.
@@ -48,6 +42,16 @@ export type ServerOptions = {
    */
   readonly port?: number;
   readonly token?: string;
+};
+
+export type ServerOptions = ServeOptions & {
+  /** A directory inside the git repository to review. */
+  readonly cwd: string;
+  /**
+   * Where feedback sent from the Web UI goes. Servers that report to the same agent session share
+   * one. Defaults to a queue of the server's own.
+   */
+  readonly feedback?: FeedbackQueue;
 };
 
 /** A token: a path segment of letters, digits and hyphens, long enough not to be guessed. */
