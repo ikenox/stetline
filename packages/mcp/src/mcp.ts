@@ -40,7 +40,8 @@ export const serveMcp = async (transport: Transport, options: McpOptions): Promi
     const root = await worktreeRoot(cwd);
     let app = apps.get(root);
     if (app === undefined) {
-      app = startServer({ cwd: root, feedback, ...options.serve });
+      // The working tree and the queue are this server's own: nothing in `serve` replaces them.
+      app = startServer({ ...options.serve, cwd: root, feedback });
       apps.set(root, app);
       // A failed start is not kept, so that a later call can try again.
       void app.catch(() => apps.delete(root));
