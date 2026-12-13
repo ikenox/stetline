@@ -1,14 +1,14 @@
 import { FeedbackQueue } from '@kaiko/server';
 import type { KaikoServer, ServeOptions } from '@kaiko/server';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import type { RegisteredTool } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
 import { execFile } from 'node:child_process';
-import { resolve } from 'node:path';
 import { promisify } from 'node:util';
 
-import type { AppServerLoader } from './app-server-loader';
-import { OPEN, REPLY, TAKE_FEEDBACK } from './tools';
+import type { CodeLoader } from './code-loader';
+import type { ToolSession } from './tool-handlers';
 
 /** What the entry that starts the MCP server decides for it. */
 export type McpOptions = {
@@ -20,10 +20,10 @@ export type McpOptions = {
   /** Opens a URL in the user's default browser, for `kaiko_open` with `open_browser`. */
   readonly openBrowser: (url: string) => void;
   /**
-   * The app server's code: imported once, or, for developing Kaiko, loaded again when it changes.
-   * Closed with the server.
+   * The code of the tools' handling and the app server: imported once, or, for developing Kaiko,
+   * loaded again when it changes. Closed with the server.
    */
-  readonly appServerLoader: AppServerLoader;
+  readonly codeLoader: CodeLoader;
 };
 
 /** The app server of one working tree, and how it serves, kept to start it again. */
@@ -49,11 +49,16 @@ const worktreeRoot = async (cwd: string): Promise<string> => {
  *
  * One MCP server belongs to one agent session, so every app server sends its feedback into the
  * one queue that `kaiko_take_feedback` reads.
+ *
+ * This function holds what outlives a reload: the connection, the queue, and the app servers with
+ * their URLs. The tools' handling and the app server's code come from `codeLoader`; when they
+ * change, the tools are registered again (the SDK tells the client that the list changed) and the
+ * app servers are started again at the same URLs.
  */
 export const serveMcp = async (transport: Transport, options: McpOptions): Promise<void> => {
   const feedback = new FeedbackQueue();
   const apps = new Map<string, App>();
-  const loader = options.appServerLoader;
+  const loader = options.codeLoader;
 
   /**
    * Starts the app server of `root`. Right after an app server is closed, its port may still be
@@ -93,10 +98,30 @@ export const serveMcp = async (transport: Transport, options: McpOptions): Promi
     }
   };
 
-  // When the code changes, every app server is closed and started again with the new code, at the
-  // same URL. A server that fails to start stays failed until the next change.
+  const mcp = new McpServer({ name: 'kaiko', version: options.version });
+  const session: ToolSession = {
+    startedIn: options.cwd,
+    appFor,
+    servers: () => [...apps.values()].map((app) => app.server),
+    feedback,
+    openBrowser: options.openBrowser,
+  };
+  let tools: readonly RegisteredTool[] = (await loader.load()).registerTools(mcp, session);
+
+  // When the code changes, the tools are registered again with the new code, and every app server
+  // is closed and started again with it, at the same URL. A server that fails to start stays
+  // failed until the next change.
   let restarting: Promise<void> = Promise.resolve();
   const restartAll = async () => {
+    try {
+      const { registerTools } = await loader.load();
+      for (const tool of tools) {
+        tool.remove();
+      }
+      tools = registerTools(mcp, session);
+    } catch {
+      // Code that does not load keeps the tools as they were, until the next change.
+    }
     await Promise.allSettled(
       [...apps].map(async ([root, app]) => {
         const old = app.server;
@@ -110,50 +135,6 @@ export const serveMcp = async (transport: Transport, options: McpOptions): Promi
   };
   loader.onChange(() => {
     restarting = restarting.then(restartAll);
-  });
-
-  const mcp = new McpServer({ name: 'kaiko', version: options.version });
-
-  mcp.registerTool(OPEN.name, OPEN.config, async ({ cwd, open_browser: openInBrowser }) => {
-    const app = await appFor(resolve(options.cwd, cwd ?? '.'));
-    if (openInBrowser === true) {
-      options.openBrowser(app.url);
-    }
-    return { content: [{ type: 'text', text: app.url }] };
-  });
-
-  mcp.registerTool(
-    TAKE_FEEDBACK.name,
-    TAKE_FEEDBACK.config,
-    async ({ wait_seconds: waitSeconds }) => {
-      const taken = await feedback.waitAndTake((waitSeconds ?? 20) * 1000);
-      return {
-        content: [{ type: 'text', text: JSON.stringify({ feedback: taken }) }],
-        structuredContent: { feedback: taken.map((item) => ({ ...item })) },
-      };
-    },
-  );
-
-  // Comments belong to one working tree; the reply goes to the one whose comment has the ID.
-  mcp.registerTool(REPLY.name, REPLY.config, async ({ comment_id: id, body }) => {
-    for (const app of apps.values()) {
-      const replied = await app.server.then(
-        async (server) => server.reply(id, body),
-        () => false,
-      );
-      if (replied) {
-        return { content: [{ type: 'text', text: `Replied to comment ${id}.` }] };
-      }
-    }
-    return {
-      content: [
-        {
-          type: 'text',
-          text: `There is no comment ${id} in the working trees opened with ${OPEN.name}.`,
-        },
-      ],
-      isError: true,
-    };
   });
 
   transport.onclose = () => {

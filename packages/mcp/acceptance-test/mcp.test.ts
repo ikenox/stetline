@@ -1,10 +1,10 @@
 import type { ApiClient } from '@kaiko/api';
 import { GitFixture, lines } from '@kaiko/git/test-support';
 import { importingLoader, serveMcp } from '@kaiko/mcp';
-import type { AppServerLoader } from '@kaiko/mcp';
-import * as server from '@kaiko/server';
+import type { CodeLoader } from '@kaiko/mcp';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { ToolListChangedNotificationSchema } from '@modelcontextprotocol/sdk/types.js';
 import { createORPCClient } from '@orpc/client';
 import { RPCLink } from '@orpc/client/fetch';
 import { rmSync, writeFileSync } from 'node:fs';
@@ -32,7 +32,7 @@ beforeAll(async () => {
     cwd: repo.dir,
     serve: { dev: false },
     openBrowser: () => undefined,
-    appServerLoader: importingLoader(),
+    codeLoader: importingLoader(),
   });
   client = new Client({ name: 'acceptance-test', version: '0.0.0' });
   await client.connect(clientSide);
@@ -159,16 +159,22 @@ describe("Kaiko's MCP server", () => {
   );
 });
 
-describe("Kaiko's MCP server, when the app server's code changes", () => {
-  test('REQ-MCP-RELOAD: starts the app servers again with the new code, at the same URL', async () => {
-    // The app server's code, whose change the test tells, counting the servers started with it.
+describe("Kaiko's MCP server, when its code changes", () => {
+  test('REQ-MCP-RELOAD: registers the tools again and starts the app servers again with the new code, at the same URL, telling the client that the tools changed', async () => {
+    // The code as imported, whose change the test tells, counting what is done with it.
+    const code = await importingLoader().load();
     let changed: () => void = () => undefined;
     let started = 0;
-    const loader: AppServerLoader = {
+    let registered = 0;
+    const loader: CodeLoader = {
       load: async () => ({
         startServer: async (options) => {
           started += 1;
-          return server.startServer(options);
+          return code.startServer(options);
+        },
+        registerTools: (mcp, session) => {
+          registered += 1;
+          return code.registerTools(mcp, session);
         },
       }),
       onChange: (listener) => {
@@ -182,9 +188,13 @@ describe("Kaiko's MCP server, when the app server's code changes", () => {
       cwd: repo.dir,
       serve: { dev: false },
       openBrowser: () => undefined,
-      appServerLoader: loader,
+      codeLoader: loader,
     });
     const reloading = new Client({ name: 'acceptance-test', version: '0.0.0' });
+    let toldChanged = 0;
+    reloading.setNotificationHandler(ToolListChangedNotificationSchema, () => {
+      toldChanged += 1;
+    });
     await reloading.connect(clientSide);
     try {
       const open = async () => {
@@ -193,11 +203,14 @@ describe("Kaiko's MCP server, when the app server's code changes", () => {
       };
       const before = await open();
       const url = /http:\/\/127\.0\.0\.1:\d+\/[^"\\]+/.exec(before)?.[0] ?? '';
-      expect(started).toBe(1);
+      expect({ started, registered }).toEqual({ started: 1, registered: 1 });
 
       changed();
       // The restart runs in the background: wait for the new server.
       await expect.poll(() => started, { timeout: 10_000 }).toBe(2);
+      expect(registered).toBe(2);
+      await expect.poll(() => toldChanged, { timeout: 10_000 }).toBeGreaterThan(0);
+      expect((await reloading.listTools()).tools.map((tool) => tool.name)).toContain('kaiko_open');
       expect(await open()).toContain(url);
       const api: ApiClient = createORPCClient(new RPCLink({ url: `${url}rpc` }));
       await expect
