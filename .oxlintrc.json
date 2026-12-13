@@ -2,6 +2,7 @@
   "$schema": "./node_modules/oxlint/configuration_schema.json",
   "options": { "typeAware": true, "typeCheck": true },
   "plugins": ["typescript", "import"],
+  "jsPlugins": ["./scripts/oxlint-plugin.ts"],
   "categories": { "correctness": "error" },
   "rules": {
     "eslint/curly": "error",
@@ -30,7 +31,76 @@
       }
     },
     {
-      "files": ["vitest.config.ts", "**/vite.config.ts"],
+      // The packages that `kaiko mcp --dev` loads again in the same process when their files change
+      // (docs/architecture.md): no state that outlives a reload, nothing on the whole process.
+      "files": [
+        "packages/server/src/**",
+        "packages/mcp/src/**",
+        "packages/api/src/**",
+        "packages/application/src/**",
+        "packages/git/src/**",
+        "packages/lineage/src/**",
+        "packages/review/src/**",
+        "packages/sqlite/src/**"
+      ],
+      "rules": {
+        "kaiko/no-module-state": "error",
+        "eslint/no-restricted-globals": [
+          "error",
+          { "name": "globalThis", "message": "It outlives a reload (docs/architecture.md)." }
+        ],
+        "eslint/no-restricted-properties": [
+          "error",
+          {
+            "object": "process",
+            "property": "on",
+            "message": "It outlives a reload (docs/architecture.md)."
+          },
+          {
+            "object": "process",
+            "property": "once",
+            "message": "It outlives a reload (docs/architecture.md)."
+          },
+          {
+            "object": "process",
+            "property": "addListener",
+            "message": "It outlives a reload (docs/architecture.md)."
+          },
+          {
+            "object": "process",
+            "property": "prependListener",
+            "message": "It outlives a reload (docs/architecture.md)."
+          },
+          {
+            "object": "process",
+            "property": "prependOnceListener",
+            "message": "It outlives a reload (docs/architecture.md)."
+          },
+          {
+            "object": "process",
+            "property": "exit",
+            "message": "It ends the whole process, the MCP server with it (docs/architecture.md)."
+          },
+          {
+            "object": "process",
+            "property": "exitCode",
+            "message": "It belongs to the whole process (docs/architecture.md)."
+          },
+          {
+            "object": "process",
+            "property": "chdir",
+            "message": "It belongs to the whole process (docs/architecture.md)."
+          }
+        ]
+      }
+    },
+    {
+      // Tests keep their fixtures at the top level.
+      "files": ["**/*.test.ts"],
+      "rules": { "kaiko/no-module-state": "off" }
+    },
+    {
+      "files": ["vitest.config.ts", "**/vite.config.ts", "scripts/oxlint-plugin.ts"],
       "rules": { "import/no-default-export": "off" }
     },
     {
