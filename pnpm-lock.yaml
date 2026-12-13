@@ -110,15 +110,15 @@ importers:
       '@kaiko/git':
         specifier: workspace:*
         version: link:../git
+      '@kaiko/mcp':
+        specifier: workspace:*
+        version: link:../mcp
       '@modelcontextprotocol/sdk':
         specifier: 'catalog:'
         version: 1.32.2(zod@4.6.7)
       '@orpc/client':
         specifier: ^1.17.0
         version: 1.17.0
-      kaiko:
-        specifier: workspace:*
-        version: link:../cli
       tsx:
         specifier: 'catalog:'
         version: 4.23.15
@@ -132,18 +132,15 @@ importers:
         specifier: 'catalog:'
         version: 4.6.7
     devDependencies:
-      '@kaiko/api':
-        specifier: workspace:*
-        version: link:../api
       '@kaiko/git':
         specifier: workspace:*
         version: link:../git
+      '@kaiko/mcp':
+        specifier: workspace:*
+        version: link:../mcp
       '@kaiko/server':
         specifier: workspace:*
         version: link:../server
-      '@orpc/client':
-        specifier: ^1.17.0
-        version: 1.17.0
 
   packages/git:
     dependencies:
@@ -159,6 +156,28 @@ importers:
         version: link:../sqlite
 
   packages/lineage: {}
+
+  packages/mcp:
+    dependencies:
+      '@kaiko/server':
+        specifier: workspace:*
+        version: link:../server
+      '@modelcontextprotocol/sdk':
+        specifier: 'catalog:'
+        version: 1.32.2(zod@4.6.7)
+      zod:
+        specifier: 'catalog:'
+        version: 4.6.7
+    devDependencies:
+      '@kaiko/api':
+        specifier: workspace:*
+        version: link:../api
+      '@kaiko/git':
+        specifier: workspace:*
+        version: link:../git
+      '@orpc/client':
+        specifier: ^1.17.0
+        version: 1.17.0
 
   packages/review:
     dependencies:

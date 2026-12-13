@@ -83,7 +83,7 @@ describe('server', () => {
   }, 60_000);
 
   test('REQ-SERVER-WEB-DEV: in development, serves the Web UI from its source, with hot module replacement', async () => {
-    const dev = await startServer({ cwd: repo.dir, dev: true });
+    const dev = await startServer({ cwd: repo.dir, serve: { dev: true } });
     try {
       const url = new URL(dev.url);
       const page = await (await fetch(url)).text();
