@@ -1,9 +1,7 @@
 import type { Register } from 'claude-code';
 
-// This module is also the mod of the kaiko-dev plugin: packages/claude-plugin-dev/hooks/register.ts
-// is a copy of it (a plugin may not load code outside its folder), and a test keeps the two the
-// same. The command is named after the plugin, `/kaiko` or `/kaiko-dev`, and talks to the MCP
-// server of the same plugin, which offers the same tools.
+// The kaiko plugin's mod. The command is named after the plugin (`/kaiko`) and talks to the MCP
+// server of the same plugin, through its tools alone.
 
 /** The key of Kaiko's MCP server in the plugin's .mcp.json. */
 const SERVER = 'kaiko';
