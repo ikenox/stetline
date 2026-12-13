@@ -3,18 +3,18 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, test } from 'vitest';
 
-import { reloadingServerCode } from './server-code';
-import type { ServerCode } from './server-code';
+import { reloadingLoader } from './app-server-loader';
+import type { AppServerLoader } from './app-server-loader';
 
 let root: string;
-let code: ServerCode | undefined;
+let loader: AppServerLoader | undefined;
 
 beforeEach(() => {
-  root = mkdtempSync(join(tmpdir(), 'kaiko-server-code-'));
+  root = mkdtempSync(join(tmpdir(), 'kaiko-app-server-loader-'));
 });
 
 afterEach(async () => {
-  await code?.close();
+  await loader?.close();
   rmSync(root, { recursive: true, force: true });
 });
 
@@ -24,7 +24,7 @@ const writeVersion = (version: string) => {
 };
 
 /** What the loaded code's `startServer` answers: here, a version string, not a server. */
-const versionOf = async (loaded: ServerCode): Promise<unknown> => {
+const versionOf = async (loaded: AppServerLoader): Promise<unknown> => {
   const { startServer } = await loaded.load();
   return Reflect.apply(startServer, undefined, []);
 };
@@ -35,10 +35,10 @@ test('loads the code, and loads it again once a file of it changes', async () =>
     join(root, 'entry.ts'),
     "import { version } from './version';\nexport const startServer = () => version;\n",
   );
-  code = await reloadingServerCode({ entry: join(root, 'entry.ts'), root });
-  expect(await versionOf(code)).toBe('v1');
+  loader = await reloadingLoader({ entry: join(root, 'entry.ts'), root });
+  expect(await versionOf(loader)).toBe('v1');
 
-  const changed = new Promise<void>((resolve) => code?.onChange(resolve));
+  const changed = new Promise<void>((resolve) => loader?.onChange(resolve));
   // The watcher may still be starting: write until it tells.
   const writing = setInterval(() => writeVersion('v2'), 200);
   try {
@@ -46,5 +46,5 @@ test('loads the code, and loads it again once a file of it changes', async () =>
   } finally {
     clearInterval(writing);
   }
-  expect(await versionOf(code)).toBe('v2');
+  expect(await versionOf(loader)).toBe('v2');
 }, 30_000);

@@ -1,7 +1,7 @@
 import type { ApiClient } from '@kaiko/api';
 import { GitFixture, lines } from '@kaiko/git/test-support';
-import { importedServerCode, serveMcp } from '@kaiko/mcp';
-import type { ServerCode } from '@kaiko/mcp';
+import { importingLoader, serveMcp } from '@kaiko/mcp';
+import type { AppServerLoader } from '@kaiko/mcp';
 import * as server from '@kaiko/server';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
@@ -32,7 +32,7 @@ beforeAll(async () => {
     cwd: repo.dir,
     serve: { dev: false },
     openBrowser: () => undefined,
-    serverCode: importedServerCode(),
+    appServerLoader: importingLoader(),
   });
   client = new Client({ name: 'acceptance-test', version: '0.0.0' });
   await client.connect(clientSide);
@@ -164,7 +164,7 @@ describe("Kaiko's MCP server, when the app server's code changes", () => {
     // The app server's code, whose change the test tells, counting the servers started with it.
     let changed: () => void = () => undefined;
     let started = 0;
-    const code: ServerCode = {
+    const loader: AppServerLoader = {
       load: async () => ({
         startServer: async (options) => {
           started += 1;
@@ -182,7 +182,7 @@ describe("Kaiko's MCP server, when the app server's code changes", () => {
       cwd: repo.dir,
       serve: { dev: false },
       openBrowser: () => undefined,
-      serverCode: code,
+      appServerLoader: loader,
     });
     const reloading = new Client({ name: 'acceptance-test', version: '0.0.0' });
     await reloading.connect(clientSide);

@@ -7,7 +7,7 @@ import { execFile } from 'node:child_process';
 import { resolve } from 'node:path';
 import { promisify } from 'node:util';
 
-import type { ServerCode } from './server-code';
+import type { AppServerLoader } from './app-server-loader';
 import { OPEN, REPLY, TAKE_FEEDBACK } from './tools';
 
 /** What the entry that starts the MCP server decides for it. */
@@ -23,7 +23,7 @@ export type McpOptions = {
    * The app server's code: imported once, or, for developing Kaiko, loaded again when it changes.
    * Closed with the server.
    */
-  readonly serverCode: ServerCode;
+  readonly appServerLoader: AppServerLoader;
 };
 
 /** The app server of one working tree, and how it serves, kept to start it again. */
@@ -53,7 +53,7 @@ const worktreeRoot = async (cwd: string): Promise<string> => {
 export const serveMcp = async (transport: Transport, options: McpOptions): Promise<void> => {
   const feedback = new FeedbackQueue();
   const apps = new Map<string, App>();
-  const code = options.serverCode;
+  const loader = options.appServerLoader;
 
   /**
    * Starts the app server of `root`. Right after an app server is closed, its port may still be
@@ -62,7 +62,7 @@ export const serveMcp = async (transport: Transport, options: McpOptions): Promi
   const start = async (root: string, serve: ServeOptions): Promise<KaikoServer> => {
     for (let attempt = 0; ; attempt++) {
       try {
-        const { startServer } = await code.load();
+        const { startServer } = await loader.load();
         return await startServer({ cwd: root, feedback, serve });
       } catch (error) {
         if (serve.port === undefined || attempt >= 20 || !String(error).includes('EADDRINUSE')) {
@@ -108,7 +108,7 @@ export const serveMcp = async (transport: Transport, options: McpOptions): Promi
       }),
     );
   };
-  code.onChange(() => {
+  loader.onChange(() => {
     restarting = restarting.then(restartAll);
   });
 
@@ -164,7 +164,7 @@ export const serveMcp = async (transport: Transport, options: McpOptions): Promi
           await (await app.server).close();
         }),
       );
-      await code.close();
+      await loader.close();
     })();
   };
   await mcp.connect(transport);

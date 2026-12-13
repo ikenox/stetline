@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { importedServerCode, reloadingServerCode, runMcp } from '@kaiko/mcp';
+import { importingLoader, reloadingLoader, runMcp } from '@kaiko/mcp';
 import { startServer } from '@kaiko/server';
 
 import { openBrowser } from './browser';
@@ -16,7 +16,7 @@ switch (command.kind) {
       serve: command.serve,
       openBrowser,
       // For developing Kaiko, the app servers start again with the new code when it changes.
-      serverCode: command.serve.dev === true ? await reloadingServerCode() : importedServerCode(),
+      appServerLoader: command.serve.dev === true ? await reloadingLoader() : importingLoader(),
     });
     break;
   case 'start': {

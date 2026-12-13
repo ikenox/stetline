@@ -2,29 +2,29 @@ import * as server from '@kaiko/server';
 import { fileURLToPath } from 'node:url';
 
 /** The part of the app server's code that the MCP server uses. */
-export type ServerModule = { readonly startServer: typeof server.startServer };
+export type AppServerModule = { readonly startServer: typeof server.startServer };
 
 /**
  * How the MCP server gets the app server's code: imported once, or, for developing Kaiko, loaded
  * through Vite and loaded again when it changes (docs/architecture.md).
  */
-export type ServerCode = {
+export type AppServerLoader = {
   /** The code as it stands now. */
-  load(): Promise<ServerModule>;
+  load(): Promise<AppServerModule>;
   /** Calls `listener` each time the code has changed; `load` then returns the new code. */
   onChange(listener: () => void): void;
   close(): Promise<void>;
 };
 
 /** The app server's code as imported with this module: it never changes. */
-export const importedServerCode = (): ServerCode => ({
+export const importingLoader = (): AppServerLoader => ({
   load: async () => server,
   onChange: () => undefined,
   close: async () => undefined,
 });
 
-/** Where `reloadingServerCode` finds the code, and which files it watches. */
-export type ReloadingOptions = {
+/** Where `reloadingLoader` finds the code, and which files it watches. */
+export type ReloadingLoaderOptions = {
   /** The module to load: by default, the app server's entry. */
   readonly entry?: string;
   /** The directory whose files are watched: by default, the root of Kaiko's source. */
@@ -36,7 +36,9 @@ export type ReloadingOptions = {
  * when a file of it changes. Packages from node_modules are imported as usual and not loaded again;
  * Kaiko's own packages, linked into the workspace, are.
  */
-export const reloadingServerCode = async (options: ReloadingOptions = {}): Promise<ServerCode> => {
+export const reloadingLoader = async (
+  options: ReloadingLoaderOptions = {},
+): Promise<AppServerLoader> => {
   const entry = options.entry ?? fileURLToPath(import.meta.resolve('@kaiko/server'));
   const root = options.root ?? fileURLToPath(new URL('../../..', import.meta.url));
   // Vite is a development dependency: loaded only here.
@@ -73,7 +75,7 @@ export const reloadingServerCode = async (options: ReloadingOptions = {}): Promi
     }
   });
   return {
-    load: async () => runner.import<ServerModule>(entry),
+    load: async () => runner.import<AppServerModule>(entry),
     onChange: (listener) => {
       listeners.push(listener);
     },
