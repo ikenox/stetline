@@ -220,25 +220,37 @@ describe('Web UI', { timeout: 30_000 }, () => {
     await expect.poll(topOf).toBe(0);
   });
 
-  test('REQ-WEB-GENERATED: marks a generated file and starts it collapsed, to be opened by hand', async () => {
+  test('REQ-WEB-GENERATED: marks a generated file and leaves out its diff until asked for', async () => {
     repo.write({ '.gitattributes': ['g.ts linguist-generated'], 'g.ts': ['g1', '', 'g2'] });
     await page.getByRole('button', { name: 'Refresh' }).click();
-    const header = page.locator('.file-header', { hasText: 'g.ts' });
-    await header.getByText('Generated').waitFor();
+    const section = page.locator('section.diff', {
+      has: page.locator('.file-header', { hasText: 'g.ts' }),
+    });
+    await section.locator('.file-header').getByText('Generated').waitFor();
     await page.locator('nav.files button', { hasText: 'g.ts' }).getByText('Generated').waitFor();
     await expect(
       page.locator('.file-header', { hasText: 'a.ts' }).getByText('Generated').count(),
     ).resolves.toBe(0);
-    await header.getByRole('button', { name: 'Expand file' }).waitFor();
+    await section.getByText('Generated files are not rendered by default.').waitFor();
     await expect(row('add', 'g1').count()).resolves.toBe(0);
 
-    // Opened by hand, it stays open while its lines are checked, until all of them are.
-    await header.getByRole('button', { name: 'Expand file' }).click();
+    await section.getByRole('button', { name: 'Load diff' }).click();
+    await row('add', 'g1').waitFor();
+    await expect(section.getByRole('button', { name: 'Load diff' }).count()).resolves.toBe(0);
+    // Its lines are checked like any other's.
     await row('add', 'g1').click();
     await page.locator('tr.add.reviewed', { hasText: 'g1' }).waitFor();
+
+    // After a reload its diff is left out again, and a jump to a thread on it shows the diff.
+    await writeComment(row('add', 'g2'), 'On generated');
+    await page.getByRole('button', { name: 'Refresh' }).click();
+    await section.getByRole('button', { name: 'Load diff' }).waitFor();
+    await page
+      .getByRole('region', { name: 'Comments' })
+      .getByRole('button', { name: /g\.ts/ })
+      .click();
+    await section.getByText('On generated').waitFor();
     await row('add', 'g2').waitFor();
-    await row('add', 'g2').click();
-    await row('add', 'g2').waitFor({ state: 'detached' });
   });
 
   test('REQ-WEB-CLICK: toggles a block on a click on its change lines, and a whole hunk on its header', async () => {

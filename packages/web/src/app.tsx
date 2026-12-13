@@ -123,6 +123,7 @@ export const App = () => {
         setDiffs(reconcile({}));
         setReviewed(reconcile({}));
         setChosen(reconcile({}));
+        setRevealed(reconcile({}));
       }
       setState('review', reconcile(next));
       if (options.reload === true) {
@@ -142,20 +143,12 @@ export const App = () => {
   const toggle = async (call: () => Promise<ReviewChange>) => {
     try {
       const { review: next, changes } = await call();
-      const wasDone = (file: number) => {
-        const summary = review()?.files[file];
-        return summary !== undefined && isDone(summary);
-      };
-      const doneBefore = new Map(changes.map((change) => [change.file, wasDone(change.file)]));
       setState('review', reconcile(next));
       batch(() => {
         for (const change of changes) {
-          // A mark that finishes or reopens the file's review undoes opening or closing it by
-          // hand: a file reviewed again collapses even if it was opened by hand before. A
-          // generated file opened by hand stays open while its lines are checked one by one.
-          if (doneBefore.get(change.file) !== wasDone(change.file)) {
-            setChosen(change.file, undefined);
-          }
+          // A mark changes the file's state, which undoes opening or closing it by hand: a file
+          // reviewed again collapses even if it was opened by hand before.
+          setChosen(change.file, undefined);
           if (reviewed[change.file] === undefined) {
             continue;
           }
@@ -174,7 +167,7 @@ export const App = () => {
   const loading = new Set<number>();
   /** Loads the rows of a file once per review, when it comes near the view. */
   const load = (file: number) => {
-    if (loading.has(file) || review()?.files[file] === undefined) {
+    if (loading.has(file) || review()?.files[file] === undefined || isWithheld(file)) {
       return;
     }
     loading.add(file);
@@ -257,6 +250,9 @@ export const App = () => {
     if (isCollapsed(file)) {
       setChosen(file, { collapsed: false, done: isDone(summary) });
     }
+    if (isWithheld(file)) {
+      reveal(file);
+    }
     scrollToFile(file);
     jumpToThread(comment.id);
   };
@@ -278,8 +274,8 @@ export const App = () => {
 
   /**
    * Files opened or closed by hand, with whether they were reviewed then. A file is collapsed
-   * once every change line is reviewed, and a generated file from the start (REQ-WEB-GENERATED),
-   * until it is opened by hand; a change of its state undoes the choice.
+   * once every change line is reviewed, until it is opened by hand; a change of its state undoes
+   * the choice.
    */
   const [chosen, setChosen] = createStore<
     Record<number, { readonly collapsed: boolean; readonly done: boolean } | undefined>
@@ -291,9 +287,16 @@ export const App = () => {
     }
     const done = isDone(summary);
     const choice = chosen[file];
-    return choice !== undefined && choice.done === done
-      ? choice.collapsed
-      : done || summary.generated;
+    return choice !== undefined && choice.done === done ? choice.collapsed : done;
+  };
+
+  /** Generated files whose diff was asked for; the others' diffs are left out (REQ-WEB-GENERATED). */
+  const [revealed, setRevealed] = createStore<Record<number, boolean | undefined>>({});
+  const isWithheld = (file: number): boolean =>
+    review()?.files[file]?.generated === true && revealed[file] !== true;
+  const reveal = (file: number) => {
+    setRevealed(file, true);
+    load(file);
   };
 
   /** Marks every change line of a file reviewed, or clears them all when all are. */
@@ -495,7 +498,7 @@ export const App = () => {
                       observe(element, index());
                     }}
                     style={
-                      diffs[index()] === undefined && !isCollapsed(index())
+                      diffs[index()] === undefined && !isCollapsed(index()) && !isWithheld(index())
                         ? { 'min-height': `${file.rowCount * 20 + 40}px` }
                         : undefined
                     }
@@ -506,6 +509,8 @@ export const App = () => {
                       diff={diffs[index()]}
                       isReviewed={(row) => isRowReviewed(index(), row)}
                       collapsed={isCollapsed(index())}
+                      withheld={isWithheld(index())}
+                      onReveal={() => reveal(index())}
                       onCollapsedChange={(collapsed) =>
                         setChosen(index(), { collapsed, done: isDone(file) })
                       }
