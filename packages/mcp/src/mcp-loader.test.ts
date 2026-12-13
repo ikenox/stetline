@@ -3,14 +3,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, test } from 'vitest';
 
-import { reloadingLoader } from './app-server-loader';
-import type { AppServerLoader } from './app-server-loader';
+import { reloadingLoader } from './mcp-loader';
+import type { McpLoader } from './mcp-loader';
 
 let root: string;
-let loader: AppServerLoader | undefined;
+let loader: McpLoader | undefined;
 
 beforeEach(() => {
-  root = mkdtempSync(join(tmpdir(), 'kaiko-app-server-loader-'));
+  root = mkdtempSync(join(tmpdir(), 'kaiko-mcp-loader-'));
 });
 
 afterEach(async () => {
@@ -24,7 +24,7 @@ const writeVersion = (version: string) => {
 };
 
 /** What the loaded code's `startServer` answers: here, a version string, not a server. */
-const versionOf = async (loaded: AppServerLoader): Promise<unknown> => {
+const versionOf = async (loaded: McpLoader): Promise<unknown> => {
   const { startServer } = await loaded.load();
   return Reflect.apply(startServer, undefined, []);
 };

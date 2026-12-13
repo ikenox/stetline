@@ -1,45 +1,47 @@
-import * as server from '@kaiko/server';
 import { fileURLToPath } from 'node:url';
 
-/** The part of the app server's code that the MCP server uses. */
-export type AppServerModule = { readonly startServer: typeof server.startServer };
+import * as loaded from './loaded';
+
+/** The code the MCP server loads: the tools' handling and the app server (loaded.ts). */
+export type McpCode = {
+  readonly startServer: typeof loaded.startServer;
+  readonly registerTools: typeof loaded.registerTools;
+};
 
 /**
- * How the MCP server gets the app server's code: imported once, or, for developing Kaiko, loaded
+ * How the MCP server gets the code it loads: imported once, or, for developing Kaiko, loaded
  * through Vite and loaded again when it changes (docs/architecture.md).
  */
-export type AppServerLoader = {
+export type McpLoader = {
   /** The code as it stands now. */
-  load(): Promise<AppServerModule>;
+  load(): Promise<McpCode>;
   /** Calls `listener` each time the code has changed; `load` then returns the new code. */
   onChange(listener: () => void): void;
   close(): Promise<void>;
 };
 
-/** The app server's code as imported with this module: it never changes. */
-export const importingLoader = (): AppServerLoader => ({
-  load: async () => server,
+/** The code as imported with this module: it never changes. */
+export const importingLoader = (): McpLoader => ({
+  load: async () => loaded,
   onChange: () => undefined,
   close: async () => undefined,
 });
 
 /** Where `reloadingLoader` finds the code, and which files it watches. */
 export type ReloadingLoaderOptions = {
-  /** The module to load: by default, the app server's entry. */
+  /** The module to load: by default, loaded.ts. */
   readonly entry?: string;
   /** The directory whose files are watched: by default, the root of Kaiko's source. */
   readonly root?: string;
 };
 
 /**
- * The app server's code, loaded through a Vite module runner from its source, and loaded again
- * when a file of it changes. Packages from node_modules are imported as usual and not loaded again;
+ * The code, loaded through a Vite module runner from its source, and loaded again when a file of
+ * it changes. Packages from node_modules are imported as usual and not loaded again;
  * Kaiko's own packages, linked into the workspace, are.
  */
-export const reloadingLoader = async (
-  options: ReloadingLoaderOptions = {},
-): Promise<AppServerLoader> => {
-  const entry = options.entry ?? fileURLToPath(import.meta.resolve('@kaiko/server'));
+export const reloadingLoader = async (options: ReloadingLoaderOptions = {}): Promise<McpLoader> => {
+  const entry = options.entry ?? fileURLToPath(new URL('loaded.ts', import.meta.url));
   const root = options.root ?? fileURLToPath(new URL('../../..', import.meta.url));
   // Vite is a development dependency: loaded only here.
   const { createServer, createServerModuleRunner } = await import('vite');
@@ -75,7 +77,7 @@ export const reloadingLoader = async (
     }
   });
   return {
-    load: async () => runner.import<AppServerModule>(entry),
+    load: async () => runner.import<McpCode>(entry),
     onChange: (listener) => {
       listeners.push(listener);
     },
