@@ -104,6 +104,11 @@ export const startServer = async (options: ServerOptions): Promise<KaikoServer> 
 
   let host = '';
   let web: WebUi | undefined;
+  // In development, the Web UI comes up after the server listens (Vite's HMR shares its port).
+  // A request that comes before, such as an open page reloading after a restart at the same URL,
+  // waits for it.
+  const webUi = Promise.withResolvers<WebUi>();
+  webUi.promise.catch(() => undefined);
   const server = serve({
     hostname: '127.0.0.1',
     port: serving.port ?? 0,
@@ -123,10 +128,7 @@ export const startServer = async (options: ServerOptions): Promise<KaikoServer> 
           new URL(request.url).pathname.slice(`/${token}/`.length),
         );
       }
-      // The URL is handed out only once the Web UI is up.
-      return web === undefined
-        ? new Response('Service Unavailable', { status: 503 })
-        : web.handle(request);
+      return (await webUi.promise).handle(request);
     },
   });
   await server.ready();
@@ -140,9 +142,17 @@ export const startServer = async (options: ServerOptions): Promise<KaikoServer> 
     if (nodeServer === undefined || !('maxHeadersCount' in nodeServer)) {
       throw new Error('the server is not a Node.js HTTP/1 server');
     }
-    // Vite is a development dependency: loaded only here.
-    const { startWebUi } = await import('./web-dev');
-    web = await startWebUi(WEB_ROOT, nodeServer, `/${token}/`);
+    try {
+      // Vite is a development dependency: loaded only here.
+      const { startWebUi } = await import('./web-dev');
+      web = await startWebUi(WEB_ROOT, nodeServer, `/${token}/`);
+      webUi.resolve(web);
+    } catch (error) {
+      webUi.reject(error);
+      await server.close(true);
+      store.close();
+      throw error;
+    }
   }
   return {
     url: `http://${host}/${token}/`,
