@@ -102,26 +102,7 @@ importers:
         specifier: 'catalog:'
         version: 4.23.15
 
-  packages/claude-plugin-dev:
-    devDependencies:
-      '@kaiko/api':
-        specifier: workspace:*
-        version: link:../api
-      '@kaiko/git':
-        specifier: workspace:*
-        version: link:../git
-      '@kaiko/mcp':
-        specifier: workspace:*
-        version: link:../mcp
-      '@modelcontextprotocol/sdk':
-        specifier: 'catalog:'
-        version: 1.32.2(zod@4.6.7)
-      '@orpc/client':
-        specifier: ^1.17.0
-        version: 1.17.0
-      tsx:
-        specifier: 'catalog:'
-        version: 4.23.15
+  packages/claude-plugin-dev: {}
 
   packages/cli:
     dependencies:

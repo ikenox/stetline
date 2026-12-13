@@ -39,35 +39,33 @@ MCP サーバー（`packages/cli/src/cli.ts mcp`）は標準入出力で話す�
 
 ### Claude Code のプラグイン（`/kaiko`）
 
-プラグイン（`packages/claude-plugin`）は、mod（`hooks/register.ts`）と、CLI を `kaiko mcp` で起動する `.mcp.json` でできている。作業ツリーのプラグインを試すときは、作業ツリーで次のようにセッションを始める。
-
-```sh
-claude --plugin-dir ./packages/claude-plugin
-```
-
-mod も MCP サーバーも作業ツリーのコードで動く。mod は保存すると読み直される。MCP サーバーは `/reload-plugins` かセッションの開き直しで起動し直す。インストール済みの `kaiko@kaiko` とぶつかるときは、そのセッションでは `kaiko@kaiko` を無効にする。
+プラグイン（`packages/claude-plugin`）は、mod（`hooks/register.ts`）と、CLI を `kaiko mcp --dev` で起動する `.mcp.json` でできている。リポジトリの中のプラグインはソースを動かすので、いつも `--dev`（Web UI は Vite で配信）で起動する。
 
 プラグインのテストは `pnpm test:plugin`（`claude plugin test`）で回す。
 
-### 作業ツリーの Kaiko でレビューする（`/kaiko-dev`）
+### 作業ツリーの kaiko で動かす（`/kaiko-dev attach`）
 
-`/kaiko` は、作業ツリーのセッションでもメインのチェックアウトのコードで動く（下の「Claude Code から使う」）。Claude Code は、プラグインの MCP サーバーをメインのチェックアウトで起動するため。デスクトップアプリには `--plugin-dir` もない。
-
-開発用のプラグイン `kaiko-dev`（`packages/claude-plugin-dev`）を入れると、`/kaiko-dev` で、セッションの作業ツリーのコードで動く Kaiko を開ける。
-
-- mod は `kaiko` と同じもので、コマンド名だけがプラグイン名になる。プラグインはフォルダの外のコードを読み込めないので、`hooks/register.ts` は `packages/claude-plugin/hooks/register.ts` のコピーにしてある。変えたらコピーし直す（同じでなければテストが落ちる）。
-- MCP サーバーは、同じツールを持つ中継（`src/relay.ts`）。`kaiko_open` を受けると、その作業ツリーの `kaiko mcp --dev` を起動し直して転送する。`kaiko_take_feedback` は、起動したすべての作業ツリーのフィードバックを渡す。
-- Web UI は保存すると HMR で反映される。アプリサーバーなどを変えたら、もう一度 `/kaiko-dev` する。中継がワークツリーごとにポートとトークンを決めて渡す（`--port`、`--token`）ので、起動し直しても URL は変わらず、開いている画面は新しいサーバーで読み直される。
-- 作業ツリーに `pnpm install` してから使う。
-- Claude Code は MCP サーバーをプラグインのフォルダから起動する。インストールしたときのコピー（`~/.claude/plugins/cache/`）か、ローカルのディレクトリをマーケットプレイスにしているならそのチェックアウトそのもので、どちらにも依存が入っているとは限らず、書いているコードもない。そこで動くのは依存のない起動スクリプト（`src/launch.js`）だけで、それがセッションの作業ツリーの `src/relay.ts` をソースのまま起動する。中継を変えたら、MCP サーバーをつなぎ直せば反映される。作業ツリーが Kaiko でない、または `pnpm install` がまだなら、起動スクリプトがそう言って終わる。
-
-**そのブランチのコードを実行する**ので、自分で書いているブランチでだけ使う。他の人の変更は、ワークツリーにチェックアウトして `/kaiko` で見る（メインのチェックアウトにはチェックアウトしない。`/kaiko` そのものが、そのコードで動くことになる）。
-
-`kaiko-dev` は、リポジトリの設定では有効にしない。使う人が自分で入れる。
+何もしなければ、セッションで動くのはインストールした `kaiko`（ローカルのマーケットプレイスなら、メインのチェックアウトのコード）。書いている Kaiko を試すときは、開発用のプラグイン `kaiko-dev`（`packages/claude-plugin-dev`）を使う。
 
 ```sh
 claude plugin install kaiko-dev@kaiko
 ```
+
+- `/kaiko-dev attach`: 次のターンから、このセッションで動く `kaiko` を、セッションの作業ツリーの `packages/claude-plugin` に替える。mod も MCP サーバーも、その作業ツリーのソースで動く。そのあと `/kaiko` で Web UI を開く。
+- `/kaiko-dev detach`: インストールした `kaiko` に戻す。
+- `/kaiko-dev`: このセッションで、どの `kaiko` が動いているかを表示する。
+
+切り替えたあと:
+
+- mod は、保存すると読み直される。Web UI は、保存すると HMR で反映される。
+- アプリサーバーや MCP サーバーを変えたら、`/mcp` で `kaiko` の MCP サーバーをつなぎ直す。URL は変わるので、`/kaiko` で開き直す。
+- 作業ツリーに `pnpm install` してから使う。
+
+しくみ: `/kaiko-dev attach` は、作業ツリーの `packages/claude-plugin` へのリンクを、セッションの mods フォルダ（`~/.claude/dev-mods/<セッション ID>/kaiko`）に置く。Claude Code は、mod 作成用のスキル（plugin-authoring）が読み込まれたセッションでこのフォルダを監視し、中のプラグインをそのセッションのプラグインとして読み込む。同じ名前のインストール済みのプラグインは置き換えられる。そのため `/kaiko-dev attach` は、スキルも読み込む（本文は会話に入らない）。許可モードが auto や bypass でなければ、最初の1回、mod を有効にするかを聞かれる。
+
+`kaiko-dev` の mod は、リンクを置くだけで Kaiko のコードを持たないので、どのチェックアウトから読まれてもよい。この仕組みが使えないときは、作業ツリーでターミナルのセッションを `claude --plugin-dir ./packages/claude-plugin` で始めても同じことになる。
+
+**そのブランチのコードを実行する**ので、自分で書いているブランチでだけ使う。他の人の変更は、ワークツリーにチェックアウトして、インストールした `kaiko` の `/kaiko` で見る。`kaiko-dev` は、リポジトリの設定では有効にしない。使う人が自分で入れる。
 
 ## Claude Code から使う
 

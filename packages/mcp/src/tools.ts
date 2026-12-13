@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
-// The MCP tools' names, descriptions and arguments: the contract every Kaiko MCP server offers
-// (`kaiko mcp`, and the kaiko-dev plugin's relay to the working tree's `kaiko mcp`).
+// The MCP tools' names, descriptions and arguments: the contract Kaiko's MCP server (`kaiko mcp`)
+// offers.
 
 export const OPEN = {
   name: 'kaiko_open',

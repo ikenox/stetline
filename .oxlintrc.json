@@ -54,12 +54,10 @@
         "packages/cli/src/**",
         "packages/mcp/src/**",
         "packages/sqlite/src/**",
-        "packages/server/src/**",
-        "packages/claude-plugin-dev/src/**"
+        "packages/server/src/**"
       ],
       "rules": { "import/no-nodejs-modules": "off" }
     }
   ],
-  // The kaiko-dev mod is a copy of the kaiko plugin's, linted there.
-  "ignorePatterns": ["vendor/**", "packages/claude-plugin-dev/hooks/**"]
+  "ignorePatterns": ["vendor/**"]
 }

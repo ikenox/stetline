@@ -1,38 +1,89 @@
-import type { Register } from 'claude-code';
+import type { EngineInterface, Register } from 'claude-code';
 
-// This module is also the mod of the kaiko-dev plugin: packages/claude-plugin-dev/hooks/register.ts
-// is a copy of it (a plugin may not load code outside its folder), and a test keeps the two the
-// same. The command is named after the plugin, `/kaiko` or `/kaiko-dev`, and talks to the MCP
-// server of the same plugin, which offers the same tools.
+// The kaiko-dev plugin's mod, for developing Kaiko: /kaiko-dev attach has this session run the
+// kaiko plugin of the session's working tree (its mod, and its MCP server from source), in place
+// of the installed one; /kaiko-dev detach goes back. Both act from the next turn on.
+//
+// It links the working tree's packages/claude-plugin into the session's mods folder
+// (~/.claude/dev-mods/<session ID>/), which Claude Code loads as a plugin folder of this session
+// once its plugin-authoring skill has been loaded, and reloads as its files change. A plugin there
+// takes the place of the installed one of the same name. This mod holds no code of Kaiko's, so it
+// may run from any checkout.
+//
+// It runs the working tree's code: use it on a branch whose code you trust.
 
-/** The key of Kaiko's MCP server in the plugin's .mcp.json. */
-const SERVER = 'kaiko';
+/** The kaiko plugin, relative to the root of a Kaiko working tree. */
+const PLUGIN = 'packages/claude-plugin';
+/** A dependency of the plugin's MCP server, there once `pnpm install` has run. */
+const INSTALLED = `${PLUGIN}/node_modules/.bin/tsx`;
+/** The name of the link in the mods folder; also the plugin's own name. */
+const LINK = 'kaiko';
 
-type Feedback = { readonly text: string };
+const USAGE = [
+  '/kaiko-dev attach   run the kaiko plugin of the working tree in this session',
+  '/kaiko-dev detach   go back to the installed kaiko plugin',
+  '/kaiko-dev          show which kaiko plugin this session runs',
+].join('\n');
 
-const textOf = (result: { readonly content: readonly { readonly type: string }[] }): string => {
-  for (const block of result.content) {
-    if (block.type === 'text' && 'text' in block && typeof block.text === 'string') {
-      return block.text;
-    }
+/** Runs a POSIX shell script with its arguments as $1, $2, ... */
+const sh = ($: EngineInterface, script: string, args: readonly string[], cwd?: string) =>
+  $.process.run(['sh', '-c', script, 'sh', ...args], cwd === undefined ? {} : { cwd });
+
+/** The session's mods folder, from its session ID. */
+const modsFolder = async ($: EngineInterface): Promise<string> => {
+  const session = (await $.process.hookEnv()).CLAUDE_CODE_SESSION_ID;
+  if (session === undefined || session === '') {
+    throw new Error('this session has no ID to find its mods folder by');
   }
-  return '';
+  const home = await sh($, 'printf %s "$HOME"', []);
+  return `${home.stdout}/.claude/dev-mods/${session}`;
 };
 
-/**
- * The feedback in a kaiko_take_feedback result: `{ "feedback": [{ "text", "mode" }] }`. Each is
- * sent as a prompt, so `mode` (always "submit") is not read.
- */
-const feedbackOf = (text: string): Feedback[] => {
-  const value: unknown = JSON.parse(text === '' ? '{}' : text);
-  const list =
-    typeof value === 'object' && value !== null && 'feedback' in value ? value.feedback : [];
-  return Array.isArray(list)
-    ? list.filter(
-        (item): item is Feedback =>
-          typeof item === 'object' && item !== null && typeof item.text === 'string',
-      )
-    : [];
+const attach = async ($: EngineInterface): Promise<string> => {
+  const cwd = await $.session.cwd();
+  const top = await $.process.run(['git', 'rev-parse', '--show-toplevel'], { cwd });
+  if (top.exitCode !== 0) {
+    return `kaiko-dev: ${cwd} is not in a git working tree.`;
+  }
+  const root = top.stdout.trim();
+  const plugin = `${root}/${PLUGIN}`;
+  if ((await sh($, 'test -f "$1/.claude-plugin/plugin.json"', [plugin])).exitCode !== 0) {
+    return `kaiko-dev: ${root} is not a Kaiko working tree (it has no ${PLUGIN}).`;
+  }
+  if ((await sh($, 'test -x "$1"', [`${root}/${INSTALLED}`])).exitCode !== 0) {
+    return `kaiko-dev: the dependencies of ${root} are not installed. Run pnpm install there, then /kaiko-dev attach again.`;
+  }
+  // The skill starts Claude Code's watch on the mods folder; its text does not enter the
+  // conversation.
+  await $.tool.call({ tool: 'Skill', skill: 'plugin-authoring' });
+  const folder = await modsFolder($);
+  const linked = await sh($, 'mkdir -p "$1" && ln -sfn "$2" "$1/$3"', [folder, plugin, LINK]);
+  if (linked.exitCode !== 0) {
+    return `kaiko-dev: could not link ${plugin} into ${folder}: ${linked.stderr.trim()}`;
+  }
+  return [
+    `kaiko-dev: this session runs the kaiko plugin of ${root} from the next turn on.`,
+    'Its mod reloads when saved; reconnect its MCP server with /mcp after changing the server.',
+    'Then /kaiko opens the Web UI.',
+  ].join('\n');
+};
+
+const detach = async ($: EngineInterface): Promise<string> => {
+  const folder = await modsFolder($);
+  const removed = await sh($, 'rm -f "$1/$2"', [folder, LINK]);
+  return removed.exitCode === 0
+    ? 'kaiko-dev: this session goes back to the installed kaiko plugin from the next turn on.'
+    : `kaiko-dev: could not remove the link in ${folder}: ${removed.stderr.trim()}`;
+};
+
+const status = async ($: EngineInterface): Promise<string> => {
+  const folder = await modsFolder($);
+  const target = await sh($, 'readlink "$1/$2"', [folder, LINK]);
+  const running =
+    target.exitCode === 0
+      ? `This session runs the kaiko plugin of ${target.stdout.trim()}.`
+      : 'This session runs the installed kaiko plugin.';
+  return `kaiko-dev: ${running}\n${USAGE}`;
 };
 
 export const register: Register = (on) => {
@@ -40,67 +91,29 @@ export const register: Register = (on) => {
     const started = await next(e);
     await $.command.register({
       name: $.plugin.name,
-      description: 'Open Kaiko to review the diff line by line',
-    });
-    const connected = await $.mcp.connect(SERVER);
-    if (!connected.isConnected) {
-      $.ui.toast(`Kaiko is not connected: ${connected.message}`);
-      return started;
-    }
-    // Waits for feedback from the Web UI (the call returns as soon as some is sent, or empty
-    // after the wait) and sends it to the session, which takes it in even in the middle of a
-    // turn; one call at a time.
-    let waiting = false;
-    $.clock.every(1000, () => {
-      if (waiting) {
-        return;
-      }
-      waiting = true;
-      void (async () => {
-        try {
-          const result = await $.mcp.call(connected.server, 'kaiko_take_feedback', {
-            wait_seconds: 20,
-          });
-          for (const item of feedbackOf(textOf(result))) {
-            await $.prompt.submit({ text: item.text });
-          }
-        } catch (error) {
-          $.ui.status(`Kaiko: ${String(error)}`);
-        } finally {
-          waiting = false;
-        }
-      })();
+      description: "Run Kaiko from this session's working tree (attach, detach)",
+      argumentHint: '[attach|detach]',
     });
     return started;
   });
 
-  // /kaiko: opens the Web UI of the session's working tree (which follows a move to a worktree
-  // and /cd, unlike the MCP server's own directory) in the desktop app's browser pane, or else in
-  // the default browser.
   on('command.run', async ($, e, next) => {
     if (e.command !== $.plugin.name) {
       return next(e);
     }
-    const connected = await $.mcp.connect(SERVER);
-    if (!connected.isConnected) {
-      return { text: `Kaiko is not connected: ${connected.message}` };
-    }
-    const cwd = await $.session.cwd();
-    const opened = await $.mcp.call(connected.server, 'kaiko_open', { cwd });
-    if (opened.isError === true) {
-      return { text: `Kaiko did not open: ${textOf(opened)}` };
-    }
-    const url = textOf(opened);
     try {
-      await $.tool.call({ tool: 'mcp__Claude_Browser__preview_start', url });
-      // Opening a page does not bring the pane into view; show it so the person sees Kaiko.
-      await $.tool
-        .call({ tool: 'mcp__ccd_view__show_pane', pane: 'preview' })
-        .catch(() => undefined);
-      return { text: `Opened Kaiko in the browser pane: ${url}` };
-    } catch {
-      await $.mcp.call(connected.server, 'kaiko_open', { cwd, open_browser: true });
-      return { text: `Opened Kaiko in the default browser: ${url}` };
+      switch (e.args.trim()) {
+        case 'attach':
+          return { text: await attach($) };
+        case 'detach':
+          return { text: await detach($) };
+        case '':
+          return { text: await status($) };
+        default:
+          return { text: `kaiko-dev: unknown argument: ${e.args.trim()}\n${USAGE}` };
+      }
+    } catch (error) {
+      return { text: `kaiko-dev: ${error instanceof Error ? error.message : String(error)}` };
     }
   });
 };

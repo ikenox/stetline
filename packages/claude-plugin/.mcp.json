@@ -2,7 +2,7 @@
   "mcpServers": {
     "kaiko": {
       "command": "${CLAUDE_PLUGIN_ROOT}/node_modules/.bin/tsx",
-      "args": ["${CLAUDE_PLUGIN_ROOT}/node_modules/kaiko/src/cli.ts", "mcp"]
+      "args": ["${CLAUDE_PLUGIN_ROOT}/node_modules/kaiko/src/cli.ts", "mcp", "--dev"]
     }
   }
 }
