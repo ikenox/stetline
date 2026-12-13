@@ -47,6 +47,9 @@ importers:
 
   .:
     devDependencies:
+      '@kaiko/git':
+        specifier: workspace:*
+        version: link:packages/git
       '@types/node':
         specifier: 'catalog:'
         version: 24.13.6

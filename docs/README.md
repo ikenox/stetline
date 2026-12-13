@@ -2,7 +2,7 @@
 
 Kaiko は、diff を行単位でレビュー済みにしながら少しずつ消化していくための、ローカルで動くレビューアプリ（[vision.md](vision.md)）。
 
-このディレクトリは、全体の設計と、その理由を書く。
+このディレクトリは、全体の設計と、その理由を書く。開発の手順も置く（[development.md](development.md)）。
 
 ## 構成
 
@@ -13,6 +13,7 @@ Kaiko は、diff を行単位でレビュー済みにしながら少しずつ消
 | [glossary.md](glossary.md)         | 用語                                                                                                                                   |
 | [architecture.md](architecture.md) | 全体像と、それを成り立たせる制約                                                                                                       |
 | [requirements.md](requirements.md) | 全体の要件（`REQ-SYSTEM-`）。コンポーネントを組み合わせて初めて成り立つもの                                                            |
+| [development.md](development.md)   | 開発の手順。Kaiko で Kaiko をレビューしながら開発する流れ、テストと各部分の動かし方                                                    |
 | `packages/<名前>/REQUIREMENTS.md`  | そのコンポーネントの要件                                                                                                               |
 | `packages/<名前>/docs/`            | そのコンポーネントの、コードから読み取れない理論（今は lineage の [line-identity.md](../packages/lineage/docs/line-identity.md) だけ） |
 

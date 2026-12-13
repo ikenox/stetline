@@ -14,9 +14,11 @@
     "check:requirements": "node scripts/check-requirements.ts",
     "fix": "pnpm run \"/fix:.*/\"",
     "fix:lint": "oxlint --fix",
-    "fix:fmt": "oxfmt --write ."
+    "fix:fmt": "oxfmt --write .",
+    "sample": "tsx scripts/sample-repo.ts"
   },
   "devDependencies": {
+    "@kaiko/git": "workspace:*",
     "@types/node": "catalog:",
     "@vitest/coverage-v8": "catalog:",
     "oxfmt": "catalog:",
