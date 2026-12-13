@@ -97,7 +97,7 @@ describe('server', () => {
     }
   });
 
-  test('REQ-SERVER-WEB-DEV: in development, a request that comes before the Web UI is up waits for it', async () => {
+  test('REQ-SERVER-WEB-DEV-WAIT: in development, a request that comes before the Web UI is up waits for it', async () => {
     // A port free now, and a token: the URL the server will serve, known before it is up, as an
     // open page knows it when the server starts again at the same URL.
     const probe = createServer();
