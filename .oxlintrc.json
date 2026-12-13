@@ -52,6 +52,7 @@
     {
       "files": [
         "packages/cli/src/**",
+        "packages/mcp/src/**",
         "packages/sqlite/src/**",
         "packages/server/src/**",
         "packages/claude-plugin-dev/src/**"

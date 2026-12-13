@@ -29,7 +29,7 @@ pnpm dev
 
 MCP サーバー（`packages/cli/src/cli.ts mcp`）は標準入出力で話すので、手で起動するだけでは試せない。
 
-- テスト: [packages/cli/acceptance-test/mcp.test.ts](packages/cli/acceptance-test/mcp.test.ts) が MCP のクライアントから起動してツールを呼ぶ。ツールを変えるときはここにテストを足して `pnpm vitest packages/cli` で回す。
+- テスト: [packages/mcp/acceptance-test/mcp.test.ts](packages/mcp/acceptance-test/mcp.test.ts) が MCP のクライアントからツールを呼ぶ。ツールを変えるときはここにテストを足して `pnpm vitest packages/mcp` で回す。MCP サーバーの中身は `packages/mcp`、`kaiko mcp` で標準入出力につなぐのは `packages/cli`。
 - 手で呼ぶ: MCP Inspector の画面からツールを呼べる。
   ```sh
   npx @modelcontextprotocol/inspector node_modules/.bin/tsx packages/cli/src/cli.ts mcp

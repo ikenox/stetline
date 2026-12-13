@@ -1,14 +1,24 @@
 import { FeedbackQueue, startServer } from '@kaiko/server';
-import type { KaikoServer } from '@kaiko/server';
+import type { KaikoServer, ServerOptions } from '@kaiko/server';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
+import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
 import { execFile } from 'node:child_process';
 import { resolve } from 'node:path';
 import { promisify } from 'node:util';
 
-import { openBrowser } from './browser';
-import type { Serve } from './command';
-import { OPEN, REPLY, TAKE_FEEDBACK } from './mcp-tools';
+import { OPEN, REPLY, TAKE_FEEDBACK } from './tools';
+
+/** What the entry that starts the MCP server decides for it. */
+export type McpOptions = {
+  readonly version: string;
+  /** Where a `kaiko_open` without `cwd` looks: the directory the server was started in. */
+  readonly cwd: string;
+  /** How the app servers are started: the options of `startServer` that the command line sets. */
+  readonly serve: Omit<ServerOptions, 'cwd' | 'feedback'>;
+  /** Opens a URL in the user's default browser, for `kaiko_open` with `open_browser`. */
+  readonly openBrowser: (url: string) => void;
+};
 
 /** The top-level directory of the working tree that contains `cwd`. */
 const worktreeRoot = async (cwd: string): Promise<string> => {
@@ -17,20 +27,20 @@ const worktreeRoot = async (cwd: string): Promise<string> => {
 };
 
 /**
- * Serves Kaiko's tools over MCP on stdin and stdout, with one app server per working tree that
- * `kaiko_open` was asked for. Nothing else may write to stdout, since it carries the protocol.
+ * Serves Kaiko's tools over MCP on `transport`, with one app server per working tree that
+ * `kaiko_open` was asked for, until the transport closes.
  *
- * One MCP process belongs to one agent session, so every app server sends its feedback into the
+ * One MCP server belongs to one agent session, so every app server sends its feedback into the
  * one queue that `kaiko_take_feedback` reads.
  */
-export const runMcp = async (version: string, serve: Serve): Promise<void> => {
+export const serveMcp = async (transport: Transport, options: McpOptions): Promise<void> => {
   const feedback = new FeedbackQueue();
   const apps = new Map<string, Promise<KaikoServer>>();
   const appFor = async (cwd: string): Promise<KaikoServer> => {
     const root = await worktreeRoot(cwd);
     let app = apps.get(root);
     if (app === undefined) {
-      app = startServer({ cwd: root, feedback, ...serve });
+      app = startServer({ cwd: root, feedback, ...options.serve });
       apps.set(root, app);
       // A failed start is not kept, so that a later call can try again.
       void app.catch(() => apps.delete(root));
@@ -38,12 +48,12 @@ export const runMcp = async (version: string, serve: Serve): Promise<void> => {
     return app;
   };
 
-  const mcp = new McpServer({ name: 'kaiko', version });
+  const mcp = new McpServer({ name: 'kaiko', version: options.version });
 
   mcp.registerTool(OPEN.name, OPEN.config, async ({ cwd, open_browser: openInBrowser }) => {
-    const app = await appFor(resolve(process.cwd(), cwd ?? '.'));
+    const app = await appFor(resolve(options.cwd, cwd ?? '.'));
     if (openInBrowser === true) {
-      openBrowser(app.url);
+      options.openBrowser(app.url);
     }
     return { content: [{ type: 'text', text: app.url }] };
   });
@@ -82,7 +92,6 @@ export const runMcp = async (version: string, serve: Serve): Promise<void> => {
     };
   });
 
-  const transport = new StdioServerTransport();
   transport.onclose = () => {
     void Promise.allSettled(
       [...apps.values()].map(async (app) => {
@@ -92,3 +101,10 @@ export const runMcp = async (version: string, serve: Serve): Promise<void> => {
   };
   await mcp.connect(transport);
 };
+
+/**
+ * Serves Kaiko's tools over MCP on stdin and stdout. Nothing else may write to stdout, since it
+ * carries the protocol.
+ */
+export const runMcp = async (options: McpOptions): Promise<void> =>
+  serveMcp(new StdioServerTransport(), options);

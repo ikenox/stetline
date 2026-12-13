@@ -1,0 +1,19 @@
+{
+  "name": "@kaiko/mcp",
+  "private": true,
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@kaiko/server": "workspace:*",
+    "@modelcontextprotocol/sdk": "catalog:",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@kaiko/api": "workspace:*",
+    "@kaiko/git": "workspace:*",
+    "@orpc/client": "^1.17.0"
+  }
+}
