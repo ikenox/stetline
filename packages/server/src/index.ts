@@ -29,14 +29,8 @@ export type KaikoServer = {
   close(): Promise<void>;
 };
 
-export type ServerOptions = {
-  /** A directory inside the git repository to review. */
-  readonly cwd: string;
-  /**
-   * Where feedback sent from the Web UI goes. Servers that report to the same agent session share
-   * one. Defaults to a queue of the server's own.
-   */
-  readonly feedback?: FeedbackQueue;
+/** How an app server serves: what the command line that starts it sets. */
+export type ServeOptions = {
   /**
    * Serves the Web UI from its source with Vite, so that an edit reaches an open page; for
    * developing Kaiko. Otherwise the built Web UI is served, built first when its source is newer.
@@ -48,6 +42,18 @@ export type ServerOptions = {
    */
   readonly port?: number;
   readonly token?: string;
+};
+
+export type ServerOptions = {
+  /** A directory inside the git repository to review. */
+  readonly cwd: string;
+  /**
+   * Where feedback sent from the Web UI goes. Servers that report to the same agent session share
+   * one. Defaults to a queue of the server's own.
+   */
+  readonly feedback?: FeedbackQueue;
+  /** How it serves; by default the built Web UI, at a random port and token. */
+  readonly serve?: ServeOptions;
 };
 
 /** A token: a path segment of letters, digits and hyphens, long enough not to be guessed. */
@@ -75,11 +81,12 @@ const tokenCheck =
 
 /** Starts the app server on 127.0.0.1 with a random port and a new token. */
 export const startServer = async (options: ServerOptions): Promise<KaikoServer> => {
-  const token = options.token ?? crypto.randomUUID();
+  const serving = options.serve ?? {};
+  const token = serving.token ?? crypto.randomUUID();
   if (!TOKEN.test(token)) {
     throw new Error('the token must be at least 32 letters, digits or hyphens');
   }
-  if (options.dev !== true) {
+  if (serving.dev !== true) {
     await ensureBuilt(WEB_ROOT);
   }
   const local = new GitRepository(nodeCommandRunner, options.cwd);
@@ -99,7 +106,7 @@ export const startServer = async (options: ServerOptions): Promise<KaikoServer> 
   let web: WebUi | undefined;
   const server = serve({
     hostname: '127.0.0.1',
-    port: options.port ?? 0,
+    port: serving.port ?? 0,
     silent: true,
     gracefulShutdown: false,
     middleware: [hostCheck(() => host), tokenCheck(token)],
@@ -110,7 +117,7 @@ export const startServer = async (options: ServerOptions): Promise<KaikoServer> 
           return response;
         }
       }
-      if (options.dev !== true) {
+      if (serving.dev !== true) {
         return serveBuilt(
           join(WEB_ROOT, 'dist'),
           new URL(request.url).pathname.slice(`/${token}/`.length),
@@ -128,7 +135,7 @@ export const startServer = async (options: ServerOptions): Promise<KaikoServer> 
     throw new Error('the server is not listening on a TCP port');
   }
   host = `127.0.0.1:${address.port}`;
-  if (options.dev === true) {
+  if (serving.dev === true) {
     const nodeServer = server.node?.server;
     if (nodeServer === undefined || !('maxHeadersCount' in nodeServer)) {
       throw new Error('the server is not a Node.js HTTP/1 server');

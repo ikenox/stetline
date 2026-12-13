@@ -19,7 +19,8 @@ export const SOURCES: readonly Source[] = [
   { file: 'packages/sqlite/REQUIREMENTS.md', components: ['SQLITE'], owner: 'packages/sqlite' },
   { file: 'packages/server/REQUIREMENTS.md', components: ['SERVER'], owner: 'packages/server' },
   { file: 'packages/web/REQUIREMENTS.md', components: ['WEB'], owner: 'packages/web' },
-  { file: 'packages/cli/REQUIREMENTS.md', components: ['CLI', 'MCP'], owner: 'packages/cli' },
+  { file: 'packages/cli/REQUIREMENTS.md', components: ['CLI'], owner: 'packages/cli' },
+  { file: 'packages/mcp/REQUIREMENTS.md', components: ['MCP'], owner: 'packages/mcp' },
   {
     file: 'packages/claude-plugin/REQUIREMENTS.md',
     components: ['PLUGIN'],

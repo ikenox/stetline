@@ -11,6 +11,7 @@ import { join } from 'node:path';
 // MCP server is reconnected.
 
 const RELAY = 'packages/claude-plugin-dev/src/relay.ts';
+const TSX = 'packages/claude-plugin-dev/node_modules/.bin/tsx';
 /** A dependency of the relay, there once `pnpm install` has run in the working tree. */
 const INSTALLED = 'packages/claude-plugin-dev/node_modules/@modelcontextprotocol/sdk';
 
@@ -41,7 +42,8 @@ if (!existsSync(join(root, INSTALLED))) {
   );
 }
 
-const relay = spawn(process.execPath, [join(root, RELAY)], { stdio: 'inherit' });
+// Through tsx, since the relay imports the working tree's packages from their source.
+const relay = spawn(join(root, TSX), [join(root, RELAY)], { stdio: 'inherit' });
 for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
   process.on(signal, () => relay.kill(signal));
 }

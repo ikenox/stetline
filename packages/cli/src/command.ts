@@ -1,11 +1,9 @@
+import type { ServeOptions } from '@kaiko/server';
 import { parseArgs } from 'node:util';
 
-/** How the app servers are started: the options of `startServer` that the command line sets. */
-export type Serve = { readonly dev: boolean; readonly port?: number; readonly token?: string };
-
 export type Command =
-  | { readonly kind: 'start'; readonly open: boolean; readonly serve: Serve }
-  | { readonly kind: 'mcp'; readonly serve: Serve }
+  | { readonly kind: 'start'; readonly open: boolean; readonly serve: ServeOptions }
+  | { readonly kind: 'mcp'; readonly serve: ServeOptions }
   | { readonly kind: 'invalid'; readonly message: string };
 
 export const USAGE = `usage:
@@ -46,7 +44,7 @@ export const parseCommand = (args: readonly string[]): Command => {
   ) {
     return { kind: 'invalid', message: `not a port: ${port}` };
   }
-  const serve: Serve = {
+  const serve: ServeOptions = {
     dev,
     ...(portNumber === undefined ? {} : { port: portNumber }),
     ...(token === undefined ? {} : { token }),

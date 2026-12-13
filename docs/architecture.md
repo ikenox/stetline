@@ -10,7 +10,7 @@ Kaiko の全体像と、それを成り立たせる制約。各コンポーネ�
 CLI: kaiko  ────────────────────────▶│ アプリサーバー（packages/server）       │
                                      │  ・HTTP（127.0.0.1、トークン付き）で     │──▶ Web UI（packages/web）
 MCP: kaiko mcp ─▶ MCP の層 ─────────▶│    Web UI を配信し、API を提供する      │     ブラウザペイン / 普段のブラウザ
-   （packages/cli、標準入出力）      │  ・レビュー（packages/application）     │
+   （packages/mcp、標準入出力）      │  ・レビュー（packages/application）     │
         ▲                            │  ・diff の取得元: 手元の git            │
         │ MCP のツールの契約          │  ・コメントの送り先: 待ち行列 など      │
 mod（packages/claude-plugin）        └────────────────────────────────────────┘
@@ -30,7 +30,8 @@ mod（packages/claude-plugin）        └────────────�
 | `packages/server`        | アプリサーバー。application と取得元を組み立て、HTTP で Web UI と API を提供する          | Node.js                  |
 | `packages/api`           | アプリサーバーと Web UI の間の API の契約（oRPC と zod）。Web UI はこれの型だけに依存する | なし                     |
 | `packages/web`           | Web UI                                                                                    | ブラウザ                 |
-| `packages/cli`           | 入口（CLI と MCP）。npm に `kaiko` として公開する                                         | Node.js                  |
+| `packages/cli`           | 入口のコマンド（`kaiko` と `kaiko mcp`）。npm に `kaiko` として公開する                   | Node.js                  |
+| `packages/mcp`           | MCP サーバー（`kaiko mcp` の中身）とツールの契約。MCP の SDK に依存するのはここだけ       | Node.js                  |
 | `packages/claude-plugin` | Claude Code 向けのアダプタ（mod と `.mcp.json`）                                          | Claude Code の mod       |
 
 ## 制約
@@ -51,4 +52,4 @@ mod（packages/claude-plugin）        └────────────�
 - **内部パッケージは、ビルドせずにソースのまま参照する。** エディタで依存先のソースに飛べ、パッケージをまたいで名前を変えられ、依存先を変えたら型チェック・テスト・lint がビルドなしで追従するようにするため。
 - **パッケージの外のファイルを、相対パスで import しない。** `package.json` に書いた依存だけがパッケージをまたぐ経路になるようにするため。
 - **レビューの状態は、リポジトリ全体で1つのデータベース（`git rev-parse --git-common-dir` の下の `kaiko/kaiko.db`）に保存する。** レビューキーはコミットと行の誕生で決まり、どの作業ツリーから見ても同じ変更は同じキーになるため。作業ツリーに属するもの（コメント、スナップショットの記録）は、作業ツリーの根のパスで区別する。作業ツリーを汚さず、リポジトリを消せば一緒に消える。
-- **npm に公開するのは `packages/cli`（npm の名前は `kaiko`）だけで、ほかのパッケージはそこにバンドルする。**
+- **npm に公開するのは `packages/cli`（npm の名前は `kaiko`）だけで、ほかのパッケージ（`packages/mcp` を含む）はそこにバンドルする。**
