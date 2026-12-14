@@ -13,12 +13,19 @@ type Feedback = { readonly text: string; readonly mode: 'submit' };
  */
 const engine = (
   on: On,
-  options: { feedback?: readonly Feedback[]; browserPane?: boolean; cwd?: string },
+  options: {
+    feedback?: readonly Feedback[];
+    feedbackError?: string;
+    browserPane?: boolean;
+    cwd?: string;
+  },
 ) => {
   const calls: { tool: string; args: Record<string, unknown> }[] = [];
   const filled: string[] = [];
   const submitted: string[] = [];
   const opened: string[] = [];
+  /** The plugin's status line after each change; undefined when it is cleared. */
+  const statuses: (string | undefined)[] = [];
   let pending = [...(options.feedback ?? [])];
   on('session.start', (_, e) => ({ cwd: e.cwd }));
   on('session.cwd', () => ({ value: options.cwd ?? '/repo' }));
@@ -28,6 +35,9 @@ const engine = (
     calls.push({ tool: e.tool, args: e.args });
     if (e.tool === 'kaiko_open') {
       return { value: { content: [{ type: 'text', text: URL }], isError: false } };
+    }
+    if (options.feedbackError !== undefined) {
+      return { deny: options.feedbackError };
     }
     const feedback = pending;
     pending = [];
@@ -51,7 +61,11 @@ const engine = (
     submitted.push(e.text);
     return { text: e.text };
   });
-  return { calls, filled, submitted, opened };
+  on('ui.status', (_, e) => {
+    statuses.push(e.text);
+    return { value: undefined };
+  });
+  return { calls, filled, submitted, opened, statuses };
 };
 
 const start = ($: Engine) =>
@@ -82,6 +96,30 @@ test('REQ-PLUGIN-OPEN: without the browser pane, /kaiko has the server open the 
     tool: 'kaiko_open',
     args: { cwd: '/repo', open_browser: true },
   });
+});
+
+test('REQ-PLUGIN-OPEN: while /kaiko waits, the status line says what for, and is cleared after', async ($, on) => {
+  const seen = engine(on, { browserPane: true });
+  await start($);
+  await runKaiko($);
+  expect(seen.statuses).toEqual([
+    'Kaiko: connecting…',
+    'Kaiko: starting the app server…',
+    'Kaiko: opening the browser pane…',
+    undefined,
+  ]);
+});
+
+test('REQ-PLUGIN-OPEN: /kaiko leaves the error the feedback loop put on the status line', async ($, on) => {
+  const clock = mock.clock(on);
+  const seen = engine(on, { browserPane: true, feedbackError: 'server gone' });
+  await start($);
+  await clock.advance(1000);
+  const error = seen.statuses.at(-1);
+  expect(error).toContain('server gone');
+  await runKaiko($);
+  expect(seen.statuses.at(-2)).toBe('Kaiko: opening the browser pane…');
+  expect(seen.statuses.at(-1)).toBe(error);
 });
 
 test('REQ-PLUGIN-WORKTREE: /kaiko shows the working tree the session works in', async ($, on) => {

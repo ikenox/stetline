@@ -34,6 +34,13 @@ const feedbackOf = (text: string): Feedback[] => {
 };
 
 export const register: Register = (on) => {
+  // The plugin has one status line, which two things write: the feedback loop, when a call fails
+  // (`Kaiko: <error>`, kept until the next failure replaces it), and /kaiko, which says what it is
+  // waiting for until the Web UI opens. /kaiko's line comes first while it runs; once it is done
+  // the loop's line, as it is then, comes back, so /kaiko never clears an error the loop reported.
+  let loopLine: string | undefined;
+  let commandLine: string | undefined;
+
   on('session.start', async ($, e, next) => {
     const started = await next(e);
     await $.command.register({
@@ -63,7 +70,8 @@ export const register: Register = (on) => {
             await $.prompt.submit({ text: item.text });
           }
         } catch (error) {
-          $.ui.status(`Kaiko: ${String(error)}`);
+          loopLine = `Kaiko: ${String(error)}`;
+          $.ui.status(commandLine ?? loopLine);
         } finally {
           waiting = false;
         }
@@ -79,26 +87,42 @@ export const register: Register = (on) => {
     if (e.command !== $.plugin.name) {
       return next(e);
     }
-    const connected = await $.mcp.connect(SERVER);
-    if (!connected.isConnected) {
-      return { text: `Kaiko is not connected: ${connected.message}` };
-    }
-    const cwd = await $.session.cwd();
-    const opened = await $.mcp.call(connected.server, 'kaiko_open', { cwd });
-    if (opened.isError === true) {
-      return { text: `Kaiko did not open: ${textOf(opened)}` };
-    }
-    const url = textOf(opened);
+    // The status line says what /kaiko waits for: the stages below, one line each.
+    const stage = (text: string) => {
+      commandLine = `Kaiko: ${text}`;
+      $.ui.status(commandLine);
+    };
     try {
-      await $.tool.call({ tool: 'mcp__Claude_Browser__preview_start', url });
-      // Opening a page does not bring the pane into view; show it so the person sees Kaiko.
-      await $.tool
-        .call({ tool: 'mcp__ccd_view__show_pane', pane: 'preview' })
-        .catch(() => undefined);
-      return { text: `Opened Kaiko in the browser pane: ${url}` };
-    } catch {
-      await $.mcp.call(connected.server, 'kaiko_open', { cwd, open_browser: true });
-      return { text: `Opened Kaiko in the default browser: ${url}` };
+      stage('connecting…');
+      const connected = await $.mcp.connect(SERVER);
+      if (!connected.isConnected) {
+        return { text: `Kaiko is not connected: ${connected.message}` };
+      }
+      const cwd = await $.session.cwd();
+      // Starts the app server, if it is not up (in development, Vite and a rebuild of the Web UI
+      // too), and answers its URL.
+      stage('starting the app server…');
+      const opened = await $.mcp.call(connected.server, 'kaiko_open', { cwd });
+      if (opened.isError === true) {
+        return { text: `Kaiko did not open: ${textOf(opened)}` };
+      }
+      const url = textOf(opened);
+      stage('opening the browser pane…');
+      try {
+        await $.tool.call({ tool: 'mcp__Claude_Browser__preview_start', url });
+        // Opening a page does not bring the pane into view; show it so the person sees Kaiko.
+        await $.tool
+          .call({ tool: 'mcp__ccd_view__show_pane', pane: 'preview' })
+          .catch(() => undefined);
+        return { text: `Opened Kaiko in the browser pane: ${url}` };
+      } catch {
+        stage('opening the default browser…');
+        await $.mcp.call(connected.server, 'kaiko_open', { cwd, open_browser: true });
+        return { text: `Opened Kaiko in the default browser: ${url}` };
+      }
+    } finally {
+      commandLine = undefined;
+      $.ui.status(loopLine);
     }
   });
 };
