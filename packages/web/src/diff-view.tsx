@@ -456,8 +456,19 @@ export const DiffView = (props: Props) => {
                               +
                             </button>
                           </td>
-                          <td class="mark">
-                            {props.isReviewed(index()) ? '✓' : row().trackable ? '' : '?'}
+                          <td
+                            class="mark"
+                            title={
+                              !row().checkable
+                                ? undefined
+                                : !row().trackable
+                                  ? 'Not tracked'
+                                  : props.isReviewed(index())
+                                    ? 'Reviewed'
+                                    : 'Not reviewed'
+                            }
+                          >
+                            {row().checkable && !row().trackable ? '?' : ''}
                           </td>
                           <td class="line">{row().oldLine ?? ''}</td>
                           <td class="line">{row().newLine ?? ''}</td>

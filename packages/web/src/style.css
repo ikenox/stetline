@@ -40,6 +40,8 @@
   --pointed: rgb(9 105 218 / 6%);
   --flash: rgb(9 105 218 / 30%);
   --reviewed: #1a7f37;
+  /* The bar of a change line not reviewed yet, to find what is left in a file at a glance. */
+  --unreviewed: #d4a72c;
   --additions: #1a7f37;
   --deletions: #d1242f;
   color: var(--fg);
@@ -66,6 +68,7 @@
     --pointed: rgb(68 147 248 / 10%);
     --flash: rgb(68 147 248 / 40%);
     --reviewed: #3fb950;
+    --unreviewed: #d29922;
     --additions: #3fb950;
     --deletions: #f85149;
   }
@@ -295,10 +298,19 @@ col.line {
   width: calc(var(--line-digits, 4) * 1ch + 8px);
   font-family: var(--code-font);
 }
+/* A change line's bar at its left (REQ-WEB-LINE-VISUAL): green once reviewed, and a color that
+   stands out while not. A background, so that the tints laid over a row cover it as the rest. */
 td.mark {
   padding: 0;
   text-align: center;
-  color: var(--reviewed);
+  background: linear-gradient(var(--bar, transparent), var(--bar, transparent)) left / 4px 100%
+    no-repeat;
+}
+tr.checkable td.mark {
+  --bar: var(--unreviewed);
+}
+tr.checkable.reviewed td.mark {
+  --bar: var(--reviewed);
 }
 td.comment-gutter {
   padding: 0 2px;
@@ -367,7 +379,8 @@ tr.del td.text span.changed {
 tr.reviewed {
   opacity: 0.45;
 }
-tr.untrackable td.mark {
+tr.checkable.untrackable td.mark {
+  --bar: none;
   color: var(--warning);
 }
 col.comment-col {

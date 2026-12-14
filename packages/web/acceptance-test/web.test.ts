@@ -336,14 +336,19 @@ describe('Web UI', { timeout: 30_000 }, () => {
     await expect.poll(() => fileProgress('g.ts')).toBe('3/3');
   });
 
-  test('REQ-WEB-LINE-VISUAL: marks reviewed lines and leaves the others plain', async () => {
+  test('REQ-WEB-LINE-VISUAL: marks reviewed and unreviewed change lines with bars of their own', async () => {
     repo.write({ 'e.ts': ['e1', '', 'e2'] });
     await page.getByRole('button', { name: 'Refresh' }).click();
     await row('add', 'e1').click();
     const reviewed = page.locator('tr.add.reviewed', { hasText: 'e1' });
     await reviewed.waitFor();
-    await expect(reviewed.locator('td.mark').textContent()).resolves.toBe('✓');
-    await expect(row('add', 'e2').locator('td.mark').textContent()).resolves.toBe('');
+    const bar = (locator: Locator) =>
+      locator.locator('td.mark').evaluate((element) => getComputedStyle(element).backgroundImage);
+    const left = row('add', 'e2');
+    await expect(reviewed.locator('td.mark').getAttribute('title')).resolves.toBe('Reviewed');
+    await expect(left.locator('td.mark').getAttribute('title')).resolves.toBe('Not reviewed');
+    await expect(bar(reviewed)).resolves.not.toBe(await bar(left));
+    await expect(bar(row('context', 'a1').first())).resolves.not.toBe(await bar(left));
     await expect(
       reviewed.evaluate((element) => getComputedStyle(element).opacity),
     ).resolves.not.toBe('1');
