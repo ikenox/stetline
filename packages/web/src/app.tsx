@@ -38,8 +38,9 @@ const Footer = (props: {
   const firstLeft = () => props.files.findIndex((file) => file.progress.total > 0 && !isDone(file));
   return (
     <footer class="diffs-footer">
-      <span>{filesReviewed(props.files)}</span>
+      {/* Once all are reviewed, that alone: the count would say it again. */}
       <Show when={firstLeft() !== -1} fallback={<span class="all-done">All changes reviewed</span>}>
+        <span>{filesReviewed(props.files)}</span>
         <button type="button" onClick={() => props.onGo(firstLeft())}>
           Go to the first file left: {props.files[firstLeft()]?.path}
         </button>

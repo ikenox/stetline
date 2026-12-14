@@ -393,6 +393,7 @@ describe('Web UI', { timeout: 30_000 }, () => {
     await page.locator('nav.files button.active', { hasText: 'a.ts' }).waitFor();
     await row('add', 'A2').click();
     await footer.getByText('All changes reviewed').waitFor();
+    await expect(footer.textContent()).resolves.toBe('All changes reviewed');
   });
 
   test('REQ-WEB-LINE-STAT: shows the lines added and deleted per file and in all, leaving out 0', async () => {
