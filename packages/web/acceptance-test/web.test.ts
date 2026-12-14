@@ -226,6 +226,31 @@ describe('Web UI', { timeout: 30_000 }, () => {
     await expect.poll(topOf).toBe(await toolbarBottom());
   });
 
+  test('REQ-WEB-RENAME: shows where a file moved from, and says when a move changes nothing', async () => {
+    // c.ts is on the mainline, so that its move is a change of the branch.
+    repo.setMainline(repo.commit('add c', { 'c.ts': lines('c', 10) }));
+    repo.git('mv', 'c.ts', 'moved.ts');
+    repo.write({ 'e.ts': ['e1'] });
+    await page.getByRole('button', { name: 'Refresh' }).click();
+    const header = page.locator('.file-header', { hasText: 'moved.ts' });
+    for (const path of [
+      header.locator('.path'),
+      page.locator('nav.files button', { hasText: 'moved.ts' }).locator('.path'),
+    ]) {
+      await expect(path.locator('.old-path').textContent()).resolves.toBe('c.ts');
+      await path.getByRole('img', { name: 'moved to' }).waitFor();
+      await expect(path.textContent()).resolves.toBe('c.tsmoved.ts');
+    }
+    await page
+      .locator('section.diff', { has: header })
+      .getByText('File renamed without changes.')
+      .waitFor();
+    // Only e.ts has lines to review.
+    await expect(page.locator('footer.diffs-footer').textContent()).resolves.toContain(
+      '0 / 1 files reviewed',
+    );
+  });
+
   test('REQ-WEB-GENERATED: marks a generated file and leaves out its diff until asked for', async () => {
     repo.write({ '.gitattributes': ['g.ts linguist-generated'], 'g.ts': ['g1', '', 'g2'] });
     await page.getByRole('button', { name: 'Refresh' }).click();

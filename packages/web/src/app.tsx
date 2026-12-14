@@ -7,7 +7,7 @@ import { api } from './api';
 import { blockAt } from './block';
 import { CommentsPanel } from './comments-panel';
 import type { CommentRange } from './diff-view';
-import { DiffView, Generated, isDone, LineStat, Progress } from './diff-view';
+import { DiffView, FilePath, Generated, isDone, LineStat, Progress } from './diff-view';
 import { createFileTreeLayout } from './file-tree-layout';
 import type { ThreadActions } from './thread';
 import { jumpToThread, Unresolved } from './thread';
@@ -472,7 +472,9 @@ export const App = () => {
                   onClick={() => scrollToFile(index())}
                 >
                   <Progress progress={file.progress} />
-                  <span class="path">{file.path}</span>
+                  <span class="path">
+                    <FilePath file={file} />
+                  </span>
                   <Generated file={file} />
                   <Unresolved count={unresolvedIn(index())} />
                 </button>

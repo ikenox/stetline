@@ -619,6 +619,25 @@ tr.flashing td {
   line-height: 16px;
   color: var(--muted);
 }
+.old-path {
+  color: var(--muted);
+}
+.moved-to {
+  width: 12px;
+  height: 12px;
+  margin: 0 5px;
+  /* On the paths' lowercase letters, as the pie. */
+  vertical-align: -1px;
+  fill: none;
+  stroke: var(--muted);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.no-lines {
+  padding: 12px 16px;
+  color: var(--muted);
+}
 .withheld {
   display: flex;
   flex-direction: column;
