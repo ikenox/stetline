@@ -46,10 +46,15 @@ const Footer = (props: {
   );
 };
 
+/** Where the view starts below the toolbar, which stays at the top (REQ-WEB-TOOLBAR). */
+const viewTop = (): number =>
+  document.querySelector('.toolbar')?.getBoundingClientRect().bottom ?? 0;
+
 /**
  * Keeps a file in view when it collapses (REQ-WEB-FILE-COLLAPSE) while read from inside: the
  * collapsed header would otherwise end up out of the view, and the view somewhere in the files
- * after it. Instead the header comes to the top of the view, with the next file right below it.
+ * after it. Instead the header comes to the top of the view, below the toolbar, with the next file
+ * right below it.
  */
 const keepInViewOnCollapse = (
   section: () => HTMLElement | undefined,
@@ -64,8 +69,9 @@ const keepInViewOnCollapse = (
         // (style.css turns off the browser's scroll anchoring, which would move the view first).
         const place = () => {
           const { top, height } = element.getBoundingClientRect();
-          if (top < 0 || top + height > window.innerHeight) {
-            window.scrollBy({ top });
+          const start = viewTop();
+          if (top < start || top + height > window.innerHeight) {
+            window.scrollBy({ top: top - start });
           }
         };
         place();
@@ -216,9 +222,10 @@ export const App = () => {
 
   /** Follows which file is at the top of the view. */
   const followScroll = () => {
+    const start = viewTop();
     let top = 0;
     for (const [element, file] of sections) {
-      if (element.getBoundingClientRect().top <= 1 && file > top) {
+      if (element.getBoundingClientRect().top <= start + 1 && file > top) {
         top = file;
       }
     }

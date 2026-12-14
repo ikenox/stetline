@@ -21,6 +21,8 @@
   --border: #d0d7de;
   --subtle: #f6f8fa;
   --file-header-height: 34px;
+  /* The toolbar stays at the top of the view (REQ-WEB-TOOLBAR); what sticks below it starts here. */
+  --toolbar-height: 40px;
   /* Darker than --subtle, so that a file's header stands out from the code above it. */
   --file-header: #e6eaef;
   --accent: #0969da;
@@ -77,10 +79,16 @@ button {
   cursor: pointer;
 }
 .toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  box-sizing: border-box;
+  height: var(--toolbar-height);
   display: flex;
   gap: 8px;
   align-items: center;
-  padding: 6px 12px;
+  padding: 0 12px;
+  background: var(--bg);
   border-bottom: 1px solid var(--border);
   white-space: nowrap;
 }
@@ -141,16 +149,16 @@ button {
 }
 .files {
   position: sticky;
-  top: 0;
+  top: var(--toolbar-height);
   display: flex;
   flex-direction: column;
   flex-shrink: 0;
-  max-height: 100vh;
+  max-height: calc(100vh - var(--toolbar-height));
   overflow-y: auto;
 }
 .resizer {
   position: sticky;
-  top: 0;
+  top: var(--toolbar-height);
   flex-shrink: 0;
   align-self: stretch;
   width: 5px;
@@ -202,11 +210,12 @@ button {
   flex: 1;
   min-width: 0;
 }
-/* At least the view less a collapsed file, so that the last file's header can scroll to the top
-   of the view (REQ-WEB-FILE-COLLAPSE), and the page ends there, with nothing cut off. */
+/* At least the view less the toolbar and a collapsed file, so that the last file's header can
+   scroll to just below the toolbar (REQ-WEB-FILE-COLLAPSE), and the page ends there, with nothing
+   cut off. */
 .diffs-footer {
   box-sizing: border-box;
-  min-height: calc(100vh - var(--file-header-height));
+  min-height: calc(100vh - var(--toolbar-height) - var(--file-header-height));
   display: flex;
   align-items: flex-start;
   gap: 12px;
@@ -230,10 +239,14 @@ button {
 .diffs-footer button:hover {
   background: var(--accent-tint);
 }
+/* A file scrolled to comes to just below the toolbar, not under it. */
+.file-section {
+  scroll-margin-top: var(--toolbar-height);
+}
 /* A collapsed file is its header alone, --file-header-height high with its borders. */
 .file-header {
   position: sticky;
-  top: 0;
+  top: var(--toolbar-height);
   z-index: 1;
   box-sizing: border-box;
   height: var(--file-header-height);

@@ -55,6 +55,12 @@ const row = (kind: 'add' | 'del' | 'context', text: string): Locator =>
 const backgroundOf = (locator: Locator): Promise<unknown> =>
   locator.evaluate((element) => getComputedStyle(element).backgroundColor);
 
+/** Where the toolbar ends, which stays at the top of the view (REQ-WEB-TOOLBAR). */
+const toolbarBottom = (): Promise<number> =>
+  page
+    .locator('header.toolbar')
+    .evaluate((element) => Math.round(element.getBoundingClientRect().bottom));
+
 /** Opens a file that collapsed once all of it was reviewed (REQ-WEB-FILE-COLLAPSE). */
 const expand = (path: string) =>
   page
@@ -217,7 +223,7 @@ describe('Web UI', { timeout: 30_000 }, () => {
     await expect(topOf()).resolves.toBeLessThan(0);
     await row('add', 'e100').click();
     await row('add', 'e100').waitFor({ state: 'detached' });
-    await expect.poll(topOf).toBe(0);
+    await expect.poll(topOf).toBe(await toolbarBottom());
   });
 
   test('REQ-WEB-GENERATED: marks a generated file and leaves out its diff until asked for', async () => {
@@ -339,6 +345,33 @@ describe('Web UI', { timeout: 30_000 }, () => {
     expect(light.background).toBe('rgb(255, 255, 255)');
     expect(dark.background).not.toBe(light.background);
     expect(dark.keyword).not.toBe(light.keyword);
+  });
+
+  test('REQ-WEB-TOOLBAR: keeps the toolbar at the top, with the file headers below it', async () => {
+    repo.write({ 'e.ts': lines('e', 200) });
+    await page.getByRole('button', { name: 'Refresh' }).click();
+    await page.locator('nav.files button', { hasText: 'e.ts' }).click();
+    await page.locator('nav.files button.active', { hasText: 'e.ts' }).waitFor();
+    await row('add', 'e100').scrollIntoViewIfNeeded();
+    const toolbar = page.locator('header.toolbar');
+    await expect(toolbar.evaluate((element) => element.getBoundingClientRect().top)).resolves.toBe(
+      0,
+    );
+    await toolbar.getByRole('button', { name: 'Refresh' }).waitFor();
+    const header = page.locator('.file-header', { hasText: 'e.ts' });
+    await expect(
+      header.evaluate((element) => Math.round(element.getBoundingClientRect().top)),
+    ).resolves.toBe(await toolbarBottom());
+
+    // A file chosen in the file list comes to just below the toolbar.
+    await page.locator('nav.files button', { hasText: 'b.ts' }).click();
+    await expect
+      .poll(() =>
+        page
+          .locator('.file-section', { has: page.locator('.file-header', { hasText: 'b.ts' }) })
+          .evaluate((element) => Math.round(element.getBoundingClientRect().top)),
+      )
+      .toBe(await toolbarBottom());
   });
 
   test('REQ-WEB-TARGET: shows the changes of the branch with the uncommitted ones, with no switch', async () => {
