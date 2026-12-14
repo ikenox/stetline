@@ -42,6 +42,9 @@
   --reviewed: #1a7f37;
   /* The bar of a change line not reviewed yet, to find what is left in a file at a glance. */
   --unreviewed: #d4a72c;
+  /* The bars of the rows a click toggles, brighter. */
+  --unreviewed-pointed: #eac54f;
+  --reviewed-pointed: #4ac26b;
   --additions: #1a7f37;
   --deletions: #d1242f;
   color: var(--fg);
@@ -69,6 +72,8 @@
     --flash: rgb(68 147 248 / 40%);
     --reviewed: #3fb950;
     --unreviewed: #d29922;
+    --unreviewed-pointed: #f2cc60;
+    --reviewed-pointed: #56d364;
     --additions: #3fb950;
     --deletions: #f85149;
   }
@@ -308,7 +313,7 @@ td.mark {
    rest. */
 td.comment-gutter {
   /* Clear of the bar on its left. */
-  padding: 0 1px 0 7px;
+  padding: 0 1px 0 11px;
   background: linear-gradient(var(--bar, transparent), var(--bar, transparent)) left /
     var(--bar-width, 4px) 100% no-repeat;
 }
@@ -389,7 +394,7 @@ tr.checkable.untrackable td.mark {
   color: var(--warning);
 }
 col.comment-col {
-  width: 26px;
+  width: 30px;
 }
 td.comment-gutter button {
   visibility: hidden;
@@ -412,7 +417,16 @@ tr.pointed td {
 }
 /* Its bar widens, so that the bar alone tells what a click changes. */
 tr.pointed {
-  --bar-width: 6px;
+  --bar-width: 10px;
+}
+tr.pointed.checkable {
+  --bar: var(--unreviewed-pointed);
+}
+tr.pointed.checkable.reviewed {
+  --bar: var(--reviewed-pointed);
+}
+tr.pointed.checkable.untrackable {
+  --bar: transparent;
 }
 tr.composing td {
   box-shadow: inset 0 0 0 9999px var(--accent-tint);
