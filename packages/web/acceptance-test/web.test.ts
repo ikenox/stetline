@@ -347,8 +347,12 @@ describe('Web UI', { timeout: 30_000 }, () => {
         .locator('td.comment-gutter')
         .evaluate((element) => getComputedStyle(element, '::before').backgroundColor);
     const left = row('add', 'e2');
-    await expect(reviewed.locator('td.mark').getAttribute('title')).resolves.toBe('Reviewed');
-    await expect(left.locator('td.mark').getAttribute('title')).resolves.toBe('Not reviewed');
+    await expect(reviewed.locator('td.comment-gutter').getAttribute('title')).resolves.toBe(
+      'Reviewed',
+    );
+    await expect(left.locator('td.comment-gutter').getAttribute('title')).resolves.toBe(
+      'Not reviewed',
+    );
     await expect(bar(reviewed)).resolves.not.toBe(await bar(left));
     await expect(bar(row('context', 'a1').first())).resolves.not.toBe(await bar(left));
     // The bars of e1's block and e2's are apart.

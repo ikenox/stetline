@@ -294,33 +294,31 @@ td {
   /* Room between the lines of a wrapped line, as between the rows. */
   line-height: 20px;
 }
-/* Wide enough for the `?` of a line that cannot be tracked. */
-col.mark {
-  width: 10px;
-}
 /* As wide as the file's largest line number (--line-digits), and no wider. */
 col.line {
   width: calc(var(--line-digits, 4) * 1ch + 8px);
   font-family: var(--code-font);
 }
-td.mark {
-  padding: 0;
-  text-align: center;
+/*
+ * The left edge of a row: a change line's bar (REQ-WEB-LINE-VISUAL), a dark green once reviewed
+ * and a bright yellow while not, rounded at each block's ends. As far in from the edge as the
+ * blocks' bars are apart. The comment button lies over it and the line numbers while shown.
+ */
+col.gutter {
+  width: 14px;
 }
-/* A change line's bar at the row's left edge (REQ-WEB-LINE-VISUAL): a dark green once reviewed,
-   and a bright yellow while not. Each block's bar is rounded at its ends. */
 td.comment-gutter {
   position: relative;
-  /* Clear of the bar on its left. */
-  padding: 0 1px 0 5px;
+  padding: 0;
+  text-align: center;
 }
 td.comment-gutter::before {
   content: '';
   position: absolute;
-  left: 0;
+  left: 4px;
   top: var(--bar-top, 0px);
   bottom: var(--bar-bottom, 0px);
-  width: 4px;
+  width: 5px;
   border-radius: var(--bar-top-radius, 0) var(--bar-top-radius, 0) var(--bar-bottom-radius, 0)
     var(--bar-bottom-radius, 0);
   background: var(--bar, transparent);
@@ -408,13 +406,14 @@ tr.reviewed {
 tr.checkable.untrackable {
   --bar: transparent;
 }
-tr.checkable.untrackable td.mark {
+tr.checkable.untrackable td.comment-gutter {
   color: var(--warning);
 }
-col.comment-col {
-  width: 24px;
-}
 td.comment-gutter button {
+  position: absolute;
+  top: 1px;
+  left: 2px;
+  z-index: 1;
   visibility: hidden;
   border: none;
   background: var(--accent);

@@ -401,8 +401,7 @@ export const DiffView = (props: Props) => {
       <Show when={!props.collapsed && !props.withheld && props.diff?.hunks.length !== 0}>
         <table style={{ '--line-digits': lineDigits() }} onMouseLeave={() => setHovered(undefined)}>
           <colgroup>
-            <col class="comment-col" />
-            <col class="mark" />
+            <col class="gutter" />
             <col class="line" />
             <col class="line" />
             <col />
@@ -419,7 +418,7 @@ export const DiffView = (props: Props) => {
                     }
                   }}
                 >
-                  <td colSpan={5}>
+                  <td colSpan={4}>
                     <code>{hunk.header}</code>
                   </td>
                 </tr>
@@ -464,20 +463,8 @@ export const DiffView = (props: Props) => {
                             }
                           }}
                         >
-                          <td class="comment-gutter">
-                            <button
-                              type="button"
-                              aria-label="Comment on this line"
-                              onClick={(event) => {
-                                event.stopPropagation();
-                                props.onCommentClick(index(), event.shiftKey);
-                              }}
-                            >
-                              +
-                            </button>
-                          </td>
                           <td
-                            class="mark"
+                            class="comment-gutter"
                             title={
                               !row().checkable
                                 ? undefined
@@ -489,6 +476,16 @@ export const DiffView = (props: Props) => {
                             }
                           >
                             {row().checkable && !row().trackable ? '?' : ''}
+                            <button
+                              type="button"
+                              aria-label="Comment on this line"
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                props.onCommentClick(index(), event.shiftKey);
+                              }}
+                            >
+                              +
+                            </button>
                           </td>
                           <td class="line">{row().oldLine ?? ''}</td>
                           <td class="line">{row().newLine ?? ''}</td>
@@ -508,7 +505,7 @@ export const DiffView = (props: Props) => {
                         <For each={commentsEndingAt(index())}>
                           {(comment) => (
                             <tr class="comment">
-                              <td colSpan={5}>
+                              <td colSpan={4}>
                                 <Thread comment={comment} {...actions} />
                               </td>
                             </tr>
@@ -516,7 +513,7 @@ export const DiffView = (props: Props) => {
                         </For>
                         <Show when={props.composing?.last === index()}>
                           <tr class="composer">
-                            <td colSpan={5}>
+                            <td colSpan={4}>
                               <Composer
                                 label="Comment"
                                 action="Comment"
