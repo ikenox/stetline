@@ -8,6 +8,8 @@ import { blockAt } from './block';
 import { hangingIndent } from './hanging-indent';
 import type { Highlighted, SourceRequest, Token } from './highlight';
 import { highlight, languageOf, sameRequest, tokensOfLine } from './highlight';
+import type { CharRange } from './inline-diff';
+import { inlineChanges, piecesToShow } from './inline-diff';
 import type { ThreadActions } from './thread';
 import { Composer, flashingThread, Thread, Unresolved } from './thread';
 
@@ -216,22 +218,29 @@ export const Generated = (props: { readonly file: FileSummary }) => (
   </Show>
 );
 
-const Code = (props: { readonly tokens: readonly Token[] | undefined; readonly text: string }) => (
-  <Show when={props.tokens} fallback={props.text}>
-    {(tokens) => (
-      <For each={tokens()}>
-        {(token) => (
-          <span
-            style={{
-              ...(token.color === undefined ? {} : { '--light': token.color }),
-              ...(token.dark === undefined ? {} : { '--dark': token.dark }),
-            }}
-          >
-            {token.content}
-          </span>
-        )}
-      </For>
-    )}
+/**
+ * A line's text, with its syntax highlighting and the parts that changed from the line it replaced
+ * (REQ-WEB-INLINE-DIFF).
+ */
+const Code = (props: {
+  readonly tokens: readonly Token[] | undefined;
+  readonly text: string;
+  readonly changed: readonly CharRange[];
+}) => (
+  <Show when={props.tokens !== undefined || props.changed.length > 0} fallback={props.text}>
+    <For each={piecesToShow(props.tokens, props.text, props.changed)}>
+      {(piece) => (
+        <span
+          classList={{ changed: piece.changed }}
+          style={{
+            ...(piece.color === undefined ? {} : { '--light': piece.color }),
+            ...(piece.dark === undefined ? {} : { '--dark': piece.dark }),
+          }}
+        >
+          {piece.content}
+        </span>
+      )}
+    </For>
   </Show>
 );
 
@@ -316,6 +325,11 @@ export const DiffView = (props: Props) => {
     row.kind === 'del'
       ? tokensOfLine(oldSide(), row.oldLine, row.text)
       : tokensOfLine(newSide(), row.newLine, row.text);
+
+  /** The parts of replaced lines that changed, by row (REQ-WEB-INLINE-DIFF). */
+  const changedParts = createMemo(() =>
+    props.diff === undefined ? new Map() : inlineChanges(props.diff.rows, props.diff.hunks),
+  );
 
   /** The digits of the file's largest line number, which the line-number columns are as wide as. */
   const lineDigits = createMemo(() => {
@@ -452,7 +466,11 @@ export const DiffView = (props: Props) => {
                               data-sign={sign(row())}
                               style={{ '--hang': hangingIndent(row().text) }}
                             >
-                              <Code tokens={tokensOf(row())} text={row().text} />
+                              <Code
+                                tokens={tokensOf(row())}
+                                text={row().text}
+                                changed={changedParts().get(index()) ?? []}
+                              />
                             </code>
                           </td>
                         </tr>

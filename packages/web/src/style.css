@@ -34,6 +34,9 @@
   --add: #e6ffec;
   --del: #ffebe9;
   --hunk: #ddf4ff;
+  /* The parts of a replaced line that changed, darker than the line's own color. */
+  --add-changed: #abf2bc;
+  --del-changed: #ffcecb;
   --pointed: rgb(9 105 218 / 6%);
   --flash: rgb(9 105 218 / 30%);
   --reviewed: #1a7f37;
@@ -58,6 +61,8 @@
     --add: #2ea04326;
     --del: #f8514926;
     --hunk: #388bfd26;
+    --add-changed: #2ea04366;
+    --del-changed: #f8514966;
     --pointed: rgb(68 147 248 / 10%);
     --flash: rgb(68 147 248 / 40%);
     --reviewed: #3fb950;
@@ -347,6 +352,12 @@ tr.add {
 }
 tr.del {
   background: var(--del);
+}
+tr.add td.text span.changed {
+  background: var(--add-changed);
+}
+tr.del td.text span.changed {
+  background: var(--del-changed);
 }
 tr.reviewed {
   opacity: 0.45;

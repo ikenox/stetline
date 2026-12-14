@@ -119,6 +119,29 @@ describe('Web UI', { timeout: 30_000 }, () => {
     await expect(row('add', 'd1').locator('td.text span').count()).resolves.toBe(0);
   });
 
+  test('REQ-WEB-INLINE-DIFF: marks the parts of a replaced line that changed', async () => {
+    // e.ts is on the mainline, so that only the edit to it is a change of the branch.
+    repo.setMainline(
+      repo.commit('add e', { 'e.ts': ['const value = compute(a, b);', '', 'return first;'] }),
+    );
+    repo.write({ 'e.ts': ['const total = compute(a, c);', '', 'throw new Error();'] });
+    await page.getByRole('button', { name: 'Refresh' }).click();
+    const changed = (locator: Locator) => locator.locator('span.changed').allTextContents();
+    await row('add', 'total').locator('span.changed').first().waitFor();
+    await expect(changed(row('del', 'value'))).resolves.toEqual(['value', 'b']);
+    await expect(changed(row('add', 'total'))).resolves.toEqual(['total', 'c']);
+    const background = (locator: Locator) =>
+      locator
+        .locator('span.changed')
+        .first()
+        .evaluate((element) => getComputedStyle(element).backgroundColor);
+    await expect(background(row('add', 'total'))).resolves.not.toBe(
+      await backgroundOf(row('add', 'total')),
+    );
+    // A line rewritten as a whole has no part marked.
+    await expect(row('add', 'throw').locator('span.changed').count()).resolves.toBe(0);
+  });
+
   test('REQ-WEB-FILE-NAV: shows every file one after another and scrolls to the one chosen', async () => {
     await expect(page.locator('nav.files .path').allTextContents()).resolves.toEqual([
       'a.ts',
