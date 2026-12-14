@@ -147,6 +147,23 @@ export const createReviewApi = (deps: Dependencies) => {
   };
   const session = async (): Promise<ReviewSession> => current ?? open(DEFAULT_TARGET);
 
+  /**
+   * The session, provided its diff is the one a call's file and row numbers were read from
+   * (REQ-SERVER-STALE): after a refresh they may name other files and rows.
+   */
+  const sessionOf = async (revisions: {
+    readonly old: string;
+    readonly new: string;
+  }): Promise<ReviewSession> => {
+    const reviewing = await session();
+    if (reviewing.revisions.old !== revisions.old || reviewing.revisions.new !== revisions.new) {
+      throw new ORPCError('STALE', {
+        message: 'The review was loaded again since it was read; read it again.',
+      });
+    }
+    return reviewing;
+  };
+
   /** Runs a mark on one file and returns the review with the rows of that file it changed. */
   const change = async (
     reviewing: ReviewSession,
@@ -210,7 +227,7 @@ export const createReviewApi = (deps: Dependencies) => {
         return toReview(reviewing);
       }),
       file: os.review.file.handler(async ({ input }) => {
-        const reviewing = await session();
+        const reviewing = await sessionOf(input.revisions);
         const file = reviewing.files[input.file];
         if (file === undefined) {
           throw new ORPCError('BAD_REQUEST', { message: `file ${input.file} is out of range` });
@@ -218,7 +235,7 @@ export const createReviewApi = (deps: Dependencies) => {
         return toFileDiff(reviewing, file);
       }),
       mark: os.review.mark.handler(async ({ input }) =>
-        change(await session(), input.file, (reviewing) =>
+        change(await sessionOf(input.revisions), input.file, (reviewing) =>
           reviewing.mark(input.file, input.first, input.last, input.reviewed),
         ),
       ),
@@ -230,7 +247,7 @@ export const createReviewApi = (deps: Dependencies) => {
     },
     comments: {
       add: os.comments.add.handler(async ({ input }) => {
-        const reviewing = await session();
+        const reviewing = await sessionOf(input.revisions);
         await reviewing.addComment(input.file, input.first, input.last, input.body);
         return toReview(reviewing);
       }),

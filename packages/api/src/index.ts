@@ -133,15 +133,26 @@ const index = z.number().int().nonnegative();
 /** A full object name, whose content never changes. */
 const objectName = z.string().regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/);
 
+/**
+ * The revisions of the review a call's file and row numbers were read from: the same revisions
+ * always have the same files and rows (REQ-SERVER-STALE).
+ */
+const revisions = z.object({ old: objectName, new: objectName });
+
 const base = oc.errors({
   /** The target cannot be shown, e.g. the mainline is unknown or a commit is not on the branch. */
   TARGET_UNAVAILABLE: {},
+  /**
+   * The review was loaded again and its diff is no longer the one the call's numbers were read
+   * from; the review is to be read again (REQ-SERVER-STALE).
+   */
+  STALE: {},
 });
 
 /**
  * The API between the app server and the Web UI. Calls return the review as it is after the
  * call, without rows; marks return only the rows they changed, so a call stays small however
- * large the diff is.
+ * large the diff is. Calls that name files and rows by number name the review's `revisions` too.
  */
 export const contract = {
   review: {
@@ -149,12 +160,12 @@ export const contract = {
     open: base.input(z.object({ target: targetSchema })).output(review),
     refresh: base.output(review),
     /** The rows of one file of the review. */
-    file: base.input(z.object({ file: index })).output(fileDiff),
+    file: base.input(z.object({ revisions, file: index })).output(fileDiff),
     /** Marks the change lines among rows `first ..= last` of a file as reviewed, or clears them. */
     mark: base
       .input(
         z
-          .object({ file: index, first: index, last: index, reviewed: z.boolean() })
+          .object({ revisions, file: index, first: index, last: index, reviewed: z.boolean() })
           .refine((range) => range.first <= range.last, 'first must not be after last'),
       )
       .output(change),
@@ -162,7 +173,9 @@ export const contract = {
   },
   comments: {
     add: base
-      .input(z.object({ file: index, first: index, last: index, body: z.string().min(1) }))
+      .input(
+        z.object({ revisions, file: index, first: index, last: index, body: z.string().min(1) }),
+      )
       .output(review),
     /** Adds a reply of the reviewer's, which is sent to the agent. */
     reply: base.input(z.object({ id: z.string(), body: z.string().min(1) })).output(review),

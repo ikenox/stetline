@@ -88,7 +88,13 @@ describe("Kaiko's MCP server", () => {
     const api: ApiClient = createORPCClient(
       new RPCLink({ url: `${await openUrl({ cwd: other })}rpc` }),
     );
-    await api.comments.add({ file: 0, first: 0, last: 0, body: 'In the other tree' });
+    await api.comments.add({
+      revisions: (await api.review.get()).revisions,
+      file: 0,
+      first: 0,
+      last: 0,
+      body: 'In the other tree',
+    });
     const result = await client.callTool({
       name: 'kaiko_take_feedback',
       arguments: { wait_seconds: 0 },
@@ -104,7 +110,13 @@ describe("Kaiko's MCP server", () => {
       arguments: { wait_seconds: 20 },
     });
     const started = Date.now();
-    await api.comments.add({ file: 0, first: 1, last: 2, body: 'Why this change?' });
+    await api.comments.add({
+      revisions: (await api.review.get()).revisions,
+      file: 0,
+      first: 1,
+      last: 2,
+      body: 'Why this change?',
+    });
     const result = await waiting;
     expect(Date.now() - started).toBeLessThan(5_000);
     expect(result.structuredContent).toMatchObject({ feedback: [{ mode: 'submit' }] });
@@ -123,7 +135,13 @@ describe("Kaiko's MCP server", () => {
     const api: ApiClient = createORPCClient(
       new RPCLink({ url: `${await openUrl({ cwd: other })}rpc` }),
     );
-    const added = await api.comments.add({ file: 0, first: 0, last: 0, body: 'Rename this' });
+    const added = await api.comments.add({
+      revisions: (await api.review.get()).revisions,
+      file: 0,
+      first: 0,
+      last: 0,
+      body: 'Rename this',
+    });
     const id = added.comments.at(-1)?.id ?? '';
     await client.callTool({ name: 'kaiko_take_feedback', arguments: { wait_seconds: 0 } });
     const result = await client.callTool({

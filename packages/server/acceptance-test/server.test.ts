@@ -1,6 +1,9 @@
-import { GitFixture } from '@kaiko/git/test-support';
+import type { ApiClient } from '@kaiko/api';
+import { GitFixture, lines } from '@kaiko/git/test-support';
 import { startServer } from '@kaiko/server';
 import type { KaikoServer } from '@kaiko/server';
+import { createORPCClient } from '@orpc/client';
+import { RPCLink } from '@orpc/client/fetch';
 import { statSync, utimesSync } from 'node:fs';
 import { request } from 'node:http';
 import { createServer } from 'node:net';
@@ -124,5 +127,30 @@ describe('server', () => {
     } finally {
       await dev.close();
     }
+  });
+
+  test('REQ-SERVER-STALE: refuses file and row numbers read from a diff that was loaded again', async () => {
+    const base = repo.commit('base', { 'a.ts': lines('a', 3) });
+    repo.setMainline(base);
+    repo.git('checkout', '--quiet', '-b', 'feature');
+    repo.commit('change', { 'a.ts': ['a1', 'A2', 'a3'] });
+    const api: ApiClient = createORPCClient(new RPCLink({ url: `${server.url}rpc` }));
+    const before = (await api.review.get()).revisions;
+
+    repo.commit('more', { 'b.ts': ['b1'] });
+    expect((await api.review.refresh()).revisions).not.toEqual(before);
+    const stale = { revisions: before, file: 0 };
+    await expect(api.review.file(stale)).rejects.toMatchObject({ code: 'STALE' });
+    await expect(
+      api.review.mark({ ...stale, first: 0, last: 0, reviewed: true }),
+    ).rejects.toMatchObject({ code: 'STALE' });
+    await expect(
+      api.comments.add({ ...stale, first: 0, last: 0, body: 'Why?' }),
+    ).rejects.toMatchObject({ code: 'STALE' });
+
+    // Reloading unchanged contents keeps the revisions, and the numbers stay good.
+    const current = (await api.review.get()).revisions;
+    expect((await api.review.refresh()).revisions).toEqual(current);
+    await expect(api.review.file({ revisions: current, file: 0 })).resolves.toBeDefined();
   });
 });
