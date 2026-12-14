@@ -307,14 +307,23 @@ td.mark {
   padding: 0;
   text-align: center;
 }
-/* A change line's bar at the row's left edge (REQ-WEB-LINE-VISUAL): green once reviewed, and a
-   color that stands out while not. A background, so that the tints laid over a row cover it as the
-   rest. */
+/* A change line's bar at the row's left edge (REQ-WEB-LINE-VISUAL): a dark green once reviewed,
+   and a bright yellow while not. Each block's bar is rounded at its ends. */
 td.comment-gutter {
+  position: relative;
   /* Clear of the bar on its left. */
   padding: 0 1px 0 5px;
-  background: linear-gradient(var(--bar, transparent), var(--bar, transparent)) left 0 top
-    var(--bar-top, 0px) / 4px calc(100% - var(--bar-top, 0px) - var(--bar-bottom, 0px)) no-repeat;
+}
+td.comment-gutter::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: var(--bar-top, 0px);
+  bottom: var(--bar-bottom, 0px);
+  width: 4px;
+  border-radius: var(--bar-top-radius, 0) var(--bar-top-radius, 0) var(--bar-bottom-radius, 0)
+    var(--bar-bottom-radius, 0);
+  background: var(--bar, transparent);
 }
 tr.checkable {
   --bar: var(--unreviewed);
@@ -322,9 +331,11 @@ tr.checkable {
 /* Blocks one after another have their bars apart, a bar to each block that a click toggles. */
 tr.block-first {
   --bar-top: 2px;
+  --bar-top-radius: 2px;
 }
 tr.block-last {
   --bar-bottom: 2px;
+  --bar-bottom-radius: 2px;
 }
 tr.checkable.reviewed {
   --bar: var(--reviewed-bar);

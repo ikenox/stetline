@@ -345,7 +345,7 @@ describe('Web UI', { timeout: 30_000 }, () => {
     const bar = (locator: Locator) =>
       locator
         .locator('td.comment-gutter')
-        .evaluate((element) => getComputedStyle(element).backgroundImage);
+        .evaluate((element) => getComputedStyle(element, '::before').backgroundColor);
     const left = row('add', 'e2');
     await expect(reviewed.locator('td.mark').getAttribute('title')).resolves.toBe('Reviewed');
     await expect(left.locator('td.mark').getAttribute('title')).resolves.toBe('Not reviewed');
@@ -355,7 +355,7 @@ describe('Web UI', { timeout: 30_000 }, () => {
     const barTop = (locator: Locator) =>
       locator
         .locator('td.comment-gutter')
-        .evaluate((element) => getComputedStyle(element).backgroundPositionY);
+        .evaluate((element) => getComputedStyle(element, '::before').top);
     // The blank line goes with e1's block; e2's bar starts lower than its bar.
     const blank = page
       .locator('section.diff', { has: page.locator('.file-header', { hasText: 'e.ts' }) })
