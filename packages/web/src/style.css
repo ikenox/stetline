@@ -113,6 +113,11 @@ button {
 .toolbar .refresh {
   padding: 2px 8px;
 }
+.toolbar .files-reviewed {
+  color: var(--muted);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
 .toolbar .label {
   color: var(--muted);
 }

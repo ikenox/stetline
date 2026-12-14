@@ -363,6 +363,9 @@ describe('Web UI', { timeout: 30_000 }, () => {
     await expect(footer.textContent()).resolves.toContain('0 / 2 files reviewed');
     await row('add', 'b1').click();
     await expect.poll(() => footer.textContent()).toContain('1 / 2 files reviewed');
+    await expect(page.locator('header.toolbar .files-reviewed').textContent()).resolves.toBe(
+      '1 / 2 files reviewed',
+    );
     await footer.getByRole('button', { name: /a\.ts/ }).click();
     await page.locator('nav.files button.active', { hasText: 'a.ts' }).waitFor();
     await row('add', 'A2').click();

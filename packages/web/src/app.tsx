@@ -21,6 +21,12 @@ const BRANCH: Target = { kind: 'local', mode: 'mainline' };
 
 const sameTarget = (a: Target, b: Target): boolean => JSON.stringify(a) === JSON.stringify(b);
 
+/** How many of the files with change lines are reviewed (REQ-WEB-FOOTER). */
+const filesReviewed = (files: Review['files']): string => {
+  const withChanges = files.filter((file) => file.progress.total > 0);
+  return `${withChanges.filter(isDone).length} / ${withChanges.length} files reviewed`;
+};
+
 /**
  * The end of the files (REQ-WEB-FOOTER): how many are reviewed, and a way to the first one that is
  * not, so that the end of the page says where the review stands rather than only running out.
@@ -29,14 +35,10 @@ const Footer = (props: {
   readonly files: Review['files'];
   readonly onGo: (file: number) => void;
 }) => {
-  const withChanges = () => props.files.filter((file) => file.progress.total > 0);
-  const reviewed = () => withChanges().filter(isDone).length;
   const firstLeft = () => props.files.findIndex((file) => file.progress.total > 0 && !isDone(file));
   return (
     <footer class="diffs-footer">
-      <span>
-        {reviewed()} / {withChanges().length} files reviewed
-      </span>
+      <span>{filesReviewed(props.files)}</span>
       <Show when={firstLeft() !== -1} fallback={<span class="all-done">All changes reviewed</span>}>
         <button type="button" onClick={() => props.onGo(firstLeft())}>
           Go to the first file left: {props.files[firstLeft()]?.path}
@@ -426,6 +428,9 @@ export const App = () => {
         >
           ↻
         </button>
+        <Show when={review()}>
+          {(shown) => <span class="files-reviewed">{filesReviewed(shown().files)}</span>}
+        </Show>
         {/* Spell out a target other than the branch's changes, such as a commit opened elsewhere. */}
         <Show when={review() !== undefined && !isShown(BRANCH)}>
           <span class="label">{review()?.label}</span>
