@@ -308,9 +308,9 @@ td.mark {
    rest. */
 td.comment-gutter {
   /* Clear of the bar on its left. */
-  padding: 0 1px 0 5px;
-  background: linear-gradient(var(--bar, transparent), var(--bar, transparent)) left / 4px 100%
-    no-repeat;
+  padding: 0 1px 0 7px;
+  background: linear-gradient(var(--bar, transparent), var(--bar, transparent)) left /
+    var(--bar-width, 4px) 100% no-repeat;
 }
 tr.checkable {
   --bar: var(--unreviewed);
@@ -389,7 +389,7 @@ tr.checkable.untrackable td.mark {
   color: var(--warning);
 }
 col.comment-col {
-  width: 24px;
+  width: 26px;
 }
 td.comment-gutter button {
   visibility: hidden;
@@ -410,8 +410,9 @@ tr.composing td.comment-gutter button {
 tr.pointed td {
   box-shadow: inset 0 0 0 9999px var(--pointed);
 }
-tr.pointed td.mark {
-  box-shadow: inset 0 0 0 9999px var(--accent-hover);
+/* Its bar widens, so that the bar alone tells what a click changes. */
+tr.pointed {
+  --bar-width: 6px;
 }
 tr.composing td {
   box-shadow: inset 0 0 0 9999px var(--accent-tint);
