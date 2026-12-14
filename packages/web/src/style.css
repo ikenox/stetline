@@ -309,11 +309,18 @@ td.mark {
 td.comment-gutter {
   /* Clear of the bar on its left. */
   padding: 0 1px 0 5px;
-  background: linear-gradient(var(--bar, transparent), var(--bar, transparent)) left / 4px 100%
-    no-repeat;
+  background: linear-gradient(var(--bar, transparent), var(--bar, transparent)) left 0 top
+    var(--bar-top, 0px) / 4px calc(100% - var(--bar-top, 0px) - var(--bar-bottom, 0px)) no-repeat;
 }
 tr.checkable {
   --bar: var(--unreviewed);
+}
+/* Blocks one after another have their bars apart, a bar to each block that a click toggles. */
+tr.block-first {
+  --bar-top: 2px;
+}
+tr.block-last {
+  --bar-bottom: 2px;
 }
 tr.checkable.reviewed {
   --bar: var(--reviewed);

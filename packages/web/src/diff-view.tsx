@@ -326,6 +326,24 @@ export const DiffView = (props: Props) => {
       ? tokensOfLine(oldSide(), row.oldLine, row.text)
       : tokensOfLine(newSide(), row.newLine, row.text);
 
+  /** The first and the last rows of each block, where its review bar is cut off from the next. */
+  const blockEdges = createMemo(() => {
+    const firsts = new Set<number>();
+    const lasts = new Set<number>();
+    const rows = props.diff?.rows ?? [];
+    for (const hunk of props.diff?.hunks ?? []) {
+      for (let row = hunk.firstRow; row < hunk.firstRow + hunk.rowCount; row++) {
+        const block = blockAt(rows, hunk, row);
+        if (block !== undefined) {
+          firsts.add(block.first);
+          lasts.add(block.last);
+          row = block.last;
+        }
+      }
+    }
+    return { firsts, lasts };
+  });
+
   /** The parts of replaced lines that changed, by row (REQ-WEB-INLINE-DIFF). */
   const changedParts = createMemo(() =>
     props.diff === undefined ? new Map() : inlineChanges(props.diff.rows, props.diff.hunks),
@@ -421,6 +439,8 @@ export const DiffView = (props: Props) => {
                             reviewed: props.isReviewed(index()),
                             untrackable: !row().trackable,
                             checkable: row().checkable,
+                            'block-first': blockEdges().firsts.has(index()),
+                            'block-last': blockEdges().lasts.has(index()),
                             composing: inComposing(index()),
                             flashing: inFlashed(index()),
                             // A hunk's unchanged lines do not change on a click on its header.

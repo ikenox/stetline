@@ -351,6 +351,18 @@ describe('Web UI', { timeout: 30_000 }, () => {
     await expect(left.locator('td.mark').getAttribute('title')).resolves.toBe('Not reviewed');
     await expect(bar(reviewed)).resolves.not.toBe(await bar(left));
     await expect(bar(row('context', 'a1').first())).resolves.not.toBe(await bar(left));
+    // The bars of e1's block and e2's are apart.
+    const barTop = (locator: Locator) =>
+      locator
+        .locator('td.comment-gutter')
+        .evaluate((element) => getComputedStyle(element).backgroundPositionY);
+    // The blank line goes with e1's block; e2's bar starts lower than its bar.
+    const blank = page
+      .locator('section.diff', { has: page.locator('.file-header', { hasText: 'e.ts' }) })
+      .locator('tr.add')
+      .nth(1);
+    await expect(barTop(blank)).resolves.toBe('0px');
+    await expect(barTop(left)).resolves.toBe('2px');
     await expect(
       reviewed.evaluate((element) => getComputedStyle(element).opacity),
     ).resolves.not.toBe('1');
