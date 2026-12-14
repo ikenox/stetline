@@ -82,7 +82,7 @@ describe('inlineChanges', () => {
       'b',
     );
     const changes = inlineChanges(rows, [hunkOf(rows)]);
-    expect([...changes.keys()].toSorted()).toEqual([1, 2, 3, 4]);
+    expect([...changes.keys()].toSorted((a, b) => a - b)).toEqual([1, 2, 3, 4]);
     expect(textsOf('let x = 3;', changes.get(3))).toEqual(['3']);
     expect(textsOf('let y = 2;', changes.get(2))).toEqual(['2']);
   });

@@ -443,13 +443,16 @@ describe('Web UI', { timeout: 30_000 }, () => {
   const commentOn = (locator: Locator) =>
     locator.getByRole('button', { name: 'Comment on this line' });
 
-  /** Writes a comment on one row and waits for its thread; returns the comment's ID. */
-  const writeComment = async (locator: Locator, body: string): Promise<string> => {
+  /**
+   * Writes a comment on one row and waits for its thread, found by `shown` (the body, unless its
+   * Markdown shows otherwise); returns the comment's ID.
+   */
+  const writeComment = async (locator: Locator, body: string, shown = body): Promise<string> => {
     await locator.hover();
     await commentOn(locator).click();
     await page.getByLabel('Comment', { exact: true }).fill(body);
     await page.getByRole('button', { name: 'Comment', exact: true }).click();
-    await page.getByRole('group', { name: 'Comment thread' }).filter({ hasText: body }).waitFor();
+    await page.getByRole('group', { name: 'Comment thread' }).filter({ hasText: shown }).waitFor();
     const [feedback] = server.feedback.take();
     return /Review comment (\S+) /.exec(feedback?.text ?? '')?.[1] ?? '';
   };
@@ -494,6 +497,42 @@ describe('Web UI', { timeout: 30_000 }, () => {
       'You',
       'Agent',
     ]);
+  });
+
+  test('REQ-WEB-COMMENT-MARKDOWN: shows comments and replies as Markdown, and HTML as text', async () => {
+    const id = await writeComment(
+      row('add', 'A2'),
+      'Use **bold** and `code`\non two lines\n\n- one\n- two\n\n<b onclick="x">raw</b>',
+      'Use bold and code',
+    );
+    const thread = page.getByRole('group', { name: 'Comment thread' });
+    const body = thread.locator('.message.user .markdown');
+    await expect(body.locator('strong').textContent()).resolves.toBe('bold');
+    await expect(body.locator('code').textContent()).resolves.toBe('code');
+    await expect(body.locator('li').allTextContents()).resolves.toEqual(['one', 'two']);
+    await expect(body.locator('b').count()).resolves.toBe(0);
+    await expect(body.textContent()).resolves.toContain('<b onclick="x">raw</b>');
+    // The line break within the paragraph stays.
+    await expect(body.locator('p').first().innerText()).resolves.toBe(
+      'Use bold and code\non two lines',
+    );
+
+    expect(await server.reply(id, 'See [the docs](https://example.com/docs).')).toBe(true);
+    const link = thread.locator('.message.agent .markdown a', { hasText: 'the docs' });
+    await expect(link.getAttribute('href')).resolves.toBe('https://example.com/docs');
+    // Opened in a new tab, recorded here rather than loaded.
+    await page.evaluate(() => {
+      const opened: string[] = [];
+      window.open = (...args: (string | URL | undefined)[]) => {
+        opened.push(args.map(String).join(' '));
+        document.body.dataset['opened'] = opened.join('\n');
+        return null;
+      };
+    });
+    await link.click();
+    await expect(page.locator('body').getAttribute('data-opened')).resolves.toBe(
+      'https://example.com/docs _blank noopener,noreferrer',
+    );
   });
 
   test('REQ-WEB-COMMENT-RESOLVE: resolves a thread into one line, opens and hides it, and unresolves it', async () => {

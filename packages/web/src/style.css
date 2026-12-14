@@ -549,11 +549,76 @@ tr.flashing td {
 .message.agent .author {
   color: var(--accent);
 }
-.message p {
+.message .markdown {
   flex: 1;
-  margin: 0;
+  min-width: 0;
   color: var(--fg);
+  overflow-wrap: anywhere;
+}
+/* A comment's Markdown (REQ-WEB-COMMENT-MARKDOWN), as compact as the plain text it was. */
+.markdown > :first-child {
+  margin-top: 0;
+}
+.markdown > :last-child {
+  margin-bottom: 0;
+}
+/* A line break in a paragraph stays one, as it was written. */
+.markdown p {
+  margin: 0.5em 0;
   white-space: pre-wrap;
+}
+.markdown :is(ul, ol, blockquote, pre, table, h1, h2, h3, h4, h5, h6) {
+  margin: 0.5em 0;
+}
+.markdown :is(h1, h2, h3, h4, h5, h6) {
+  font-size: 1em;
+}
+.markdown :is(ul, ol) {
+  padding-left: 1.5em;
+}
+.markdown blockquote {
+  padding-left: 0.75em;
+  border-left: 3px solid var(--border);
+  color: var(--muted);
+}
+.markdown code {
+  padding: 0.1em 0.3em;
+  border-radius: 4px;
+  background: var(--subtle);
+  font-family: var(--code-font);
+  font-size: 0.9em;
+}
+.markdown pre {
+  padding: 6px 8px;
+  overflow-x: auto;
+  border-radius: 4px;
+  background: var(--subtle);
+}
+.markdown pre code {
+  padding: 0;
+  background: none;
+}
+.markdown a {
+  color: var(--accent);
+}
+.markdown table {
+  width: auto;
+  table-layout: auto;
+}
+/* Over the diff's own cells (`tr.comment td`), which a thread sits in. */
+.thread .markdown :is(th, td) {
+  padding: 2px 8px;
+  border: 1px solid var(--border);
+  background: none;
+  line-height: normal;
+}
+/* A task's check box takes the place of its bullet. */
+.markdown li:has(> input[type='checkbox']) {
+  list-style: none;
+}
+.markdown li > input[type='checkbox'] {
+  margin: 0 0.4em 0 -1.3em;
+  vertical-align: -1px;
 }
 .thread .count,
 .comments-panel .count {
