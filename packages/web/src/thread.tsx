@@ -100,13 +100,13 @@ export const Composer = (props: {
 
 /**
  * A comment and its replies (REQ-WEB-COMMENT-THREAD), which the reviewer replies to, resolves and
- * deletes. A resolved thread folds into one line (REQ-WEB-COMMENT-RESOLVE). With `standalone`, it
- * is shown away from its rows, so it says where it was written and shows those rows.
+ * deletes. In the diff an outdated thread says where it was written and shows those rows
+ * (REQ-WEB-COMMENT-OUTDATED); with `standalone`, it is shown in the comment list, under a line that
+ * says where it was written, so it shows only the rows.
  */
 export const Thread = (
   props: ThreadActions & { readonly comment: Comment; readonly standalone?: boolean },
 ) => {
-  const [opened, setOpened] = createSignal(false);
   const [replying, setReplying] = createSignal(false);
   let element: HTMLDivElement | undefined;
   createEffect(() => {
@@ -115,13 +115,11 @@ export const Thread = (
       return;
     }
     setJumpTarget(undefined);
-    setOpened(true);
     element.scrollIntoView({ block: 'center' });
     setFlashing(id);
     setTimeout(() => setFlashing((now) => (now === id ? undefined : now)), FLASH_MS);
   });
   const outdated = () => props.comment.location.kind === 'outdated';
-  const folded = () => props.comment.resolved && !opened();
   return (
     <div
       ref={(div) => {
@@ -136,121 +134,76 @@ export const Thread = (
       role="group"
       aria-label="Comment thread"
     >
+      <Show when={props.standalone !== true && outdated()}>
+        <div class="thread-head">
+          <span class="place">{placeOf(props.comment)}</span>
+          <span class="tag outdated">Outdated</span>
+        </div>
+      </Show>
+      <Show when={props.standalone === true || outdated()}>
+        <pre class="excerpt">
+          <For each={props.comment.origin.excerpt}>
+            {(line) => (
+              <code class={line.kind}>
+                {SIGNS[line.kind]}
+                {line.text}
+                {'\n'}
+              </code>
+            )}
+          </For>
+        </pre>
+      </Show>
+      <div class="message user">
+        <span class="author">You</span>
+        <Body text={props.comment.body} />
+      </div>
+      <For each={props.comment.replies}>
+        {(reply) => (
+          <div classList={{ message: true, [reply.author]: true }}>
+            <span class="author">{reply.author === 'agent' ? 'Agent' : 'You'}</span>
+            <Body text={reply.body} />
+          </div>
+        )}
+      </For>
       <Show
-        when={!folded()}
+        when={replying()}
         fallback={
-          <button
-            type="button"
-            class="thread-summary"
-            aria-expanded="false"
-            onClick={() => setOpened(true)}
-          >
-            <Chevron />
-            <span class="tag resolved">Resolved</span>
-            <Show when={outdated()}>
-              <span class="tag outdated">Outdated</span>
-            </Show>
-            <span class="summary">{props.comment.body.split('\n')[0]}</span>
-            <Show when={props.comment.replies.length > 0}>
-              <span class="count">
-                {props.comment.replies.length}{' '}
-                {props.comment.replies.length === 1 ? 'reply' : 'replies'}
-              </span>
-            </Show>
-          </button>
+          <div class="thread-actions">
+            <button type="button" onClick={() => setReplying(true)}>
+              Reply
+            </button>
+            <button
+              type="button"
+              onClick={() => props.onResolve(props.comment.id, !props.comment.resolved)}
+            >
+              {props.comment.resolved ? 'Unresolve' : 'Resolve'}
+            </button>
+            <button type="button" class="delete" onClick={() => props.onDelete(props.comment.id)}>
+              Delete
+            </button>
+          </div>
         }
       >
-        <Show when={props.standalone === true || outdated() || props.comment.resolved}>
-          <div class="thread-head">
-            <Show when={props.standalone === true || outdated()}>
-              <span class="place">{placeOf(props.comment)}</span>
-            </Show>
-            <Show when={outdated()}>
-              <span class="tag outdated">Outdated</span>
-            </Show>
-            <Show when={props.comment.resolved}>
-              <span class="tag resolved">Resolved</span>
-              <button
-                type="button"
-                class="hide"
-                aria-expanded="true"
-                onClick={() => setOpened(false)}
-              >
-                <Chevron />
-                Hide
-              </button>
-            </Show>
-          </div>
-        </Show>
-        <Show when={props.standalone === true || outdated()}>
-          <pre class="excerpt">
-            <For each={props.comment.origin.excerpt}>
-              {(line) => (
-                <code class={line.kind}>
-                  {SIGNS[line.kind]}
-                  {line.text}
-                  {'\n'}
-                </code>
-              )}
-            </For>
-          </pre>
-        </Show>
-        <div class="message user">
-          <span class="author">You</span>
-          <Body text={props.comment.body} />
-        </div>
-        <For each={props.comment.replies}>
-          {(reply) => (
-            <div classList={{ message: true, [reply.author]: true }}>
-              <span class="author">{reply.author === 'agent' ? 'Agent' : 'You'}</span>
-              <Body text={reply.body} />
-            </div>
-          )}
-        </For>
-        <Show
-          when={replying()}
-          fallback={
-            <div class="thread-actions">
-              <button type="button" onClick={() => setReplying(true)}>
-                Reply
-              </button>
-              <button
-                type="button"
-                onClick={() => props.onResolve(props.comment.id, !props.comment.resolved)}
-              >
-                {props.comment.resolved ? 'Unresolve' : 'Resolve'}
-              </button>
-              <button type="button" class="delete" onClick={() => props.onDelete(props.comment.id)}>
-                Delete
-              </button>
-            </div>
-          }
-        >
-          <Composer
-            label="Reply"
-            action="Reply"
-            onSend={(body) => {
-              setReplying(false);
-              props.onReply(props.comment.id, body);
-            }}
-            onCancel={() => setReplying(false)}
-          />
-        </Show>
+        <Composer
+          label="Reply"
+          action="Reply"
+          onSend={(body) => {
+            setReplying(false);
+            props.onReply(props.comment.id, body);
+          }}
+          onCancel={() => setReplying(false)}
+        />
       </Show>
     </div>
   );
 };
 
-/** Points right while a resolved thread is folded, and down while it is open. */
-const Chevron = () => (
-  <svg class="chevron" viewBox="0 0 10 10" aria-hidden="true">
-    <path d="M3 1.5 7.5 5 3 8.5Z" />
-  </svg>
-);
-
-/** The number of unresolved threads, as a speech bubble with the count (REQ-WEB-COMMENT-UNRESOLVED). */
-export const Unresolved = (props: { readonly count: number }) => (
-  <Show when={props.count > 0}>
+/**
+ * The number of unresolved threads, as a speech bubble with the count (REQ-WEB-COMMENT-UNRESOLVED).
+ * Shown only while there are some, unless `always`.
+ */
+export const Unresolved = (props: { readonly count: number; readonly always?: boolean }) => (
+  <Show when={props.count > 0 || props.always === true}>
     <span
       class="unresolved"
       role="img"

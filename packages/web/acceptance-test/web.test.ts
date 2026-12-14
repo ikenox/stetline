@@ -52,6 +52,16 @@ afterEach(async () => {
 const row = (kind: 'add' | 'del' | 'context', text: string): Locator =>
   page.locator(`tr.${kind}`, { hasText: text });
 
+/** Opens the comment list in the sidebar (REQ-WEB-COMMENT-LIST) and returns it. */
+const openComments = async (): Promise<Locator> => {
+  const list = page.getByRole('region', { name: 'Comments' });
+  if ((await list.count()) === 0) {
+    await page.getByRole('button', { name: 'Comments', exact: true }).click();
+  }
+  await list.waitFor();
+  return list;
+};
+
 const backgroundOf = (locator: Locator): Promise<unknown> =>
   locator.evaluate((element) => getComputedStyle(element).backgroundColor);
 
@@ -174,7 +184,7 @@ describe('Web UI', { timeout: 30_000 }, () => {
     await expect.poll(() => pie.getAttribute('aria-label')).toBe('100% reviewed');
   });
 
-  test('REQ-WEB-FILE-NAV-LAYOUT: collapses and resizes the file tree, and keeps both on reload', async () => {
+  test('REQ-WEB-FILE-NAV-LAYOUT: collapses and resizes the sidebar, switches it to the comments, and keeps all on reload', async () => {
     const files = page.locator('nav.files');
     const widthOf = () => files.evaluate((element) => element.getBoundingClientRect().width);
     const handle = page.getByRole('separator', { name: 'Resize the file tree' });
@@ -197,6 +207,17 @@ describe('Web UI', { timeout: 30_000 }, () => {
 
     await page.getByRole('button', { name: 'File tree' }).click();
     await expect.poll(widthOf).toBe(widened);
+
+    // The comments take the place of the files, in the same sidebar, and stay after a reload.
+    await page.getByRole('button', { name: 'Comments', exact: true }).click();
+    await page.getByRole('region', { name: 'Comments' }).waitFor();
+    await expect(files.count()).resolves.toBe(0);
+    await page.reload();
+    await page.getByRole('region', { name: 'Comments' }).waitFor();
+    await page.getByRole('button', { name: 'File tree' }).click();
+    await files.waitFor();
+    await page.getByRole('button', { name: 'File tree' }).click();
+    await files.waitFor({ state: 'detached' });
   });
 
   test('REQ-WEB-FILE-MARK: marks and clears a whole file from its header', async () => {
@@ -299,10 +320,7 @@ describe('Web UI', { timeout: 30_000 }, () => {
     await writeComment(row('add', 'g2'), 'On generated');
     await page.getByRole('button', { name: 'Refresh' }).click();
     await section.getByRole('button', { name: 'Load diff' }).waitFor();
-    await page
-      .getByRole('region', { name: 'Comments' })
-      .getByRole('button', { name: /g\.ts/ })
-      .click();
+    await (await openComments()).getByRole('button', { name: /g\.ts/ }).click();
     await section.getByText('On generated').waitFor();
     await row('add', 'g2').waitFor();
   });
@@ -562,15 +580,25 @@ describe('Web UI', { timeout: 30_000 }, () => {
     );
   });
 
-  test('REQ-WEB-COMMENT-RESOLVE: resolves a thread into one line, opens and hides it, and unresolves it', async () => {
+  test('REQ-WEB-COMMENT-RESOLVE: takes a resolved thread out of the diff, to the comment list, where it is unresolved', async () => {
     await writeComment(row('add', 'A2'), 'Fix this');
     const thread = page.getByRole('group', { name: 'Comment thread' });
     await thread.getByRole('button', { name: 'Resolve', exact: true }).click();
-    await thread.locator('.thread-summary', { hasText: 'Fix this' }).click();
-    await thread.getByRole('button', { name: 'Hide', exact: true }).click();
-    await thread.locator('.thread-summary', { hasText: 'Fix this' }).click();
-    await thread.getByRole('button', { name: 'Unresolve', exact: true }).click();
-    await thread.getByRole('button', { name: 'Resolve', exact: true }).waitFor();
+    await thread.waitFor({ state: 'detached' });
+
+    const list = await openComments();
+    await list.getByRole('checkbox', { name: 'Show resolved' }).check();
+    await list.getByRole('button', { name: /Fix this/ }).click();
+    await list
+      .getByRole('group', { name: 'Comment thread' })
+      .getByRole('button', { name: 'Unresolve', exact: true })
+      .click();
+    await page
+      .locator('tr.comment')
+      .getByRole('group', { name: 'Comment thread' })
+      .filter({ hasText: 'Fix this' })
+      .getByRole('button', { name: 'Resolve', exact: true })
+      .waitFor();
   });
 
   test('REQ-WEB-COMMENT-OUTDATED: shows an outdated thread at the top of its file with its rows', async () => {
@@ -583,10 +611,10 @@ describe('Web UI', { timeout: 30_000 }, () => {
     await outdated.getByText('Outdated').waitFor();
     await expect(outdated.locator('.excerpt').textContent()).resolves.toContain('+A2');
     await outdated.getByRole('button', { name: 'Resolve', exact: true }).click();
-    await outdated.locator('.thread-summary').waitFor();
+    await outdated.waitFor({ state: 'detached' });
   });
 
-  test('REQ-WEB-COMMENT-UNRESOLVED: counts unresolved threads in the file header, the file list and the comments', async () => {
+  test('REQ-WEB-COMMENT-UNRESOLVED: counts unresolved threads in the file header, the file list and the toolbar', async () => {
     await writeComment(row('add', 'A2'), 'first');
     await writeComment(row('context', 'a3').first(), 'second');
     const header = page.locator('.file-header', { hasText: 'a.ts' });
@@ -595,29 +623,51 @@ describe('Web UI', { timeout: 30_000 }, () => {
       .locator('nav.files button', { hasText: 'a.ts' })
       .getByRole('img', { name: '2 unresolved comments' })
       .waitFor();
-    const panel = page.getByRole('region', { name: 'Comments' });
-    await panel.getByText('2 unresolved comments').waitFor();
+    const toolbar = page.getByRole('button', { name: 'Comments', exact: true });
+    await toolbar.getByRole('img', { name: '2 unresolved comments' }).waitFor();
     await page
       .getByRole('group', { name: 'Comment thread' })
       .filter({ hasText: 'first' })
       .getByRole('button', { name: 'Resolve', exact: true })
       .click();
     await header.getByRole('img', { name: '1 unresolved comment' }).waitFor();
-    await panel.getByText('1 unresolved comment').waitFor();
+    await toolbar.getByRole('img', { name: '1 unresolved comment' }).waitFor();
   });
 
-  test('REQ-WEB-COMMENT-JUMP: opens the collapsed file and the folded thread chosen in the comment list, and flashes it', async () => {
+  test('REQ-WEB-COMMENT-LIST: lists the unresolved threads, the resolved ones on request, and opens one not in the diff', async () => {
+    const kept = await writeComment(row('add', 'A2'), 'Keep this');
+    await writeComment(row('context', 'a3').first(), 'Done with this');
+    await page
+      .getByRole('group', { name: 'Comment thread' })
+      .filter({ hasText: 'Done with this' })
+      .getByRole('button', { name: 'Resolve', exact: true })
+      .click();
+    const list = await openComments();
+    const items = list.locator('li');
+    // Unresolved ones at first, and the resolved ones too on request.
+    await expect
+      .poll(() => items.allTextContents())
+      .toEqual([expect.stringContaining('Keep this')]);
+    // A thread the agent replied to last says so.
+    expect(await server.reply(kept, 'Done')).toBe(true);
+    await items.getByRole('img', { name: '1 reply, the last from the agent' }).waitFor();
+    await list.getByRole('checkbox', { name: 'Show resolved' }).check();
+    await expect.poll(() => items.count()).toBe(2);
+
+    // A resolved thread opens in the list with its rows and replies.
+    await list.getByRole('button', { name: /Done with this/ }).click();
+    const opened = list.getByRole('group', { name: 'Comment thread' });
+    await expect(opened.locator('.excerpt').textContent()).resolves.toContain('a3');
+    await opened.getByText('Done with this').waitFor();
+  });
+
+  test('REQ-WEB-COMMENT-JUMP: opens the collapsed file of the thread chosen in the comment list, and flashes it', async () => {
     await writeComment(row('add', 'A2'), 'Jump here');
     const thread = page.getByRole('group', { name: 'Comment thread' });
-    await thread.getByRole('button', { name: 'Resolve', exact: true }).click();
-    await thread.locator('.thread-summary').waitFor();
     // Reviewing the whole file collapses it, thread and all.
     await page.locator('.file-header', { hasText: 'a.ts' }).getByRole('checkbox').click();
     await thread.waitFor({ state: 'detached' });
-    await page
-      .getByRole('region', { name: 'Comments' })
-      .getByRole('button', { name: /a\.ts/ })
-      .click();
+    await (await openComments()).getByRole('button', { name: /a\.ts/ }).click();
     await thread.getByText('Jump here').waitFor();
     await expect(thread.isVisible()).resolves.toBe(true);
     await expect(thread.locator('.message.user').count()).resolves.toBe(1);
@@ -635,7 +685,8 @@ describe('Web UI', { timeout: 30_000 }, () => {
       .getByRole('group', { name: 'Comment thread' })
       .getByRole('button', { name: 'Delete' })
       .click();
-    await page.getByRole('region', { name: 'Comments' }).waitFor({ state: 'detached' });
+    await page.getByRole('group', { name: 'Comment thread' }).waitFor({ state: 'detached' });
+    await (await openComments()).getByText('No unresolved comments.').waitFor();
   });
 
   test.todo('REQ-WEB-NO-ADAPTER: shows how to have the agent fetch comments without an adapter');

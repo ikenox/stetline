@@ -5,7 +5,7 @@ import { createStore, reconcile } from 'solid-js/store';
 
 import { api } from './api';
 import { blockAt } from './block';
-import { CommentsPanel } from './comments-panel';
+import { CommentsPanel, isInDiff } from './comments-panel';
 import type { CommentRange } from './diff-view';
 import { DiffView, FilePath, Generated, isDone, LineStat, Progress } from './diff-view';
 import { createFileTreeLayout } from './file-tree-layout';
@@ -270,11 +270,17 @@ export const App = () => {
     document.getElementById(`file-${file}`)?.scrollIntoView({ block: 'start' });
     setCurrent(file);
   };
-  /** The threads shown in a file: on its rows, or outdated ones written on it. */
+  /**
+   * The threads shown in a file: unresolved ones on its rows, or outdated ones written on it. A
+   * resolved thread is shown only in the comment list (REQ-WEB-COMMENT-RESOLVE).
+   */
   const commentsOf = (file: number) =>
-    (review()?.comments ?? []).filter((comment) => comment.location.file === file);
-  const unresolvedIn = (file: number) =>
-    commentsOf(file).filter((comment) => !comment.resolved).length;
+    (review()?.comments ?? []).filter(
+      (comment) => isInDiff(comment) && comment.location.file === file,
+    );
+  const unresolvedIn = (file: number) => commentsOf(file).length;
+  const unresolvedCount = () =>
+    (review()?.comments ?? []).filter((comment) => !comment.resolved).length;
   const threadActions: ThreadActions = {
     onReply: (id, body) => void run(() => api.comments.reply({ id, body })),
     onResolve: (id, resolved) => void run(() => api.comments.resolve({ id, resolved })),
@@ -410,15 +416,34 @@ export const App = () => {
   return (
     <div class="app">
       <header class="toolbar">
-        <button
-          type="button"
-          class="files-toggle"
-          aria-label="File tree"
-          aria-pressed={layout.open()}
-          onClick={() => layout.toggle()}
-        >
-          ☰
-        </button>
+        {/* What the sidebar shows: each opens it on its view, or closes it when it shows that. */}
+        <div class="sidebar-toggles">
+          <button
+            type="button"
+            class="files-toggle"
+            aria-label="File tree"
+            title="Files"
+            aria-pressed={layout.open() && layout.view() === 'files'}
+            onClick={() => layout.toggleView('files')}
+          >
+            {/* Two files, one behind the other, drawn as outlines. */}
+            <svg viewBox="0 0 16 16" aria-hidden="true">
+              <path d="M6 2.25h4l3 3v6.5a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-8.5a1 1 0 0 1 1-1Z" />
+              <path d="M10 2.25v3h3" />
+              <path d="M3 5v8.25a1.5 1.5 0 0 0 1.5 1.5H10" />
+            </svg>
+          </button>
+          <button
+            type="button"
+            class="comments-toggle"
+            aria-label="Comments"
+            title="Comments"
+            aria-pressed={layout.open() && layout.view() === 'comments'}
+            onClick={() => layout.toggleView('comments')}
+          >
+            <Unresolved count={unresolvedCount()} always />
+          </button>
+        </div>
         <strong class="brand">Kaiko</strong>
         <button
           type="button"
@@ -460,33 +485,46 @@ export const App = () => {
           )}
         </Show>
       </header>
-      <CommentsPanel comments={review()?.comments ?? []} onGo={goToComment} {...threadActions} />
       <Show when={error()}>{(message) => <div class="error">{message()}</div>}</Show>
       <For each={review()?.errors ?? []}>{(message) => <div class="error">{message}</div>}</For>
       <div class="main">
         <Show when={layout.open()}>
-          <nav class="files" style={{ width: `${layout.width()}px` }}>
-            <For each={review()?.files ?? []}>
-              {(file, index) => (
-                <button
-                  type="button"
-                  classList={{
-                    file: true,
-                    active: index() === current(),
-                    done: file.progress.total > 0 && file.progress.reviewed === file.progress.total,
-                  }}
-                  onClick={() => scrollToFile(index())}
-                >
-                  <Progress progress={file.progress} />
-                  <span class="path">
-                    <FilePath file={file} />
-                  </span>
-                  <Generated file={file} />
-                  <Unresolved count={unresolvedIn(index())} />
-                </button>
-              )}
-            </For>
-          </nav>
+          <aside class="sidebar" style={{ width: `${layout.width()}px` }}>
+            <Show
+              when={layout.view() === 'files'}
+              fallback={
+                <CommentsPanel
+                  comments={review()?.comments ?? []}
+                  onGo={goToComment}
+                  {...threadActions}
+                />
+              }
+            >
+              <nav class="files">
+                <For each={review()?.files ?? []}>
+                  {(file, index) => (
+                    <button
+                      type="button"
+                      classList={{
+                        file: true,
+                        active: index() === current(),
+                        done:
+                          file.progress.total > 0 && file.progress.reviewed === file.progress.total,
+                      }}
+                      onClick={() => scrollToFile(index())}
+                    >
+                      <Progress progress={file.progress} />
+                      <span class="path">
+                        <FilePath file={file} />
+                      </span>
+                      <Generated file={file} />
+                      <Unresolved count={unresolvedIn(index())} />
+                    </button>
+                  )}
+                </For>
+              </nav>
+            </Show>
+          </aside>
           <div
             class="resizer"
             role="separator"

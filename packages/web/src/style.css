@@ -164,13 +164,17 @@ button {
   display: flex;
   align-items: flex-start;
 }
-.files {
+.sidebar {
   position: sticky;
   top: var(--toolbar-height);
   display: flex;
   flex-direction: column;
   flex-shrink: 0;
   max-height: calc(100vh - var(--toolbar-height));
+}
+.files {
+  display: flex;
+  flex-direction: column;
   overflow-y: auto;
 }
 .resizer {
@@ -189,11 +193,44 @@ button {
 .resizer:active {
   background: var(--accent-hover);
 }
-.toolbar .files-toggle {
-  padding: 2px 8px;
+/* The sidebar's two views, as one pair of buttons, the one shown pressed. */
+.toolbar .sidebar-toggles {
+  display: inline-flex;
 }
-.toolbar .files-toggle[aria-pressed='false'] {
+.toolbar .sidebar-toggles button {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 8px;
+  color: var(--muted);
+}
+.toolbar .sidebar-toggles button:first-child {
+  border-radius: 6px 0 0 6px;
+}
+.toolbar .sidebar-toggles button:last-child {
+  margin-left: -1px;
+  border-radius: 0 6px 6px 0;
+}
+.toolbar .sidebar-toggles button[aria-pressed='false'] {
   background: none;
+}
+.toolbar .sidebar-toggles button[aria-pressed='true'] {
+  color: var(--fg);
+}
+.toolbar .sidebar-toggles button:hover {
+  background: var(--accent-tint);
+}
+.toolbar .sidebar-toggles .unresolved {
+  color: inherit;
+}
+.toolbar .files-toggle svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+  stroke-linecap: round;
 }
 .files .file {
   display: flex;
@@ -485,60 +522,13 @@ tr.comment td {
 tr.flashing td {
   animation: flash 1.5s ease-out;
 }
-.thread-summary {
-  display: flex;
-  gap: 8px;
-  align-items: baseline;
-  width: 100%;
-  padding: 0;
-  border: none;
-  background: none;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-.thread-summary .summary,
-.comments-panel .body {
-  flex: 1;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-.thread .chevron {
-  flex: none;
-  align-self: center;
-  width: 10px;
-  height: 10px;
-  fill: var(--muted);
-}
-[aria-expanded='true'] > .chevron {
-  transform: rotate(90deg);
-}
-.thread-head .hide {
-  display: inline-flex;
-  gap: 4px;
-  align-items: center;
-  margin-left: auto;
-  padding: 0;
-  border: none;
-  background: none;
-  color: var(--muted);
-  font: inherit;
-  font-size: 12px;
-  cursor: pointer;
-}
-.thread-head .hide:hover {
-  color: var(--fg);
-}
 .thread-head {
   display: flex;
   gap: 10px;
   align-items: baseline;
   margin-bottom: 4px;
 }
-.thread .place,
-.comments-panel .place {
+.thread .place {
   font-family: var(--code-font);
 }
 .tag {
@@ -663,11 +653,6 @@ tr.flashing td {
   margin: 0 0.4em 0 -1.3em;
   vertical-align: -1px;
 }
-.thread .count,
-.comments-panel .count {
-  font-size: 12px;
-  color: var(--muted);
-}
 .outdated-threads {
   display: flex;
   flex-direction: column;
@@ -693,40 +678,119 @@ tr.flashing td {
   stroke-linejoin: round;
 }
 .comments-panel {
-  max-height: 40vh;
-  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.comments-panel .filters {
+  display: flex;
+  flex-shrink: 0;
+  gap: 6px;
+  align-items: center;
   padding: 8px 12px;
   border-bottom: 1px solid var(--border);
-  background: var(--subtle);
+  color: var(--muted);
+  font-size: 12px;
+  cursor: pointer;
 }
-.comments-panel .summary {
-  font-weight: 600;
+.comments-panel .filters input {
+  margin: 0;
+}
+.comments-panel .empty {
+  margin: 0;
+  padding: 8px 12px;
+  color: var(--muted);
 }
 .comments-panel ul {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  margin: 6px 0 0;
+  margin: 0;
   padding: 0;
+  overflow-y: auto;
   list-style: none;
 }
+/* Each thread apart from the next by a line, the list from the check box above it too. */
 .comments-panel li {
+  border-bottom: 1px solid var(--border);
+}
+.comments-panel .item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+  padding: 8px 12px;
+  border: none;
+  background: none;
+  color: inherit;
+  text-align: left;
+}
+.comments-panel .item:hover {
+  background: var(--subtle);
+}
+.comments-panel .item-head {
+  display: flex;
+  gap: 6px;
+  align-items: baseline;
+  min-width: 0;
+}
+.comments-panel .item-head .tag {
+  flex-shrink: 0;
+}
+.comments-panel .item-body {
   display: flex;
   gap: 8px;
-  align-items: baseline;
+  align-items: center;
+  min-width: 0;
 }
-.comments-panel li.resolved {
+.comments-panel .item-body .body {
+  flex: 1;
+  min-width: 0;
+}
+.comments-panel .replies {
+  display: inline-flex;
+  flex-shrink: 0;
+  gap: 3px;
+  align-items: center;
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.comments-panel .replies.agent {
+  color: var(--accent);
+  font-weight: 600;
+}
+.comments-panel .replies svg {
+  width: 13px;
+  height: 13px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.comments-panel .place {
+  min-width: 0;
+  overflow: hidden;
+  font-family: var(--code-font);
+  font-size: 12px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  direction: rtl;
+}
+.comments-panel .place > span {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+.comments-panel .body {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.comments-panel li.resolved .body {
   color: var(--muted);
 }
 .comments-panel li > .thread {
-  flex: 1;
-}
-.comments-panel button.place {
-  padding: 0;
-  border: none;
-  background: none;
-  color: var(--accent);
-  cursor: pointer;
+  margin: 0 12px 8px;
 }
 .generated {
   flex-shrink: 0;
