@@ -366,7 +366,7 @@ describe('Web UI', { timeout: 30_000 }, () => {
       .locator('tr.add')
       .nth(1);
     await expect(barTop(blank)).resolves.toBe('0px');
-    await expect(barTop(left)).resolves.toBe('2px');
+    await expect(barTop(left)).resolves.toBe('1px');
     await expect(
       reviewed.evaluate((element) => getComputedStyle(element).opacity),
     ).resolves.not.toBe('1');

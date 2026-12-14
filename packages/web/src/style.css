@@ -301,11 +301,12 @@ col.line {
 }
 /*
  * The left edge of a row: a change line's bar (REQ-WEB-LINE-VISUAL), a dark green once reviewed
- * and a bright yellow while not, rounded at each block's ends. As far in from the edge as the
- * blocks' bars are apart. The comment button lies over it and the line numbers while shown.
+ * and a bright yellow while not, rounded at each block's ends. Close to the edge, about as far
+ * from the file list's border as the blocks' bars are apart. The comment button lies over it and
+ * the line numbers while shown.
  */
 col.gutter {
-  width: 13px;
+  width: 11px;
 }
 td.comment-gutter {
   position: relative;
@@ -315,7 +316,7 @@ td.comment-gutter {
 td.comment-gutter::before {
   content: '';
   position: absolute;
-  left: 3px;
+  left: 1px;
   top: var(--bar-top, 0px);
   bottom: var(--bar-bottom, 0px);
   width: 5px;
@@ -328,7 +329,7 @@ tr.checkable {
 }
 /* Blocks one after another have their bars apart, a bar to each block that a click toggles. */
 tr.block-first {
-  --bar-top: 2px;
+  --bar-top: 1px;
   --bar-top-radius: 2px;
 }
 tr.block-last {
