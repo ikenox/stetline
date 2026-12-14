@@ -384,8 +384,9 @@ tr.add td.text span.changed {
 tr.del td.text span.changed {
   background: var(--del-changed);
 }
+/* A little dimmer, a sign of a reviewed line beside the bar's color, light enough to read. */
 tr.reviewed {
-  opacity: 0.45;
+  opacity: 0.7;
 }
 tr.checkable.untrackable {
   --bar: transparent;
