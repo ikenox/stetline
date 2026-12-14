@@ -151,13 +151,15 @@ export const createReviewApi = (deps: Dependencies) => {
    * The session, provided its diff is the one a call's file and row numbers were read from
    * (REQ-SERVER-STALE): after a refresh they may name other files and rows.
    */
-  const sessionOf = async (revisions: {
-    readonly old: string;
-    readonly new: string;
-  }): Promise<ReviewSession> => {
+  const sessionOf = async (
+    revisions: { readonly old: string; readonly new: string },
+    // The handler's own constructors of the contract's errors, so that the error is typed and
+    // marked as defined for the client (`isDefinedError`).
+    errors: { readonly STALE: (options: { readonly message: string }) => Error },
+  ): Promise<ReviewSession> => {
     const reviewing = await session();
     if (reviewing.revisions.old !== revisions.old || reviewing.revisions.new !== revisions.new) {
-      throw new ORPCError('STALE', {
+      throw errors.STALE({
         message: 'The review was loaded again since it was read; read it again.',
       });
     }
@@ -226,16 +228,16 @@ export const createReviewApi = (deps: Dependencies) => {
         await reviewing.refresh();
         return toReview(reviewing);
       }),
-      file: os.review.file.handler(async ({ input }) => {
-        const reviewing = await sessionOf(input.revisions);
+      file: os.review.file.handler(async ({ input, errors }) => {
+        const reviewing = await sessionOf(input.revisions, errors);
         const file = reviewing.files[input.file];
         if (file === undefined) {
           throw new ORPCError('BAD_REQUEST', { message: `file ${input.file} is out of range` });
         }
         return toFileDiff(reviewing, file);
       }),
-      mark: os.review.mark.handler(async ({ input }) =>
-        change(await sessionOf(input.revisions), input.file, (reviewing) =>
+      mark: os.review.mark.handler(async ({ input, errors }) =>
+        change(await sessionOf(input.revisions, errors), input.file, (reviewing) =>
           reviewing.mark(input.file, input.first, input.last, input.reviewed),
         ),
       ),
@@ -246,8 +248,8 @@ export const createReviewApi = (deps: Dependencies) => {
       }),
     },
     comments: {
-      add: os.comments.add.handler(async ({ input }) => {
-        const reviewing = await sessionOf(input.revisions);
+      add: os.comments.add.handler(async ({ input, errors }) => {
+        const reviewing = await sessionOf(input.revisions, errors);
         await reviewing.addComment(input.file, input.first, input.last, input.body);
         return toReview(reviewing);
       }),

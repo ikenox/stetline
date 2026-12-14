@@ -1,4 +1,5 @@
-import type { Comment, FileDiff, Review, ReviewChange, Target } from '@kaiko/api';
+import type { ApiClient, Comment, FileDiff, Review, ReviewChange, Target } from '@kaiko/api';
+import type { InferClientErrorUnion } from '@orpc/client';
 import { ORPCError } from '@orpc/client';
 import type { Accessor } from 'solid-js';
 import { batch, createEffect, createSignal, For, on, onCleanup, Show } from 'solid-js';
@@ -87,6 +88,15 @@ const keepInViewOnCollapse = (
 
 type Revisions = Review['revisions'];
 
+/**
+ * Whether a call failed with an error of the contract's, of `code`. The code is checked against
+ * the contract's errors, so a misspelled code does not compile.
+ */
+const isApiError = (
+  thrown: unknown,
+  code: Extract<InferClientErrorUnion<ApiClient>, ORPCError<string, unknown>>['code'],
+): boolean => thrown instanceof ORPCError && thrown.defined && thrown.code === code;
+
 const sameRevisions = (a: Revisions | undefined, b: Revisions | undefined): boolean =>
   a !== undefined && b !== undefined && a.old === b.old && a.new === b.new;
 
@@ -123,7 +133,7 @@ export const App = () => {
   };
 
   const fail = (thrown: unknown) => {
-    if (thrown instanceof ORPCError && thrown.code === 'STALE') {
+    if (isApiError(thrown, 'STALE')) {
       // The review was loaded again since this page read it (REQ-SERVER-STALE): show it as it is.
       void run(() => api.review.get(), { reload: true });
       return;

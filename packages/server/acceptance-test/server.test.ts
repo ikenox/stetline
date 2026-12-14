@@ -140,7 +140,8 @@ describe('server', () => {
     repo.commit('more', { 'b.ts': ['b1'] });
     expect((await api.review.refresh()).revisions).not.toEqual(before);
     const stale = { revisions: before, file: 0 };
-    await expect(api.review.file(stale)).rejects.toMatchObject({ code: 'STALE' });
+    // An error of the contract's, which a client can tell from others by its code.
+    await expect(api.review.file(stale)).rejects.toMatchObject({ code: 'STALE', defined: true });
     await expect(
       api.review.mark({ ...stale, first: 0, last: 0, reviewed: true }),
     ).rejects.toMatchObject({ code: 'STALE' });
