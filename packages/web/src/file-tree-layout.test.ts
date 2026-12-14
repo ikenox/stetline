@@ -54,6 +54,20 @@ describe('createFileTreeLayout', () => {
     expect(next.width()).toBe(MAX_WIDTH);
   });
 
+  test('opens on a view, switches views, closes on the view shown, and keeps the view', () => {
+    vi.stubGlobal('localStorage', memoryStorage());
+    const layout = createFileTreeLayout();
+    expect(layout.view()).toBe('files');
+    layout.toggleView('comments');
+    expect([layout.open(), layout.view()]).toEqual([true, 'comments']);
+    layout.toggleView('files');
+    expect([layout.open(), layout.view()]).toEqual([true, 'files']);
+    layout.toggleView('files');
+    expect([layout.open(), layout.view()]).toEqual([false, 'files']);
+    layout.toggleView('comments');
+    expect(createFileTreeLayout().view()).toBe('comments');
+  });
+
   test('ignores a stored width that is not a positive number', () => {
     vi.stubGlobal('localStorage', memoryStorage({ 'kaiko.files.width': 'wide' }));
     expect(createFileTreeLayout().width()).toBe(280);
