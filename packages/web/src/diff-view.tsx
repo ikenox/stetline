@@ -8,6 +8,8 @@ import { blockAt } from './block';
 import { hangingIndent } from './hanging-indent';
 import type { Highlighted, SourceRequest, Token } from './highlight';
 import { highlight, languageOf, sameRequest, tokensOfLine } from './highlight';
+import type { CharRange } from './inline-diff';
+import { inlineChanges, piecesToShow } from './inline-diff';
 import type { ThreadActions } from './thread';
 import { Composer, flashingThread, Thread, Unresolved } from './thread';
 
@@ -173,6 +175,40 @@ export const LineStat = (props: { readonly additions: number; readonly deletions
   </span>
 );
 
+/**
+ * A file's path; a moved or renamed one's as `old → new`, with the old path muted
+ * (REQ-WEB-RENAME).
+ */
+export const FilePath = (props: { readonly file: FileSummary }) => (
+  <Show
+    when={
+      props.file.status === 'renamed' && props.file.oldPath !== null
+        ? props.file.oldPath
+        : undefined
+    }
+    fallback={props.file.path}
+  >
+    {(oldPath) => (
+      <>
+        <span class="old-path">{oldPath()}</span>
+        {/* An arrow drawn as a line and a chevron, lighter than the text's own `→`. */}
+        <svg class="moved-to" viewBox="0 0 16 16" role="img" aria-label="moved to">
+          <path d="M2.5 8h10.5M9 4l4 4-4 4" />
+        </svg>
+        {props.file.path}
+      </>
+    )}
+  </Show>
+);
+
+/** What a file without lines to show is, in place of its empty diff (REQ-WEB-RENAME). */
+const noLinesNotice = (file: FileSummary): string =>
+  file.binary
+    ? 'Binary file not shown.'
+    : file.status === 'renamed'
+      ? 'File renamed without changes.'
+      : 'No changed lines.';
+
 /** Marks a generated file (REQ-WEB-GENERATED). */
 export const Generated = (props: { readonly file: FileSummary }) => (
   <Show when={props.file.generated}>
@@ -182,22 +218,29 @@ export const Generated = (props: { readonly file: FileSummary }) => (
   </Show>
 );
 
-const Code = (props: { readonly tokens: readonly Token[] | undefined; readonly text: string }) => (
-  <Show when={props.tokens} fallback={props.text}>
-    {(tokens) => (
-      <For each={tokens()}>
-        {(token) => (
-          <span
-            style={{
-              ...(token.color === undefined ? {} : { '--light': token.color }),
-              ...(token.dark === undefined ? {} : { '--dark': token.dark }),
-            }}
-          >
-            {token.content}
-          </span>
-        )}
-      </For>
-    )}
+/**
+ * A line's text, with its syntax highlighting and the parts that changed from the line it replaced
+ * (REQ-WEB-INLINE-DIFF).
+ */
+const Code = (props: {
+  readonly tokens: readonly Token[] | undefined;
+  readonly text: string;
+  readonly changed: readonly CharRange[];
+}) => (
+  <Show when={props.tokens !== undefined || props.changed.length > 0} fallback={props.text}>
+    <For each={piecesToShow(props.tokens, props.text, props.changed)}>
+      {(piece) => (
+        <span
+          classList={{ changed: piece.changed }}
+          style={{
+            ...(piece.color === undefined ? {} : { '--light': piece.color }),
+            ...(piece.dark === undefined ? {} : { '--dark': piece.dark }),
+          }}
+        >
+          {piece.content}
+        </span>
+      )}
+    </For>
   </Show>
 );
 
@@ -283,6 +326,29 @@ export const DiffView = (props: Props) => {
       ? tokensOfLine(oldSide(), row.oldLine, row.text)
       : tokensOfLine(newSide(), row.newLine, row.text);
 
+  /** The first and the last rows of each block, where its review bar is cut off from the next. */
+  const blockEdges = createMemo(() => {
+    const firsts = new Set<number>();
+    const lasts = new Set<number>();
+    const rows = props.diff?.rows ?? [];
+    for (const hunk of props.diff?.hunks ?? []) {
+      for (let row = hunk.firstRow; row < hunk.firstRow + hunk.rowCount; row++) {
+        const block = blockAt(rows, hunk, row);
+        if (block !== undefined) {
+          firsts.add(block.first);
+          lasts.add(block.last);
+          row = block.last;
+        }
+      }
+    }
+    return { firsts, lasts };
+  });
+
+  /** The parts of replaced lines that changed, by row (REQ-WEB-INLINE-DIFF). */
+  const changedParts = createMemo(() =>
+    props.diff === undefined ? new Map() : inlineChanges(props.diff.rows, props.diff.hunks),
+  );
+
   /** The digits of the file's largest line number, which the line-number columns are as wide as. */
   const lineDigits = createMemo(() => {
     let largest = 0;
@@ -310,7 +376,7 @@ export const DiffView = (props: Props) => {
         <Progress progress={props.file.progress} onToggle={props.onFileToggle} />
         {/* The path opens and closes the file too, as a larger target than the triangle. */}
         <span class="path" onClick={() => props.onCollapsedChange(!props.collapsed)}>
-          {props.file.path}
+          <FilePath file={props.file} />
         </span>
         <Generated file={props.file} />
         <LineStat additions={props.file.additions} deletions={props.file.deletions} />
@@ -329,11 +395,13 @@ export const DiffView = (props: Props) => {
           </button>
         </div>
       </Show>
-      <Show when={!props.collapsed && !props.withheld}>
+      <Show when={!props.collapsed && props.diff?.hunks.length === 0}>
+        <div class="no-lines">{noLinesNotice(props.file)}</div>
+      </Show>
+      <Show when={!props.collapsed && !props.withheld && props.diff?.hunks.length !== 0}>
         <table style={{ '--line-digits': lineDigits() }} onMouseLeave={() => setHovered(undefined)}>
           <colgroup>
-            <col class="comment-col" />
-            <col class="mark" />
+            <col class="gutter" />
             <col class="line" />
             <col class="line" />
             <col />
@@ -350,7 +418,7 @@ export const DiffView = (props: Props) => {
                     }
                   }}
                 >
-                  <td colSpan={5}>
+                  <td colSpan={4}>
                     <code>{hunk.header}</code>
                   </td>
                 </tr>
@@ -370,6 +438,8 @@ export const DiffView = (props: Props) => {
                             reviewed: props.isReviewed(index()),
                             untrackable: !row().trackable,
                             checkable: row().checkable,
+                            'block-first': blockEdges().firsts.has(index()),
+                            'block-last': blockEdges().lasts.has(index()),
                             composing: inComposing(index()),
                             flashing: inFlashed(index()),
                             // A hunk's unchanged lines do not change on a click on its header.
@@ -393,7 +463,19 @@ export const DiffView = (props: Props) => {
                             }
                           }}
                         >
-                          <td class="comment-gutter">
+                          <td
+                            class="comment-gutter"
+                            title={
+                              !row().checkable
+                                ? undefined
+                                : !row().trackable
+                                  ? 'Not tracked'
+                                  : props.isReviewed(index())
+                                    ? 'Reviewed'
+                                    : 'Not reviewed'
+                            }
+                          >
+                            {row().checkable && !row().trackable ? '?' : ''}
                             <button
                               type="button"
                               aria-label="Comment on this line"
@@ -405,9 +487,6 @@ export const DiffView = (props: Props) => {
                               +
                             </button>
                           </td>
-                          <td class="mark">
-                            {props.isReviewed(index()) ? '✓' : row().trackable ? '' : '?'}
-                          </td>
                           <td class="line">{row().oldLine ?? ''}</td>
                           <td class="line">{row().newLine ?? ''}</td>
                           <td class="text">
@@ -415,14 +494,18 @@ export const DiffView = (props: Props) => {
                               data-sign={sign(row())}
                               style={{ '--hang': hangingIndent(row().text) }}
                             >
-                              <Code tokens={tokensOf(row())} text={row().text} />
+                              <Code
+                                tokens={tokensOf(row())}
+                                text={row().text}
+                                changed={changedParts().get(index()) ?? []}
+                              />
                             </code>
                           </td>
                         </tr>
                         <For each={commentsEndingAt(index())}>
                           {(comment) => (
                             <tr class="comment">
-                              <td colSpan={5}>
+                              <td colSpan={4}>
                                 <Thread comment={comment} {...actions} />
                               </td>
                             </tr>
@@ -430,7 +513,7 @@ export const DiffView = (props: Props) => {
                         </For>
                         <Show when={props.composing?.last === index()}>
                           <tr class="composer">
-                            <td colSpan={5}>
+                            <td colSpan={4}>
                               <Composer
                                 label="Comment"
                                 action="Comment"

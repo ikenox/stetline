@@ -7,6 +7,8 @@
     "build": "vite build"
   },
   "dependencies": {
+    "micromark": "^4.0.3",
+    "micromark-extension-gfm": "^3.0.0",
     "shiki": "^4.6.0",
     "solid-js": "1.9.14"
   },

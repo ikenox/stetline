@@ -1,6 +1,8 @@
 import type { Comment } from '@kaiko/api';
 import { createEffect, createSignal, For, Show } from 'solid-js';
 
+import { renderMarkdown } from './markdown';
+
 export type ThreadActions = {
   readonly onReply: (id: string, body: string) => void;
   readonly onResolve: (id: string, resolved: boolean) => void;
@@ -30,6 +32,24 @@ export const placeOf = (comment: Comment): string => {
     lines === null ? '' : lines[0] === lines[1] ? `:${lines[0]}` : `:${lines[0]}-${lines[1]}`;
   return `${comment.origin.path}${range}`;
 };
+
+/**
+ * A comment's or a reply's text, rendered as Markdown (REQ-WEB-COMMENT-MARKDOWN). A link opens in
+ * a new tab, so that following it does not leave the review.
+ */
+const Body = (props: { readonly text: string }) => (
+  <div
+    class="markdown"
+    innerHTML={renderMarkdown(props.text)}
+    onClick={(event) => {
+      const link = event.target instanceof Element ? event.target.closest('a[href]') : null;
+      if (link instanceof HTMLAnchorElement) {
+        event.preventDefault();
+        window.open(link.href, '_blank', 'noopener,noreferrer');
+      }
+    }}
+  />
+);
 
 /** A text box that sends its text with a button or Cmd/Ctrl-Enter. */
 export const Composer = (props: {
@@ -177,13 +197,13 @@ export const Thread = (
         </Show>
         <div class="message user">
           <span class="author">You</span>
-          <p>{props.comment.body}</p>
+          <Body text={props.comment.body} />
         </div>
         <For each={props.comment.replies}>
           {(reply) => (
             <div classList={{ message: true, [reply.author]: true }}>
               <span class="author">{reply.author === 'agent' ? 'Agent' : 'You'}</span>
-              <p>{reply.body}</p>
+              <Body text={reply.body} />
             </div>
           )}
         </For>

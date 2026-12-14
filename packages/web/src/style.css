@@ -21,6 +21,8 @@
   --border: #d0d7de;
   --subtle: #f6f8fa;
   --file-header-height: 34px;
+  /* The toolbar stays at the top of the view (REQ-WEB-TOOLBAR); what sticks below it starts here. */
+  --toolbar-height: 40px;
   /* Darker than --subtle, so that a file's header stands out from the code above it. */
   --file-header: #e6eaef;
   --accent: #0969da;
@@ -32,9 +34,17 @@
   --add: #e6ffec;
   --del: #ffebe9;
   --hunk: #ddf4ff;
+  /* The parts of a replaced line that changed, darker than the line's own color. */
+  --add-changed: #abf2bc;
+  --del-changed: #ffcecb;
   --pointed: rgb(9 105 218 / 6%);
   --flash: rgb(9 105 218 / 30%);
   --reviewed: #1a7f37;
+  /* The bars of change lines (REQ-WEB-LINE-VISUAL): a bright yellow for what is left, which stands
+     out, and a dark green once reviewed. Apart in lightness as well as in hue, so that they stay
+     apart without telling red from green. */
+  --unreviewed: #eac54f;
+  --reviewed-bar: #116329;
   --additions: #1a7f37;
   --deletions: #d1242f;
   color: var(--fg);
@@ -56,9 +66,13 @@
     --add: #2ea04326;
     --del: #f8514926;
     --hunk: #388bfd26;
+    --add-changed: #2ea04366;
+    --del-changed: #f8514966;
     --pointed: rgb(68 147 248 / 10%);
     --flash: rgb(68 147 248 / 40%);
     --reviewed: #3fb950;
+    --unreviewed: #e3b341;
+    --reviewed-bar: #196c2e;
     --additions: #3fb950;
     --deletions: #f85149;
   }
@@ -77,10 +91,16 @@ button {
   cursor: pointer;
 }
 .toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  box-sizing: border-box;
+  height: var(--toolbar-height);
   display: flex;
   gap: 8px;
   align-items: center;
-  padding: 6px 12px;
+  padding: 0 12px;
+  background: var(--bg);
   border-bottom: 1px solid var(--border);
   white-space: nowrap;
 }
@@ -99,6 +119,11 @@ button {
 }
 .toolbar .refresh {
   padding: 2px 8px;
+}
+.toolbar .files-reviewed {
+  color: var(--muted);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
 }
 .toolbar .label {
   color: var(--muted);
@@ -141,16 +166,16 @@ button {
 }
 .files {
   position: sticky;
-  top: 0;
+  top: var(--toolbar-height);
   display: flex;
   flex-direction: column;
   flex-shrink: 0;
-  max-height: 100vh;
+  max-height: calc(100vh - var(--toolbar-height));
   overflow-y: auto;
 }
 .resizer {
   position: sticky;
-  top: 0;
+  top: var(--toolbar-height);
   flex-shrink: 0;
   align-self: stretch;
   width: 5px;
@@ -202,11 +227,12 @@ button {
   flex: 1;
   min-width: 0;
 }
-/* At least the view less a collapsed file, so that the last file's header can scroll to the top
-   of the view (REQ-WEB-FILE-COLLAPSE), and the page ends there, with nothing cut off. */
+/* At least the view less the toolbar and a collapsed file, so that the last file's header can
+   scroll to just below the toolbar (REQ-WEB-FILE-COLLAPSE), and the page ends there, with nothing
+   cut off. */
 .diffs-footer {
   box-sizing: border-box;
-  min-height: calc(100vh - var(--file-header-height));
+  min-height: calc(100vh - var(--toolbar-height) - var(--file-header-height));
   display: flex;
   align-items: flex-start;
   gap: 12px;
@@ -230,10 +256,14 @@ button {
 .diffs-footer button:hover {
   background: var(--accent-tint);
 }
+/* A file scrolled to comes to just below the toolbar, not under it. */
+.file-section {
+  scroll-margin-top: var(--toolbar-height);
+}
 /* A collapsed file is its header alone, --file-header-height high with its borders. */
 .file-header {
   position: sticky;
-  top: 0;
+  top: var(--toolbar-height);
   z-index: 1;
   box-sizing: border-box;
   height: var(--file-header-height);
@@ -264,21 +294,50 @@ td {
   /* Room between the lines of a wrapped line, as between the rows. */
   line-height: 20px;
 }
-col.mark {
-  width: 16px;
-}
 /* As wide as the file's largest line number (--line-digits), and no wider. */
 col.line {
   width: calc(var(--line-digits, 4) * 1ch + 8px);
   font-family: var(--code-font);
 }
-td.mark {
-  padding: 0;
-  text-align: center;
-  color: var(--reviewed);
+/*
+ * The left edge of a row: a change line's bar (REQ-WEB-LINE-VISUAL), a dark green once reviewed
+ * and a bright yellow while not, rounded at each block's ends. Close to the edge, about as far
+ * from the file list's border as the blocks' bars are apart. The comment button lies over it and
+ * the line numbers while shown.
+ */
+col.gutter {
+  width: 11px;
 }
 td.comment-gutter {
-  padding: 0 2px;
+  position: relative;
+  padding: 0;
+  text-align: center;
+}
+td.comment-gutter::before {
+  content: '';
+  position: absolute;
+  left: 1px;
+  top: var(--bar-top, 0px);
+  bottom: var(--bar-bottom, 0px);
+  width: 5px;
+  border-radius: var(--bar-top-radius, 0) var(--bar-top-radius, 0) var(--bar-bottom-radius, 0)
+    var(--bar-bottom-radius, 0);
+  background: var(--bar, transparent);
+}
+tr.checkable {
+  --bar: var(--unreviewed);
+}
+/* Blocks one after another have their bars apart, a bar to each block that a click toggles. */
+tr.block-first {
+  --bar-top: 1px;
+  --bar-top-radius: 2px;
+}
+tr.block-last {
+  --bar-bottom: 1px;
+  --bar-bottom-radius: 2px;
+}
+tr.checkable.reviewed {
+  --bar: var(--reviewed-bar);
 }
 td.line {
   padding: 0 2px 0 6px;
@@ -335,16 +394,27 @@ tr.add {
 tr.del {
   background: var(--del);
 }
-tr.reviewed {
-  opacity: 0.45;
+tr.add td.text span.changed {
+  background: var(--add-changed);
 }
-tr.untrackable td.mark {
+tr.del td.text span.changed {
+  background: var(--del-changed);
+}
+/* A little dimmer, a sign of a reviewed line beside the bar's color, light enough to read. */
+tr.reviewed {
+  opacity: 0.7;
+}
+tr.checkable.untrackable {
+  --bar: transparent;
+}
+tr.checkable.untrackable td.comment-gutter {
   color: var(--warning);
 }
-col.comment-col {
-  width: 22px;
-}
 td.comment-gutter button {
+  position: absolute;
+  top: 1px;
+  left: 2px;
+  z-index: 1;
   visibility: hidden;
   border: none;
   background: var(--accent);
@@ -362,9 +432,6 @@ tr.composing td.comment-gutter button {
 /* The change lines a click toggles: the pointed row's block, or those of the pointed header's hunk. */
 tr.pointed td {
   box-shadow: inset 0 0 0 9999px var(--pointed);
-}
-tr.pointed td.mark {
-  box-shadow: inset 0 0 0 9999px var(--accent-hover);
 }
 tr.composing td {
   box-shadow: inset 0 0 0 9999px var(--accent-tint);
@@ -525,11 +592,76 @@ tr.flashing td {
 .message.agent .author {
   color: var(--accent);
 }
-.message p {
+.message .markdown {
   flex: 1;
-  margin: 0;
+  min-width: 0;
   color: var(--fg);
+  overflow-wrap: anywhere;
+}
+/* A comment's Markdown (REQ-WEB-COMMENT-MARKDOWN), as compact as the plain text it was. */
+.markdown > :first-child {
+  margin-top: 0;
+}
+.markdown > :last-child {
+  margin-bottom: 0;
+}
+/* A line break in a paragraph stays one, as it was written. */
+.markdown p {
+  margin: 0.5em 0;
   white-space: pre-wrap;
+}
+.markdown :is(ul, ol, blockquote, pre, table, h1, h2, h3, h4, h5, h6) {
+  margin: 0.5em 0;
+}
+.markdown :is(h1, h2, h3, h4, h5, h6) {
+  font-size: 1em;
+}
+.markdown :is(ul, ol) {
+  padding-left: 1.5em;
+}
+.markdown blockquote {
+  padding-left: 0.75em;
+  border-left: 3px solid var(--border);
+  color: var(--muted);
+}
+.markdown code {
+  padding: 0.1em 0.3em;
+  border-radius: 4px;
+  background: var(--subtle);
+  font-family: var(--code-font);
+  font-size: 0.9em;
+}
+.markdown pre {
+  padding: 6px 8px;
+  overflow-x: auto;
+  border-radius: 4px;
+  background: var(--subtle);
+}
+.markdown pre code {
+  padding: 0;
+  background: none;
+}
+.markdown a {
+  color: var(--accent);
+}
+.markdown table {
+  width: auto;
+  table-layout: auto;
+}
+/* Over the diff's own cells (`tr.comment td`), which a thread sits in. */
+.thread .markdown :is(th, td) {
+  padding: 2px 8px;
+  border: 1px solid var(--border);
+  background: none;
+  line-height: normal;
+}
+/* A task's check box takes the place of its bullet. */
+.markdown li:has(> input[type='checkbox']) {
+  list-style: none;
+}
+.markdown li > input[type='checkbox'] {
+  margin: 0 0.4em 0 -1.3em;
+  vertical-align: -1px;
 }
 .thread .count,
 .comments-panel .count {
@@ -604,6 +736,25 @@ tr.flashing td {
   font-size: 11px;
   font-weight: 600;
   line-height: 16px;
+  color: var(--muted);
+}
+.old-path {
+  color: var(--muted);
+}
+.moved-to {
+  width: 12px;
+  height: 12px;
+  margin: 0 5px;
+  /* On the paths' lowercase letters, as the pie. */
+  vertical-align: -1px;
+  fill: none;
+  stroke: var(--muted);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.no-lines {
+  padding: 12px 16px;
   color: var(--muted);
 }
 .withheld {

@@ -7,7 +7,7 @@ import { api } from './api';
 import { blockAt } from './block';
 import { CommentsPanel } from './comments-panel';
 import type { CommentRange } from './diff-view';
-import { DiffView, Generated, isDone, LineStat, Progress } from './diff-view';
+import { DiffView, FilePath, Generated, isDone, LineStat, Progress } from './diff-view';
 import { createFileTreeLayout } from './file-tree-layout';
 import type { ThreadActions } from './thread';
 import { jumpToThread, Unresolved } from './thread';
@@ -21,6 +21,12 @@ const BRANCH: Target = { kind: 'local', mode: 'mainline' };
 
 const sameTarget = (a: Target, b: Target): boolean => JSON.stringify(a) === JSON.stringify(b);
 
+/** How many of the files with change lines are reviewed (REQ-WEB-FOOTER). */
+const filesReviewed = (files: Review['files']): string => {
+  const withChanges = files.filter((file) => file.progress.total > 0);
+  return `${withChanges.filter(isDone).length} / ${withChanges.length} files reviewed`;
+};
+
 /**
  * The end of the files (REQ-WEB-FOOTER): how many are reviewed, and a way to the first one that is
  * not, so that the end of the page says where the review stands rather than only running out.
@@ -29,15 +35,12 @@ const Footer = (props: {
   readonly files: Review['files'];
   readonly onGo: (file: number) => void;
 }) => {
-  const withChanges = () => props.files.filter((file) => file.progress.total > 0);
-  const reviewed = () => withChanges().filter(isDone).length;
   const firstLeft = () => props.files.findIndex((file) => file.progress.total > 0 && !isDone(file));
   return (
     <footer class="diffs-footer">
-      <span>
-        {reviewed()} / {withChanges().length} files reviewed
-      </span>
+      {/* Once all are reviewed, that alone: the count would say it again. */}
       <Show when={firstLeft() !== -1} fallback={<span class="all-done">All changes reviewed</span>}>
+        <span>{filesReviewed(props.files)}</span>
         <button type="button" onClick={() => props.onGo(firstLeft())}>
           Go to the first file left: {props.files[firstLeft()]?.path}
         </button>
@@ -46,10 +49,15 @@ const Footer = (props: {
   );
 };
 
+/** Where the view starts below the toolbar, which stays at the top (REQ-WEB-TOOLBAR). */
+const viewTop = (): number =>
+  document.querySelector('.toolbar')?.getBoundingClientRect().bottom ?? 0;
+
 /**
  * Keeps a file in view when it collapses (REQ-WEB-FILE-COLLAPSE) while read from inside: the
  * collapsed header would otherwise end up out of the view, and the view somewhere in the files
- * after it. Instead the header comes to the top of the view, with the next file right below it.
+ * after it. Instead the header comes to the top of the view, below the toolbar, with the next file
+ * right below it.
  */
 const keepInViewOnCollapse = (
   section: () => HTMLElement | undefined,
@@ -64,8 +72,9 @@ const keepInViewOnCollapse = (
         // (style.css turns off the browser's scroll anchoring, which would move the view first).
         const place = () => {
           const { top, height } = element.getBoundingClientRect();
-          if (top < 0 || top + height > window.innerHeight) {
-            window.scrollBy({ top });
+          const start = viewTop();
+          if (top < start || top + height > window.innerHeight) {
+            window.scrollBy({ top: top - start });
           }
         };
         place();
@@ -216,9 +225,10 @@ export const App = () => {
 
   /** Follows which file is at the top of the view. */
   const followScroll = () => {
+    const start = viewTop();
     let top = 0;
     for (const [element, file] of sections) {
-      if (element.getBoundingClientRect().top <= 1 && file > top) {
+      if (element.getBoundingClientRect().top <= start + 1 && file > top) {
         top = file;
       }
     }
@@ -419,6 +429,9 @@ export const App = () => {
         >
           ↻
         </button>
+        <Show when={review()}>
+          {(shown) => <span class="files-reviewed">{filesReviewed(shown().files)}</span>}
+        </Show>
         {/* Spell out a target other than the branch's changes, such as a commit opened elsewhere. */}
         <Show when={review() !== undefined && !isShown(BRANCH)}>
           <span class="label">{review()?.label}</span>
@@ -465,7 +478,9 @@ export const App = () => {
                   onClick={() => scrollToFile(index())}
                 >
                   <Progress progress={file.progress} />
-                  <span class="path">{file.path}</span>
+                  <span class="path">
+                    <FilePath file={file} />
+                  </span>
                   <Generated file={file} />
                   <Unresolved count={unresolvedIn(index())} />
                 </button>

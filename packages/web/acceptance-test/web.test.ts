@@ -55,6 +55,12 @@ const row = (kind: 'add' | 'del' | 'context', text: string): Locator =>
 const backgroundOf = (locator: Locator): Promise<unknown> =>
   locator.evaluate((element) => getComputedStyle(element).backgroundColor);
 
+/** Where the toolbar ends, which stays at the top of the view (REQ-WEB-TOOLBAR). */
+const toolbarBottom = (): Promise<number> =>
+  page
+    .locator('header.toolbar')
+    .evaluate((element) => Math.round(element.getBoundingClientRect().bottom));
+
 /** Opens a file that collapsed once all of it was reviewed (REQ-WEB-FILE-COLLAPSE). */
 const expand = (path: string) =>
   page
@@ -111,6 +117,29 @@ describe('Web UI', { timeout: 30_000 }, () => {
     await page.locator('nav.files button', { hasText: 'd.unknown-language' }).click();
     await row('add', 'd1').waitFor();
     await expect(row('add', 'd1').locator('td.text span').count()).resolves.toBe(0);
+  });
+
+  test('REQ-WEB-INLINE-DIFF: marks the parts of a replaced line that changed', async () => {
+    // e.ts is on the mainline, so that only the edit to it is a change of the branch.
+    repo.setMainline(
+      repo.commit('add e', { 'e.ts': ['const value = compute(a, b);', '', 'return first;'] }),
+    );
+    repo.write({ 'e.ts': ['const total = compute(a, c);', '', 'throw new Error();'] });
+    await page.getByRole('button', { name: 'Refresh' }).click();
+    const changed = (locator: Locator) => locator.locator('span.changed').allTextContents();
+    await row('add', 'total').locator('span.changed').first().waitFor();
+    await expect(changed(row('del', 'value'))).resolves.toEqual(['value', 'b']);
+    await expect(changed(row('add', 'total'))).resolves.toEqual(['total', 'c']);
+    const background = (locator: Locator) =>
+      locator
+        .locator('span.changed')
+        .first()
+        .evaluate((element) => getComputedStyle(element).backgroundColor);
+    await expect(background(row('add', 'total'))).resolves.not.toBe(
+      await backgroundOf(row('add', 'total')),
+    );
+    // A line rewritten as a whole has no part marked.
+    await expect(row('add', 'throw').locator('span.changed').count()).resolves.toBe(0);
   });
 
   test('REQ-WEB-FILE-NAV: shows every file one after another and scrolls to the one chosen', async () => {
@@ -217,7 +246,32 @@ describe('Web UI', { timeout: 30_000 }, () => {
     await expect(topOf()).resolves.toBeLessThan(0);
     await row('add', 'e100').click();
     await row('add', 'e100').waitFor({ state: 'detached' });
-    await expect.poll(topOf).toBe(0);
+    await expect.poll(topOf).toBe(await toolbarBottom());
+  });
+
+  test('REQ-WEB-RENAME: shows where a file moved from, and says when a move changes nothing', async () => {
+    // c.ts is on the mainline, so that its move is a change of the branch.
+    repo.setMainline(repo.commit('add c', { 'c.ts': lines('c', 10) }));
+    repo.git('mv', 'c.ts', 'moved.ts');
+    repo.write({ 'e.ts': ['e1'] });
+    await page.getByRole('button', { name: 'Refresh' }).click();
+    const header = page.locator('.file-header', { hasText: 'moved.ts' });
+    for (const path of [
+      header.locator('.path'),
+      page.locator('nav.files button', { hasText: 'moved.ts' }).locator('.path'),
+    ]) {
+      await expect(path.locator('.old-path').textContent()).resolves.toBe('c.ts');
+      await path.getByRole('img', { name: 'moved to' }).waitFor();
+      await expect(path.textContent()).resolves.toBe('c.tsmoved.ts');
+    }
+    await page
+      .locator('section.diff', { has: header })
+      .getByText('File renamed without changes.')
+      .waitFor();
+    // Only e.ts has lines to review.
+    await expect(page.locator('footer.diffs-footer').textContent()).resolves.toContain(
+      '0 / 1 files reviewed',
+    );
   });
 
   test('REQ-WEB-GENERATED: marks a generated file and leaves out its diff until asked for', async () => {
@@ -282,14 +336,37 @@ describe('Web UI', { timeout: 30_000 }, () => {
     await expect.poll(() => fileProgress('g.ts')).toBe('3/3');
   });
 
-  test('REQ-WEB-LINE-VISUAL: marks reviewed lines and leaves the others plain', async () => {
+  test('REQ-WEB-LINE-VISUAL: marks reviewed and unreviewed change lines with bars of their own', async () => {
     repo.write({ 'e.ts': ['e1', '', 'e2'] });
     await page.getByRole('button', { name: 'Refresh' }).click();
     await row('add', 'e1').click();
     const reviewed = page.locator('tr.add.reviewed', { hasText: 'e1' });
     await reviewed.waitFor();
-    await expect(reviewed.locator('td.mark').textContent()).resolves.toBe('✓');
-    await expect(row('add', 'e2').locator('td.mark').textContent()).resolves.toBe('');
+    const bar = (locator: Locator) =>
+      locator
+        .locator('td.comment-gutter')
+        .evaluate((element) => getComputedStyle(element, '::before').backgroundColor);
+    const left = row('add', 'e2');
+    await expect(reviewed.locator('td.comment-gutter').getAttribute('title')).resolves.toBe(
+      'Reviewed',
+    );
+    await expect(left.locator('td.comment-gutter').getAttribute('title')).resolves.toBe(
+      'Not reviewed',
+    );
+    await expect(bar(reviewed)).resolves.not.toBe(await bar(left));
+    await expect(bar(row('context', 'a1').first())).resolves.not.toBe(await bar(left));
+    // The bars of e1's block and e2's are apart.
+    const barTop = (locator: Locator) =>
+      locator
+        .locator('td.comment-gutter')
+        .evaluate((element) => getComputedStyle(element, '::before').top);
+    // The blank line goes with e1's block; e2's bar starts lower than its bar.
+    const blank = page
+      .locator('section.diff', { has: page.locator('.file-header', { hasText: 'e.ts' }) })
+      .locator('tr.add')
+      .nth(1);
+    await expect(barTop(blank)).resolves.toBe('0px');
+    await expect(barTop(left)).resolves.toBe('1px');
     await expect(
       reviewed.evaluate((element) => getComputedStyle(element).opacity),
     ).resolves.not.toBe('1');
@@ -309,10 +386,14 @@ describe('Web UI', { timeout: 30_000 }, () => {
     await expect(footer.textContent()).resolves.toContain('0 / 2 files reviewed');
     await row('add', 'b1').click();
     await expect.poll(() => footer.textContent()).toContain('1 / 2 files reviewed');
+    await expect(page.locator('header.toolbar .files-reviewed').textContent()).resolves.toBe(
+      '1 / 2 files reviewed',
+    );
     await footer.getByRole('button', { name: /a\.ts/ }).click();
     await page.locator('nav.files button.active', { hasText: 'a.ts' }).waitFor();
     await row('add', 'A2').click();
     await footer.getByText('All changes reviewed').waitFor();
+    await expect(footer.textContent()).resolves.toBe('All changes reviewed');
   });
 
   test('REQ-WEB-LINE-STAT: shows the lines added and deleted per file and in all, leaving out 0', async () => {
@@ -341,6 +422,33 @@ describe('Web UI', { timeout: 30_000 }, () => {
     expect(dark.keyword).not.toBe(light.keyword);
   });
 
+  test('REQ-WEB-TOOLBAR: keeps the toolbar at the top, with the file headers below it', async () => {
+    repo.write({ 'e.ts': lines('e', 200) });
+    await page.getByRole('button', { name: 'Refresh' }).click();
+    await page.locator('nav.files button', { hasText: 'e.ts' }).click();
+    await page.locator('nav.files button.active', { hasText: 'e.ts' }).waitFor();
+    await row('add', 'e100').scrollIntoViewIfNeeded();
+    const toolbar = page.locator('header.toolbar');
+    await expect(toolbar.evaluate((element) => element.getBoundingClientRect().top)).resolves.toBe(
+      0,
+    );
+    await toolbar.getByRole('button', { name: 'Refresh' }).waitFor();
+    const header = page.locator('.file-header', { hasText: 'e.ts' });
+    await expect(
+      header.evaluate((element) => Math.round(element.getBoundingClientRect().top)),
+    ).resolves.toBe(await toolbarBottom());
+
+    // A file chosen in the file list comes to just below the toolbar.
+    await page.locator('nav.files button', { hasText: 'b.ts' }).click();
+    await expect
+      .poll(() =>
+        page
+          .locator('.file-section', { has: page.locator('.file-header', { hasText: 'b.ts' }) })
+          .evaluate((element) => Math.round(element.getBoundingClientRect().top)),
+      )
+      .toBe(await toolbarBottom());
+  });
+
   test('REQ-WEB-TARGET: shows the changes of the branch with the uncommitted ones, with no switch', async () => {
     repo.write({ 'c.ts': ['c1'] });
     await page.getByRole('button', { name: 'Refresh' }).click();
@@ -362,13 +470,16 @@ describe('Web UI', { timeout: 30_000 }, () => {
   const commentOn = (locator: Locator) =>
     locator.getByRole('button', { name: 'Comment on this line' });
 
-  /** Writes a comment on one row and waits for its thread; returns the comment's ID. */
-  const writeComment = async (locator: Locator, body: string): Promise<string> => {
+  /**
+   * Writes a comment on one row and waits for its thread, found by `shown` (the body, unless its
+   * Markdown shows otherwise); returns the comment's ID.
+   */
+  const writeComment = async (locator: Locator, body: string, shown = body): Promise<string> => {
     await locator.hover();
     await commentOn(locator).click();
     await page.getByLabel('Comment', { exact: true }).fill(body);
     await page.getByRole('button', { name: 'Comment', exact: true }).click();
-    await page.getByRole('group', { name: 'Comment thread' }).filter({ hasText: body }).waitFor();
+    await page.getByRole('group', { name: 'Comment thread' }).filter({ hasText: shown }).waitFor();
     const [feedback] = server.feedback.take();
     return /Review comment (\S+) /.exec(feedback?.text ?? '')?.[1] ?? '';
   };
@@ -413,6 +524,42 @@ describe('Web UI', { timeout: 30_000 }, () => {
       'You',
       'Agent',
     ]);
+  });
+
+  test('REQ-WEB-COMMENT-MARKDOWN: shows comments and replies as Markdown, and HTML as text', async () => {
+    const id = await writeComment(
+      row('add', 'A2'),
+      'Use **bold** and `code`\non two lines\n\n- one\n- two\n\n<b onclick="x">raw</b>',
+      'Use bold and code',
+    );
+    const thread = page.getByRole('group', { name: 'Comment thread' });
+    const body = thread.locator('.message.user .markdown');
+    await expect(body.locator('strong').textContent()).resolves.toBe('bold');
+    await expect(body.locator('code').textContent()).resolves.toBe('code');
+    await expect(body.locator('li').allTextContents()).resolves.toEqual(['one', 'two']);
+    await expect(body.locator('b').count()).resolves.toBe(0);
+    await expect(body.textContent()).resolves.toContain('<b onclick="x">raw</b>');
+    // The line break within the paragraph stays.
+    await expect(body.locator('p').first().innerText()).resolves.toBe(
+      'Use bold and code\non two lines',
+    );
+
+    expect(await server.reply(id, 'See [the docs](https://example.com/docs).')).toBe(true);
+    const link = thread.locator('.message.agent .markdown a', { hasText: 'the docs' });
+    await expect(link.getAttribute('href')).resolves.toBe('https://example.com/docs');
+    // Opened in a new tab, recorded here rather than loaded.
+    await page.evaluate(() => {
+      const opened: string[] = [];
+      window.open = (...args: (string | URL | undefined)[]) => {
+        opened.push(args.map(String).join(' '));
+        document.body.dataset['opened'] = opened.join('\n');
+        return null;
+      };
+    });
+    await link.click();
+    await expect(page.locator('body').getAttribute('data-opened')).resolves.toBe(
+      'https://example.com/docs _blank noopener,noreferrer',
+    );
   });
 
   test('REQ-WEB-COMMENT-RESOLVE: resolves a thread into one line, opens and hides it, and unresolves it', async () => {
