@@ -343,7 +343,9 @@ describe('Web UI', { timeout: 30_000 }, () => {
     const reviewed = page.locator('tr.add.reviewed', { hasText: 'e1' });
     await reviewed.waitFor();
     const bar = (locator: Locator) =>
-      locator.locator('td.mark').evaluate((element) => getComputedStyle(element).backgroundImage);
+      locator
+        .locator('td.comment-gutter')
+        .evaluate((element) => getComputedStyle(element).backgroundImage);
     const left = row('add', 'e2');
     await expect(reviewed.locator('td.mark').getAttribute('title')).resolves.toBe('Reviewed');
     await expect(left.locator('td.mark').getAttribute('title')).resolves.toBe('Not reviewed');

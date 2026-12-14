@@ -290,30 +290,33 @@ td {
   /* Room between the lines of a wrapped line, as between the rows. */
   line-height: 20px;
 }
+/* Wide enough for the `?` of a line that cannot be tracked. */
 col.mark {
-  width: 16px;
+  width: 10px;
 }
 /* As wide as the file's largest line number (--line-digits), and no wider. */
 col.line {
   width: calc(var(--line-digits, 4) * 1ch + 8px);
   font-family: var(--code-font);
 }
-/* A change line's bar at its left (REQ-WEB-LINE-VISUAL): green once reviewed, and a color that
-   stands out while not. A background, so that the tints laid over a row cover it as the rest. */
 td.mark {
   padding: 0;
   text-align: center;
+}
+/* A change line's bar at the row's left edge (REQ-WEB-LINE-VISUAL): green once reviewed, and a
+   color that stands out while not. A background, so that the tints laid over a row cover it as the
+   rest. */
+td.comment-gutter {
+  /* Clear of the bar on its left. */
+  padding: 0 1px 0 5px;
   background: linear-gradient(var(--bar, transparent), var(--bar, transparent)) left / 4px 100%
     no-repeat;
 }
-tr.checkable td.mark {
+tr.checkable {
   --bar: var(--unreviewed);
 }
-tr.checkable.reviewed td.mark {
+tr.checkable.reviewed {
   --bar: var(--reviewed);
-}
-td.comment-gutter {
-  padding: 0 2px;
 }
 td.line {
   padding: 0 2px 0 6px;
@@ -379,12 +382,14 @@ tr.del td.text span.changed {
 tr.reviewed {
   opacity: 0.45;
 }
+tr.checkable.untrackable {
+  --bar: transparent;
+}
 tr.checkable.untrackable td.mark {
-  --bar: none;
   color: var(--warning);
 }
 col.comment-col {
-  width: 22px;
+  width: 24px;
 }
 td.comment-gutter button {
   visibility: hidden;
