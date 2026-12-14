@@ -154,4 +154,34 @@ describe('server', () => {
     expect((await api.review.refresh()).revisions).toEqual(current);
     await expect(api.review.file({ revisions: current, file: 0 })).resolves.toBeDefined();
   });
+
+  test("REQ-SERVER-ERRORS: answers the API's own errors with the codes the contract declares for the call", async () => {
+    const base = repo.commit('base', { 'a.ts': lines('a', 3) });
+    repo.setMainline(base);
+    repo.git('checkout', '--quiet', '-b', 'feature');
+    repo.commit('change', { 'a.ts': ['a1', 'A2', 'a3'] });
+    const api: ApiClient = createORPCClient(new RPCLink({ url: `${server.url}rpc` }));
+    const { revisions } = await api.review.get();
+    const declared = (code: string) => ({ code, defined: true });
+
+    await expect(api.review.file({ revisions, file: 5 })).rejects.toMatchObject(
+      declared('OUT_OF_RANGE'),
+    );
+    await expect(
+      api.review.mark({ revisions, file: 0, first: 0, last: 99, reviewed: true }),
+    ).rejects.toMatchObject(declared('OUT_OF_RANGE'));
+    await expect(
+      api.comments.add({ revisions, file: 0, first: 0, last: 99, body: 'Why?' }),
+    ).rejects.toMatchObject(declared('OUT_OF_RANGE'));
+    await expect(api.comments.resolve({ id: 'missing', resolved: true })).rejects.toMatchObject(
+      declared('COMMENT_NOT_FOUND'),
+    );
+    await expect(
+      api.review.open({ target: { kind: 'commits', from: 'ffff', to: 'ffff' } }),
+    ).rejects.toMatchObject(declared('TARGET_UNAVAILABLE'));
+    // Input the contract refuses is not an error of the API's own.
+    await expect(
+      api.review.mark({ revisions, file: 0, first: 2, last: 1, reviewed: true }),
+    ).rejects.toMatchObject({ code: 'BAD_REQUEST', defined: false });
+  });
 });

@@ -139,7 +139,12 @@ const objectName = z.string().regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/);
  */
 const revisions = z.object({ old: objectName, new: objectName });
 
-const base = oc.errors({
+/**
+ * The errors of the API's own, each declared on the calls that raise it, so that a client knows
+ * from its types which errors a call may answer. Other errors (a broken connection, input the
+ * contract refuses, a fault of the server) are not declared.
+ */
+const errors = {
   /** The target cannot be shown, e.g. the mainline is unknown or a commit is not on the branch. */
   TARGET_UNAVAILABLE: {},
   /**
@@ -147,7 +152,18 @@ const base = oc.errors({
    * from; the review is to be read again (REQ-SERVER-STALE).
    */
   STALE: {},
-});
+  /** A file or rows the review's diff does not have. */
+  OUT_OF_RANGE: {},
+  /** No comment of the working tree has the ID, e.g. it was deleted. */
+  COMMENT_NOT_FOUND: {},
+} as const;
+
+/** A call on the review, which opens the default target when none is open yet. */
+const onReview = oc.errors({ TARGET_UNAVAILABLE: errors.TARGET_UNAVAILABLE });
+/** A call that names files and rows by number. */
+const onRows = onReview.errors({ STALE: errors.STALE, OUT_OF_RANGE: errors.OUT_OF_RANGE });
+/** A call on a comment by its ID. */
+const onComment = onReview.errors({ COMMENT_NOT_FOUND: errors.COMMENT_NOT_FOUND });
 
 /**
  * The API between the app server and the Web UI. Calls return the review as it is after the
@@ -156,31 +172,31 @@ const base = oc.errors({
  */
 export const contract = {
   review: {
-    get: base.output(review),
-    open: base.input(z.object({ target: targetSchema })).output(review),
-    refresh: base.output(review),
+    get: onReview.output(review),
+    open: onReview.input(z.object({ target: targetSchema })).output(review),
+    refresh: onReview.output(review),
     /** The rows of one file of the review. */
-    file: base.input(z.object({ revisions, file: index })).output(fileDiff),
+    file: onRows.input(z.object({ revisions, file: index })).output(fileDiff),
     /** Marks the change lines among rows `first ..= last` of a file as reviewed, or clears them. */
-    mark: base
+    mark: onRows
       .input(
         z
           .object({ revisions, file: index, first: index, last: index, reviewed: z.boolean() })
           .refine((range) => range.first <= range.last, 'first must not be after last'),
       )
       .output(change),
-    reset: base.output(review),
+    reset: onReview.output(review),
   },
   comments: {
-    add: base
+    add: onRows
       .input(
         z.object({ revisions, file: index, first: index, last: index, body: z.string().min(1) }),
       )
       .output(review),
     /** Adds a reply of the reviewer's, which is sent to the agent. */
-    reply: base.input(z.object({ id: z.string(), body: z.string().min(1) })).output(review),
-    resolve: base.input(z.object({ id: z.string(), resolved: z.boolean() })).output(review),
-    delete: base.input(z.object({ id: z.string() })).output(review),
+    reply: onComment.input(z.object({ id: z.string(), body: z.string().min(1) })).output(review),
+    resolve: onComment.input(z.object({ id: z.string(), resolved: z.boolean() })).output(review),
+    delete: onComment.input(z.object({ id: z.string() })).output(review),
     /**
      * An event each time the comments change apart from the Web UI's own calls, e.g. when the agent
      * replies; the review is then to be read again.

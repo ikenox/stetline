@@ -91,7 +91,7 @@ describe('review API', () => {
   test('rejects a mark outside the file or with a reversed range', async () => {
     await expect(
       api.review.mark({ revisions, file: 0, first: 0, last: 99, reviewed: true }),
-    ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+    ).rejects.toMatchObject({ code: 'OUT_OF_RANGE' });
     await expect(
       api.review.mark({ revisions, file: 0, first: 2, last: 1, reviewed: true }),
     ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
@@ -99,7 +99,7 @@ describe('review API', () => {
 
   test('rejects a file out of range', async () => {
     await expect(api.review.file({ revisions, file: 5 })).rejects.toMatchObject({
-      code: 'BAD_REQUEST',
+      code: 'OUT_OF_RANGE',
     });
   });
 
@@ -114,7 +114,7 @@ describe('review API', () => {
       { mode: 'submit', text: expect.stringContaining('Not that') as unknown },
     ]);
     await expect(api.comments.reply({ id: 'missing', body: 'x' })).rejects.toMatchObject({
-      code: 'NOT_FOUND',
+      code: 'COMMENT_NOT_FOUND',
     });
   });
 

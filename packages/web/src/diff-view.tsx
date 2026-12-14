@@ -64,7 +64,13 @@ const createHighlighted = (
 ): Accessor<Highlighted | undefined> => {
   const current = createMemo(request, undefined, { equals: sameRequest });
   const [highlighted] = createResource(current, (next) =>
-    highlight(next, ({ revision, path, lines }) => api.source.read({ revision, path, lines })),
+    highlight(next, async ({ revision, path, lines }) => {
+      const { error, data } = await api.source.read({ revision, path, lines });
+      if (error !== null) {
+        throw error; // The side is shown without highlighting, and read again when next shown.
+      }
+      return data;
+    }),
   );
   // Tokens of the side shown before are not used while those of this side are on their way.
   return () => {
