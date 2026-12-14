@@ -40,8 +40,11 @@
   --pointed: rgb(9 105 218 / 6%);
   --flash: rgb(9 105 218 / 30%);
   --reviewed: #1a7f37;
-  /* The bar of a change line not reviewed yet, to find what is left in a file at a glance. */
-  --unreviewed: #d4a72c;
+  /* The bars of change lines (REQ-WEB-LINE-VISUAL): a bright yellow for what is left, which stands
+     out, and a dark green once reviewed. Apart in lightness as well as in hue, so that they stay
+     apart without telling red from green. */
+  --unreviewed: #eac54f;
+  --reviewed-bar: #116329;
   --additions: #1a7f37;
   --deletions: #d1242f;
   color: var(--fg);
@@ -68,7 +71,8 @@
     --pointed: rgb(68 147 248 / 10%);
     --flash: rgb(68 147 248 / 40%);
     --reviewed: #3fb950;
-    --unreviewed: #d29922;
+    --unreviewed: #e3b341;
+    --reviewed-bar: #196c2e;
     --additions: #3fb950;
     --deletions: #f85149;
   }
@@ -323,7 +327,7 @@ tr.block-last {
   --bar-bottom: 2px;
 }
 tr.checkable.reviewed {
-  --bar: var(--reviewed);
+  --bar: var(--reviewed-bar);
 }
 td.line {
   padding: 0 2px 0 6px;
