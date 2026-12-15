@@ -65,10 +65,8 @@ const createHighlighted = (
   const current = createMemo(request, undefined, { equals: sameRequest });
   const [highlighted] = createResource(current, (next) =>
     highlight(next, async ({ revision, path, lines }) => {
-      const { error, data } = await api.source.read({ revision, path, lines });
-      if (error !== null) {
-        throw error; // The side is shown without highlighting, and read again when next shown.
-      }
+      // A failed read has no data: the side is shown plain, and read again when next shown.
+      const { data } = await api.source.read({ revision, path, lines });
       return data;
     }),
   );
