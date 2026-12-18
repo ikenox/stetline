@@ -587,6 +587,54 @@ describe('comments', () => {
     );
   });
 
+  test('REQ-APP-COMMENT-MARKER: a comment and a reply carry a marker, then the heading, then what the reviewer wrote', async () => {
+    const session = await open();
+    const id = await comment(session, 'Why rename these?\nThey were fine.');
+    await session.reply(id, 'user', 'Keep A3 renamed.');
+    const tail = (message: string | undefined) => {
+      const lines = (message ?? '').split('\n');
+      const at = lines.findIndex((line) => line.startsWith('<!-- kaiko-feedback '));
+      const json = /^<!-- kaiko-feedback (.*) -->$/.exec(lines[at] ?? '')?.[1] ?? 'null';
+      return { marker: JSON.parse(json), after: lines.slice(at + 1) };
+    };
+    const sent = tail(env.deps.feedback.sent[0]);
+    expect(sent.marker).toEqual({
+      kind: 'comment',
+      id,
+      path: 'a.ts',
+      newLines: [2, 3],
+      oldLines: [2, 3],
+      summary: 'Why rename these?',
+    });
+    expect(sent.after[0]).toBe('## a.ts (new L2-L3, old L2-L3)');
+    expect(sent.after.slice(1).join('\n')).toBe(
+      [
+        '',
+        '```diff',
+        '-a2',
+        '-a3',
+        '+A2',
+        '+A3',
+        '```',
+        '',
+        'Why rename these?',
+        'They were fine.',
+      ].join('\n'),
+    );
+    const replied = tail(env.deps.feedback.sent[1]);
+    expect(replied.marker).toMatchObject({ kind: 'reply', id, summary: 'Keep A3 renamed.' });
+    expect(replied.after.join('\n')).toBe(
+      [
+        '## a.ts (new L2-L3, old L2-L3)',
+        '',
+        '> Why rename these?',
+        '> They were fine.',
+        '',
+        'Keep A3 renamed.',
+      ].join('\n'),
+    );
+  });
+
   test("REQ-APP-COMMENT-THREAD: the agent and the reviewer reply to a comment, and only the reviewer's replies are sent", async () => {
     const session = await open();
     const id = await comment(session, 'Why rename these?');

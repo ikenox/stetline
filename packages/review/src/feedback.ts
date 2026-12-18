@@ -58,36 +58,60 @@ const place = (comment: Comment): string => {
 const howToReply = (comment: Comment): string =>
   `When you have addressed it, or to answer it, reply with the ${REPLY_TOOL} tool (comment_id "${comment.id}"). Only the reviewer resolves it.`;
 
+/** The first line of what the reviewer wrote that is not blank. */
+const firstLine = (text: string): string =>
+  text
+    .split('\n')
+    .map((line) => line.trim())
+    .find((line) => line !== '') ?? '';
+
+/**
+ * The line that tells an adapter what the message is about, so that it can draw the message
+ * without reading its prose (REQ-APP-COMMENT-MARKER): JSON in an HTML comment, right before the
+ * heading of the file. What follows the heading is what the reviewer wrote, with the excerpt.
+ * A `<` or `>` in the JSON is escaped, so the comment cannot close early.
+ */
+const marker = (kind: 'comment' | 'reply', comment: Comment, summary: string): string => {
+  const { path, newLines, oldLines } = comment.origin;
+  const json = JSON.stringify({ kind, id: comment.id, path, newLines, oldLines, summary })
+    .replaceAll('<', '\\u003c')
+    .replaceAll('>', '\\u003e');
+  return `<!-- kaiko-feedback ${json} -->`;
+};
+
 /**
  * Formats a review comment as the message sent for it (REQ-APP-COMMENT-SEND,
- * REQ-APP-COMMENT-FORMAT): its ID, where the target is (the working tree or the repository) and its branch, the file, the line ranges on
- * both sides, the sign of the lines, an excerpt, the reviewed state and the comment itself.
+ * REQ-APP-COMMENT-FORMAT, REQ-APP-COMMENT-MARKER): its ID and how to reply, where the target is
+ * (the working tree or the repository) and its branch, the reviewed state, then the marker, the
+ * file with the line ranges on both sides, an excerpt with the sign of the lines, and the comment
+ * itself.
  */
 export const formatComment = (target: TargetDescription, comment: Comment): string =>
   [
-    `Review comment ${comment.id} on ${target.label}, ${describePlace(target)}. Please address it.`,
-    '',
-    `## ${place(comment)}`,
+    `Review comment ${comment.id} on ${target.label}, ${describePlace(target)}. Please address it. ${howToReply(comment)}`,
     '',
     `Reviewed state: ${describeState(comment.origin.state)}`,
+    '',
+    marker('comment', comment, firstLine(comment.body)),
+    `## ${place(comment)}`,
     '',
     '```diff',
     comment.origin.excerpt.map((line) => `${MARKERS[line.kind]}${line.text}`).join('\n'),
     '```',
     '',
     comment.body,
-    '',
-    howToReply(comment),
   ].join('\n');
 
 /**
- * Formats the reviewer's reply to a comment as the message sent for it (REQ-APP-COMMENT-THREAD):
- * which comment it continues, where that comment is, its body, and the reply.
+ * Formats the reviewer's reply to a comment as the message sent for it (REQ-APP-COMMENT-THREAD,
+ * REQ-APP-COMMENT-MARKER): which comment it continues and how to reply, then the marker, where
+ * that comment is, its body, and the reply.
  */
 export const formatReply = (target: TargetDescription, comment: Comment, reply: Reply): string =>
   [
-    `A reply to review comment ${comment.id} on ${target.label}, ${describePlace(target)}.`,
+    `A reply to review comment ${comment.id} on ${target.label}, ${describePlace(target)}. ${howToReply(comment)}`,
     '',
+    marker('reply', comment, firstLine(reply.body)),
     `## ${place(comment)}`,
     '',
     comment.body
@@ -96,6 +120,4 @@ export const formatReply = (target: TargetDescription, comment: Comment, reply: 
       .join('\n'),
     '',
     reply.body,
-    '',
-    howToReply(comment),
   ].join('\n');

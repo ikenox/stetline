@@ -33,11 +33,12 @@ describe('formatComment', () => {
   test('REQ-APP-COMMENT-FORMAT: names the comment, target, working tree, branch, file, lines, excerpt, state and comment', () => {
     expect(formatComment(target('owner/repo#1 (Title)'), comment({}))).toBe(
       [
-        'Review comment c1 on owner/repo#1 (Title), in the working tree /repo (branch feature). Please address it.',
-        '',
-        '## src/a.ts (new L2, old L2-L3)',
+        'Review comment c1 on owner/repo#1 (Title), in the working tree /repo (branch feature). Please address it. When you have addressed it, or to answer it, reply with the kaiko_reply tool (comment_id "c1"). Only the reviewer resolves it.',
         '',
         'Reviewed state: commit abc123',
+        '',
+        '<!-- kaiko-feedback {"kind":"comment","id":"c1","path":"src/a.ts","newLines":[2,2],"oldLines":[2,3],"summary":"Fix this"} -->',
+        '## src/a.ts (new L2, old L2-L3)',
         '',
         '```diff',
         ' keep',
@@ -46,8 +47,6 @@ describe('formatComment', () => {
         '```',
         '',
         'Fix this',
-        '',
-        'When you have addressed it, or to answer it, reply with the kaiko_reply tool (comment_id "c1"). Only the reviewer resolves it.',
       ].join('\n'),
     );
   });
@@ -84,17 +83,41 @@ describe('formatReply', () => {
       }),
     ).toBe(
       [
-        'A reply to review comment c1 on x, in the working tree /repo (branch feature).',
+        'A reply to review comment c1 on x, in the working tree /repo (branch feature). When you have addressed it, or to answer it, reply with the kaiko_reply tool (comment_id "c1"). Only the reviewer resolves it.',
         '',
+        '<!-- kaiko-feedback {"kind":"reply","id":"c1","path":"src/a.ts","newLines":[2,2],"oldLines":[2,3],"summary":"Not like that"} -->',
         '## src/a.ts (new L2, old L2-L3)',
         '',
         '> Fix this',
         '> and that',
         '',
         'Not like that',
-        '',
-        'When you have addressed it, or to answer it, reply with the kaiko_reply tool (comment_id "c1"). Only the reviewer resolves it.',
       ].join('\n'),
     );
+  });
+});
+
+describe('the marker', () => {
+  const markerOf = (text: string): unknown =>
+    JSON.parse(/^<!-- kaiko-feedback (.*) -->$/m.exec(text)?.[1] ?? 'null');
+
+  test('REQ-APP-COMMENT-MARKER: holds the first line of what the reviewer wrote, and a removed range alone', () => {
+    expect(
+      markerOf(formatComment(target('x'), comment({ newLines: null }, '\n  First line  \nmore'))),
+    ).toEqual({
+      kind: 'comment',
+      id: 'c1',
+      path: 'src/a.ts',
+      newLines: null,
+      oldLines: [2, 3],
+      summary: 'First line',
+    });
+  });
+
+  test('REQ-APP-COMMENT-MARKER: cannot be closed early by what the reviewer wrote', () => {
+    const text = formatComment(target('x'), comment({}, 'a --> b <!-- c'));
+    const line = text.split('\n').find((part) => part.startsWith('<!-- kaiko-feedback '));
+    expect(line?.indexOf('-->')).toBe((line?.length ?? 0) - 3);
+    expect(markerOf(text)).toMatchObject({ summary: 'a --> b <!-- c' });
   });
 });
