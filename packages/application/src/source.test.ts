@@ -17,6 +17,7 @@ const repositoryWith = (content: FileContent) => {
     mergeBase: unused,
     commits: unused,
     snapshot: unused,
+    snapshotDiffers: unused,
     retain: unused,
     release: unused,
     diff: unused,

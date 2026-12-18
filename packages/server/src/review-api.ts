@@ -152,6 +152,10 @@ export const createReviewApi = (deps: Dependencies, options: ReviewApiOptions = 
   const changes = new EventPublisher<{ changes: { readonly kind: 'comments' | 'outdated' } }>();
   /** Watches the working tree while the review shows local changes. */
   let watcher: Watcher | undefined;
+  /** Whether the API was closed: a review loaded after does not start watching. */
+  let closed = false;
+  /** How many times a review was loaded, so that a look begun before a load is not taken after. */
+  let loads = 0;
 
   const os = implement(contract);
 
@@ -166,6 +170,11 @@ export const createReviewApi = (deps: Dependencies, options: ReviewApiOptions = 
       changes.publish('changes', { kind: 'outdated' });
     }
   };
+  /** Notes that the review shown was loaded (again): it is current. */
+  const reloaded = (): void => {
+    loads++;
+    setOutdated(false);
+  };
   /** The review as the API answers it. */
   const view = (session: ReviewSession): Review => toReview(session, outdated);
 
@@ -175,14 +184,20 @@ export const createReviewApi = (deps: Dependencies, options: ReviewApiOptions = 
    * is gone, or git holds a lock) is left for the next change, or for a refresh to show.
    */
   const follow = async (): Promise<void> => {
-    const reviewing = current;
-    if (reviewing === undefined) {
-      return;
-    }
     try {
-      const moved = await reviewing.moved();
-      if (reviewing === current) {
-        setOutdated(moved);
+      // A look begun before the review was loaded again would compare with what it replaced: it
+      // is looked again.
+      for (;;) {
+        const reviewing = current;
+        const load = loads;
+        if (reviewing === undefined || closed) {
+          return;
+        }
+        const moved = await reviewing.moved();
+        if (load === loads) {
+          setOutdated(moved);
+          return;
+        }
       }
     } catch (error) {
       // Tried again on the next change; a refresh shows it to the reviewer.
@@ -194,8 +209,8 @@ export const createReviewApi = (deps: Dependencies, options: ReviewApiOptions = 
   /** Makes a session the review shown, watching its working tree while it shows local changes. */
   const show = (session: ReviewSession): ReviewSession => {
     current = session;
-    setOutdated(false);
-    if (session.spec.kind === 'local') {
+    reloaded();
+    if (session.spec.kind === 'local' && !closed) {
       watcher ??= options.watch?.(follow);
     } else {
       watcher?.close();
@@ -322,7 +337,7 @@ export const createReviewApi = (deps: Dependencies, options: ReviewApiOptions = 
       refresh: os.review.refresh.handler(async ({ errors }) => {
         const reviewing = await loading(errors, loaded);
         await loading(errors, () => reviewing.refresh());
-        setOutdated(false);
+        reloaded();
         return view(reviewing);
       }),
       file: os.review.file.handler(async ({ input, errors }) => {
@@ -382,6 +397,7 @@ export const createReviewApi = (deps: Dependencies, options: ReviewApiOptions = 
      * leaves nothing behind (close.test.ts). Today that is the watcher of the working tree.
      */
     close: (): void => {
+      closed = true;
       watcher?.close();
       watcher = undefined;
     },

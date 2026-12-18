@@ -1,4 +1,5 @@
-import { rmSync, writeFileSync } from 'node:fs';
+import { rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 
 import { GitFixture, lines } from '../test-support/git-fixture';
@@ -164,5 +165,132 @@ describe('GitRepository', () => {
   test('generated fails on a revision that is not in the repository', async () => {
     repo.commit('one', { 'a.ts': ['a'] });
     await expect(git.generated('f'.repeat(40), ['a.ts'])).rejects.toThrow(GitCommandError);
+  });
+
+  describe('snapshotDiffers', () => {
+    /** The objects in the repository, loose or packed, by name. */
+    const objects = (): string[] =>
+      repo
+        .git('cat-file', '--batch-all-objects', '--batch-check=%(objectname)')
+        .split('\n')
+        .filter((name) => name !== '');
+
+    test('tells whether a snapshot taken now would differ, writing no object', async () => {
+      repo.commit('one', { 'a.ts': ['a'], 'b.ts': ['b'], '.gitignore': ['*.log'] });
+      const tree = await git.snapshot();
+      const before = objects();
+      expect(await git.snapshotDiffers(tree)).toBe(false);
+
+      repo.write({ 'a.ts': ['changed'] });
+      expect(await git.snapshotDiffers(tree)).toBe(true);
+      repo.write({ 'a.ts': ['a'] });
+      expect(await git.snapshotDiffers(tree)).toBe(false);
+
+      repo.write({ 'c.ts': ['new'] });
+      expect(await git.snapshotDiffers(tree)).toBe(true);
+      repo.write({ 'c.ts': null });
+      expect(await git.snapshotDiffers(tree)).toBe(false);
+
+      repo.write({ 'b.ts': null });
+      expect(await git.snapshotDiffers(tree)).toBe(true);
+      repo.write({ 'b.ts': ['b'] });
+
+      // Neither an ignored file nor a file touched without a change of contents.
+      repo.write({ 'debug.log': ['x'] });
+      const later = new Date(Date.now() + 5_000);
+      utimesSync(join(repo.dir, 'a.ts'), later, later);
+      expect(await git.snapshotDiffers(tree)).toBe(false);
+
+      expect(objects()).toEqual(before);
+    });
+
+    test('sees an edit that keeps the size, made at once after the snapshot', async () => {
+      repo.commit('one', { 'a.ts': ['aaaa'] });
+      const tree = await git.snapshot();
+      repo.write({ 'a.ts': ['bbbb'] });
+      expect(await git.snapshotDiffers(tree)).toBe(true);
+    });
+
+    test('compares with the tree asked, wherever another snapshot left the index', async () => {
+      repo.commit('one', { 'a.ts': ['a'] });
+      const first = await git.snapshot();
+      repo.write({ 'a.ts': ['x'] });
+      const second = await git.snapshot();
+      expect(await git.snapshotDiffers(first)).toBe(true);
+      expect(await git.snapshotDiffers(second)).toBe(false);
+      repo.write({ 'a.ts': ['a'] });
+      expect(await git.snapshotDiffers(first)).toBe(false);
+      expect(await git.snapshotDiffers(second)).toBe(true);
+    });
+  });
+
+  describe('directories', () => {
+    test('the root and git directory, which a plain repository shares', async () => {
+      repo.commit('one', { 'a.ts': ['a'] });
+      const root = await git.root();
+      expect(await git.directories()).toEqual({
+        worktree: root,
+        gitDir: join(root, '.git'),
+        commonDir: join(root, '.git'),
+      });
+    });
+
+    test('in a linked working tree, its own git directory apart from the shared one', async () => {
+      repo.commit('one', { 'a.ts': ['a'] });
+      const linked = `${repo.dir}-linked`;
+      repo.git('worktree', 'add', '--quiet', '-b', 'linked', linked);
+      try {
+        const root = await git.root();
+        const directories = await new GitRepository(nodeRunner, linked).directories();
+        expect(directories.commonDir).toBe(join(root, '.git'));
+        expect(directories.gitDir.startsWith(join(root, '.git', 'worktrees'))).toBe(true);
+        expect(directories.worktree).not.toBe(root);
+      } finally {
+        repo.git('worktree', 'remove', '--force', linked);
+      }
+    });
+  });
+
+  describe('ignored', () => {
+    beforeEach(() => {
+      repo.commit('one', { 'a.ts': ['a'], 'real/b.ts': ['b'], '.gitignore': ['foo', '*.log'] });
+    });
+
+    test('asks nothing of git for no paths', async () => {
+      await expect(git.ignored([])).resolves.toEqual(new Set());
+    });
+
+    test('the paths the repository ignores, as given', async () => {
+      await expect(git.ignored(['foo', 'x/debug.log', 'a.ts', 'new.ts'])).resolves.toEqual(
+        new Set(['foo', 'x/debug.log']),
+      );
+    });
+
+    test('takes names literally, not as pathspec magic', async () => {
+      await expect(git.ignored([':(top)foo', ':!foo', ':(exclude)a.ts'])).resolves.toEqual(
+        new Set(),
+      );
+    });
+
+    test('counts paths whose contents git does not track as ignored, and asks for the rest', async () => {
+      symlinkSync('real', join(repo.dir, 'link'));
+      repo.git('add', 'link');
+      repo.git('commit', '--quiet', '-m', 'link');
+      await expect(git.ignored(['link/b.ts', 'a.ts', 'z.log', 'new.ts'])).resolves.toEqual(
+        new Set(['link/b.ts', 'z.log']),
+      );
+    });
+
+    test('counts a path inside a submodule as ignored', async () => {
+      const sub = new GitFixture();
+      try {
+        sub.commit('sub', { 's.ts': ['s'] });
+        repo.git('-c', 'protocol.file.allow=always', 'submodule', 'add', '--quiet', sub.dir, 'sm');
+        repo.git('commit', '--quiet', '-m', 'submodule');
+        await expect(git.ignored(['sm/s.ts', 'a.ts'])).resolves.toEqual(new Set(['sm/s.ts']));
+      } finally {
+        sub.dispose();
+      }
+    });
   });
 });

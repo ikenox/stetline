@@ -48,35 +48,42 @@ export type LoadedTarget = {
   readonly violations: readonly InvariantViolation[];
   readonly untrackableReason: string | undefined;
   /**
-   * The fingerprint of the working tree's state the target was loaded from, for local changes
-   * (`workspaceFingerprint`). Null for commits, which do not change.
+   * The state of the workspace the target was loaded from, for local changes; null for commits,
+   * which do not change. While it stays the same, loading the target again shows the same.
    */
-  readonly fingerprint: string | null;
+  readonly workspace: WorkspaceState | null;
 };
 
 /**
- * The fingerprint of a working tree's state: everything a target of local changes is loaded from
- * (the branch checked out, HEAD, the base of the branch on the mainline, and the contents of the
- * working tree), as one string. Two states with the same fingerprint show the same target, so
- * comparing fingerprints tells whether the target is to be loaded again. The review state and
- * the comments are Kaiko's own data, not the working tree's, and are not in it.
+ * The state of a workspace that a target of local changes is loaded from: the branch checked
+ * out, HEAD, the base of the branch on the mainline, and the snapshot of the working tree's
+ * contents. The review state and the comments are Kaiko's own data, not the workspace's.
  */
-const fingerprintOf = (state: {
+export type WorkspaceState = {
   readonly branch: string | null;
   readonly head: string;
   readonly base: string;
+  /** The tree of the snapshot. */
   readonly tree: string;
-}): string => JSON.stringify([state.branch, state.head, state.base, state.tree]);
+};
 
 /**
- * The fingerprint of the working tree's state now. Its contents are written as a tree but not
- * recorded as a snapshot (REQ-APP-OBSERVE records only what is displayed).
+ * Whether the workspace moved from `state`, so that loading the target again would show something
+ * else. Nothing is written or recorded (REQ-APP-OBSERVE records only what is displayed): the
+ * contents are compared with the snapshot without writing another.
  */
-export const workspaceFingerprint = async (local: LocalRepository): Promise<string> => {
-  const branch = await local.branch();
+export const workspaceMoved = async (
+  local: LocalRepository,
+  state: WorkspaceState,
+): Promise<boolean> => {
   const head = await local.head();
-  const base = await local.mergeBase(await local.mainline(), head);
-  return fingerprintOf({ branch, head, base, tree: await local.snapshot() });
+  if ((await local.branch()) !== state.branch || head !== state.head) {
+    return true;
+  }
+  if ((await local.mergeBase(await local.mainline(), head)) !== state.base) {
+    return true;
+  }
+  return local.snapshotDiffers(state.tree);
 };
 
 /**
@@ -98,10 +105,10 @@ export const loadTarget = async (
 
   let target: Target;
   let label: string;
-  let fingerprint: string | null = null;
+  let workspace: WorkspaceState | null = null;
   if (spec.kind === 'local') {
     const tree = await local.snapshot();
-    fingerprint = fingerprintOf({ branch, head, base, tree });
+    workspace = { branch, head, base, tree };
     const snapshot = await recordSnapshot(deps, worktree, { tree, head }, now);
     target = { kind: 'working-tree', against: spec.mode, snapshot };
     label =
@@ -147,7 +154,7 @@ export const loadTarget = async (
   });
   return {
     ...loaded,
-    fingerprint,
+    workspace,
     generated: await local.generated(
       newTree,
       loaded.files.map((file) => file.path),
@@ -186,7 +193,7 @@ const finish = (params: {
   readonly revisions: { readonly old: string; readonly new: string };
   readonly display: readonly FileDiff[];
   readonly graph: Graph;
-}): Omit<LoadedTarget, 'generated' | 'fingerprint'> => {
+}): Omit<LoadedTarget, 'generated' | 'workspace'> => {
   const untrackableReason =
     params.graph.kind === 'precondition-failed' ? params.graph.reason : undefined;
   const resolver = new BirthResolver(params.graph.kind === 'ok' ? params.graph.nodes : []);

@@ -93,9 +93,13 @@ export const startServer = async (options: ServerOptions): Promise<KaikoServer> 
   const local = new GitRepository(nodeCommandRunner, options.cwd);
   const store = SqliteReviewStore.open(join(await local.dataDirectory(), 'kaiko.db'));
   const feedback = options.feedback ?? new FeedbackQueue();
-  const directories = await local.directories();
   // The MCP server speaks on stdout: the app server logs on stderr.
   const log = (message: string) => process.stderr.write(`kaiko: ${message}\n`);
+  // A repository without a working tree (a bare one) has nothing to watch; it starts all the same.
+  const directories = await local.directories().catch((error: unknown) => {
+    log(`the working tree is not watched: ${error instanceof Error ? error.message : error}`);
+    return undefined;
+  });
   const api = createReviewApi(
     {
       local,
@@ -105,8 +109,15 @@ export const startServer = async (options: ServerOptions): Promise<KaikoServer> 
       diffCache: new DiffCache(),
     },
     {
-      watch: (onChange) =>
-        watchWorkingTree(directories, onChange, { ignored: (paths) => local.ignored(paths), log }),
+      ...(directories === undefined
+        ? {}
+        : {
+            watch: (onChange: () => Promise<void>) =>
+              watchWorkingTree(directories, onChange, {
+                ignored: (paths) => local.ignored(paths),
+                log,
+              }),
+          }),
       log,
     },
   );

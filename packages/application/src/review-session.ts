@@ -9,7 +9,7 @@ import type { DiffCache } from './diff-cache';
 import type { Clock, FeedbackSink, LocalRepository, ReviewStore } from './ports';
 import { prune } from './retention';
 import type { LoadedTarget, TargetSpec } from './target';
-import { loadTarget, workspaceFingerprint } from './target';
+import { loadTarget, workspaceMoved } from './target';
 
 export type Dependencies = {
   readonly store: ReviewStore;
@@ -213,14 +213,12 @@ export class ReviewSession {
 
   /**
    * Whether loading the target again would show something else: for local changes, whether the
-   * working tree's fingerprint changed since it was loaded. Commits never move. Records nothing
-   * (REQ-APP-OBSERVE).
+   * workspace moved from the state it was loaded from. Commits never move. Writes and records
+   * nothing (REQ-APP-OBSERVE).
    */
   async moved(): Promise<boolean> {
-    if (this.#loaded.fingerprint === null) {
-      return false;
-    }
-    return (await workspaceFingerprint(this.#deps.local)) !== this.#loaded.fingerprint;
+    const { workspace } = this.#loaded;
+    return workspace !== null && workspaceMoved(this.#deps.local, workspace);
   }
 
   /** Reloads the target, taking a new snapshot for local changes. */

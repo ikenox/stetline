@@ -1,6 +1,6 @@
 import { watch } from 'node:fs';
 import type { FSWatcher } from 'node:fs';
-import { join, sep } from 'node:path';
+import { isAbsolute, join, relative, sep } from 'node:path';
 
 /** How long the files stay quiet before a change is told, in milliseconds. */
 export const QUIET_MS = 300;
@@ -35,8 +35,25 @@ const messageOf = (error: unknown): string =>
 
 export type Watcher = { close(): void };
 
-/** Whether `name`, relative to the working tree's root, is in its `.git` (a plain repository's). */
-const inDotGit = (name: string): boolean => name === '.git' || name.startsWith(`.git${sep}`);
+/**
+ * The git directories inside the working tree, relative to its root: `.git`, and the git
+ * directories themselves when they are inside it under another name (e.g. `--git-dir=.dotfiles`).
+ * Kaiko writes there (its index, objects, refs, data), so changes there are not the working tree's.
+ */
+const gitDirectoriesWithin = (directories: WatchedDirectories): readonly string[] => {
+  const within = new Set(['.git']);
+  for (const directory of [directories.gitDir, directories.commonDir]) {
+    const path = relative(directories.worktree, directory);
+    if (path !== '' && !path.startsWith('..') && !isAbsolute(path)) {
+      within.add(path);
+    }
+  }
+  return [...within];
+};
+
+/** Whether `name` is `directory` or inside it. */
+const isWithin = (name: string, directory: string): boolean =>
+  name === directory || name.startsWith(`${directory}${sep}`);
 
 /** A path as git names it: relative to the root, separated by slashes. */
 const gitPath = (name: string): string => name.split(sep).join('/');
@@ -159,6 +176,9 @@ export const watchWorkingTree = (
 ): Watcher => {
   const gatherer = gatherChanges(onChange, options);
   const changed = (path: string | undefined) => gatherer.changed(path);
+  const gitDirectories = gitDirectoriesWithin(directories);
+  const inGitDirectory = (name: string) =>
+    gitDirectories.some((directory) => isWithin(name, directory));
 
   const watchers: FSWatcher[] = [];
   /** Watches a directory, gathering the changes whose name `relevant` accepts. */
@@ -174,17 +194,24 @@ export const watchWorkingTree = (
           changed(gathered(name));
         }
       });
-      // A watched directory that goes away (e.g. refs/remotes removed) is not fatal.
-      watcher.on('error', () => watcher.close());
+      // A watched directory that goes away (e.g. refs/remotes removed) is not fatal, but the
+      // changes under it are no longer told.
+      watcher.on('error', (error) => {
+        options.log?.(`stopped watching ${directory}: ${messageOf(error)}`);
+        watcher.close();
+      });
       watchers.push(watcher);
-    } catch {
+    } catch (error) {
       // A directory that does not exist yet (e.g. no remote's refs) is not watched.
+      if (!(error instanceof Error && 'code' in error && error.code === 'ENOENT')) {
+        options.log?.(`could not watch ${directory}: ${messageOf(error)}`);
+      }
     }
   };
 
   const ofWorkingTree = (name: string | null) => (name === null ? undefined : gitPath(name));
   const ofGit = () => undefined;
-  follow(directories.worktree, true, (name) => !inDotGit(name), ofWorkingTree);
+  follow(directories.worktree, true, (name) => !inGitDirectory(name), ofWorkingTree);
   const headAndPackedRefs = new Set(['HEAD', 'packed-refs']);
   follow(directories.gitDir, false, (name) => headAndPackedRefs.has(name), ofGit);
   if (directories.commonDir !== directories.gitDir) {
