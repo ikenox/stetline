@@ -1,62 +1,59 @@
 import type { Comment, Reply } from './comments';
 
-/** A human-readable description of the reviewed target, e.g. a branch or the working tree. */
-export type TargetDescription = {
-  readonly label: string;
-  /** Where the target is: a working tree and its branch, or a branch of a repository. */
-  readonly place:
-    | {
-        readonly kind: 'worktree';
-        /** The root of the working tree. */
-        readonly worktree: string;
-        /** The branch checked out in that working tree, or null when HEAD is detached. */
-        readonly branch: string | null;
-      }
-    | {
-        readonly kind: 'branch';
-        /** The root of the working tree the repository was opened from. */
-        readonly repository: string;
-        readonly branch: string;
-      };
-};
+// The messages sent to the agent session for a comment and for the reviewer's reply to it
+// (REQ-APP-COMMENT-FORMAT): as little as Claude's own diff comments carry, the file, the lines,
+// the code and the words, with the comment's ID to reply by; and where the target is, only when it
+// is not the working tree the session works in.
 
-/** The MCP tool an agent replies to a comment with (REQ-MCP-REPLY). */
-const REPLY_TOOL = 'kaiko_reply';
+/** Where the target is, when it is not the session's own working tree. */
+export type Elsewhere =
+  | {
+      readonly kind: 'worktree';
+      /** The root of the working tree. */
+      readonly worktree: string;
+      /** The branch checked out in it, or null when HEAD is detached. */
+      readonly branch: string | null;
+    }
+  | {
+      readonly kind: 'branch';
+      readonly branch: string;
+      /** The tip of the branch. */
+      readonly commit: string;
+      /** The root of the working tree the repository was opened from; null when it is the session's. */
+      readonly repository: string | null;
+    };
+
+/** `, in the working tree /w on branch b` or `, on branch b at abc1234`, or nothing. */
+const elsewhereOf = (place: Elsewhere | undefined): string => {
+  if (place === undefined) {
+    return '';
+  }
+  if (place.kind === 'worktree') {
+    const head = place.branch === null ? 'at a detached HEAD' : `on branch ${place.branch}`;
+    return `, in the working tree ${place.worktree} ${head}`;
+  }
+  const repository = place.repository === null ? '' : ` of the repository ${place.repository}`;
+  return `, on branch ${place.branch} at ${place.commit.slice(0, 12)}${repository}`;
+};
 
 const MARKERS = { context: ' ', add: '+', del: '-' } as const;
 
-const span = (lines: readonly [number, number] | null): string | null => {
-  if (lines === null) {
-    return null;
-  }
-  const [first, last] = lines;
-  return first === last ? `L${first}` : `L${first}-L${last}`;
+const span = ([first, last]: readonly [number, number]): string =>
+  first === last ? `line ${first}` : `lines ${first}-${last}`;
+
+/**
+ * Where the comment is, e.g. `` `src/a.ts` at lines 2-3 ``: the new side's lines, or the old
+ * side's for lines that were removed.
+ */
+const where = ({ origin }: Comment): string => {
+  const lines =
+    origin.newLines !== null
+      ? span(origin.newLines)
+      : origin.oldLines !== null
+        ? `removed ${span(origin.oldLines)}`
+        : null;
+  return lines === null ? `\`${origin.path}\`` : `\`${origin.path}\` at ${lines}`;
 };
-
-const describeState = (state: string): string =>
-  state.startsWith('snapshot:') ? 'the working tree (uncommitted changes)' : `commit ${state}`;
-
-const describePlace = ({ place }: TargetDescription): string =>
-  place.kind === 'branch'
-    ? `in the repository ${place.repository} (branch ${place.branch})`
-    : `in the working tree ${place.worktree} (${
-        place.branch === null ? 'detached HEAD' : `branch ${place.branch}`
-      })`;
-
-/** The file and the line ranges on both sides, e.g. `src/a.ts (new L2, old L2-L3)`. */
-const place = (comment: Comment): string => {
-  const { origin } = comment;
-  const lines = [
-    origin.newLines === null ? null : `new ${span(origin.newLines)}`,
-    origin.oldLines === null ? null : `old ${span(origin.oldLines)}`,
-  ]
-    .filter((part): part is string => part !== null)
-    .join(', ');
-  return `${origin.path} (${lines})`;
-};
-
-const howToReply = (comment: Comment): string =>
-  `When you have addressed it, or to answer it, reply with the ${REPLY_TOOL} tool (comment_id "${comment.id}"). Only the reviewer resolves it.`;
 
 /** The first line of what the reviewer wrote that is not blank. */
 const firstLine = (text: string): string =>
@@ -67,8 +64,8 @@ const firstLine = (text: string): string =>
 
 /**
  * The line that tells an adapter what the message is about, so that it can draw the message
- * without reading its prose (REQ-APP-COMMENT-MARKER): JSON in an HTML comment, right before the
- * heading of the file. What follows the heading is what the reviewer wrote, with the excerpt.
+ * without reading its prose (REQ-APP-COMMENT-MARKER): JSON in an HTML comment, first in the
+ * message. The line after it says what the message is; then comes what the reviewer wrote.
  * A `<` or `>` in the JSON is escaped, so the comment cannot close early.
  */
 const marker = (kind: 'comment' | 'reply', comment: Comment, summary: string): string => {
@@ -81,39 +78,29 @@ const marker = (kind: 'comment' | 'reply', comment: Comment, summary: string): s
 
 /**
  * Formats a review comment as the message sent for it (REQ-APP-COMMENT-SEND,
- * REQ-APP-COMMENT-FORMAT, REQ-APP-COMMENT-MARKER): its ID and how to reply, where the target is
- * (the working tree or the repository) and its branch, the reviewed state, then the marker, the
- * file with the line ranges on both sides, an excerpt with the sign of the lines, and the comment
- * itself.
+ * REQ-APP-COMMENT-FORMAT, REQ-APP-COMMENT-MARKER): the marker, then where it is with its ID (and
+ * the target's `place` when it is not the session's working tree), the excerpt with the sign of
+ * each line, and the comment.
  */
-export const formatComment = (target: TargetDescription, comment: Comment): string =>
+export const formatComment = (comment: Comment, place?: Elsewhere): string =>
   [
-    `Review comment ${comment.id} on ${target.label}, ${describePlace(target)}. Please address it. ${howToReply(comment)}`,
-    '',
-    `Reviewed state: ${describeState(comment.origin.state)}`,
-    '',
     marker('comment', comment, firstLine(comment.body)),
-    `## ${place(comment)}`,
-    '',
+    `In ${where(comment)} (Kaiko comment ${comment.id})${elsewhereOf(place)}:`,
     '```diff',
     comment.origin.excerpt.map((line) => `${MARKERS[line.kind]}${line.text}`).join('\n'),
     '```',
-    '',
     comment.body,
   ].join('\n');
 
 /**
  * Formats the reviewer's reply to a comment as the message sent for it (REQ-APP-COMMENT-THREAD,
- * REQ-APP-COMMENT-MARKER): which comment it continues and how to reply, then the marker, where
- * that comment is, its body, and the reply.
+ * REQ-APP-COMMENT-MARKER): the marker, then which comment it continues and where that is, the
+ * comment quoted, and the reply.
  */
-export const formatReply = (target: TargetDescription, comment: Comment, reply: Reply): string =>
+export const formatReply = (comment: Comment, reply: Reply, place?: Elsewhere): string =>
   [
-    `A reply to review comment ${comment.id} on ${target.label}, ${describePlace(target)}. ${howToReply(comment)}`,
-    '',
     marker('reply', comment, firstLine(reply.body)),
-    `## ${place(comment)}`,
-    '',
+    `Reply to Kaiko comment ${comment.id} in ${where(comment)}${elsewhereOf(place)}:`,
     comment.body
       .split('\n')
       .map((line) => `> ${line}`)

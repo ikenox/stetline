@@ -24,70 +24,83 @@ const comment = (overrides: Partial<Comment['origin']>, body = 'Fix this'): Comm
   },
 });
 
-const target = (label: string, branch: string | null = 'feature') => ({
-  label,
-  place: { kind: 'worktree' as const, worktree: '/repo', branch },
-});
+const markerOf = (text: string): unknown =>
+  JSON.parse(/^<!-- kaiko-feedback (.*) -->$/m.exec(text)?.[1] ?? 'null');
 
 describe('formatComment', () => {
-  test('REQ-APP-COMMENT-FORMAT: names the comment, target, working tree, branch, file, lines, excerpt, state and comment', () => {
-    expect(formatComment(target('owner/repo#1 (Title)'), comment({}))).toBe(
+  test('REQ-APP-COMMENT-FORMAT: names the file, the lines and the ID, then the excerpt and the comment', () => {
+    expect(formatComment(comment({}))).toBe(
       [
-        'Review comment c1 on owner/repo#1 (Title), in the working tree /repo (branch feature). Please address it. When you have addressed it, or to answer it, reply with the kaiko_reply tool (comment_id "c1"). Only the reviewer resolves it.',
-        '',
-        'Reviewed state: commit abc123',
-        '',
         '<!-- kaiko-feedback {"kind":"comment","id":"c1","path":"src/a.ts","newLines":[2,2],"oldLines":[2,3],"summary":"Fix this"} -->',
-        '## src/a.ts (new L2, old L2-L3)',
-        '',
+        'In `src/a.ts` at line 2 (Kaiko comment c1):',
         '```diff',
         ' keep',
         '-old',
         '+new',
         '```',
-        '',
         'Fix this',
       ].join('\n'),
     );
   });
 
-  test('REQ-APP-COMMENT-FORMAT: names the repository and the branch of a branch target', () => {
-    const text = formatComment(
-      { label: 'x', place: { kind: 'branch', repository: '/repo', branch: 'origin/feature' } },
-      comment({}),
+  test('REQ-APP-COMMENT-FORMAT: names a range of lines, and the old side for removed lines alone', () => {
+    expect(formatComment(comment({ newLines: [4, 6] }))).toContain(
+      'In `src/a.ts` at lines 4-6 (Kaiko comment c1):',
     );
-    expect(text).toContain('in the repository /repo (branch origin/feature)');
-    expect(text).toContain('Reviewed state: commit abc123');
+    expect(formatComment(comment({ newLines: null }))).toContain(
+      'In `src/a.ts` at removed lines 2-3 (Kaiko comment c1):',
+    );
+  });
+});
+
+describe('where the target is', () => {
+  test('REQ-APP-COMMENT-FORMAT: names a working tree and its branch, or that HEAD is detached', () => {
+    expect(
+      formatComment(comment({}), { kind: 'worktree', worktree: '/w', branch: 'feature' }),
+    ).toContain(
+      'In `src/a.ts` at line 2 (Kaiko comment c1), in the working tree /w on branch feature:',
+    );
+    expect(
+      formatComment(comment({}), { kind: 'worktree', worktree: '/w', branch: null }),
+    ).toContain(
+      'In `src/a.ts` at line 2 (Kaiko comment c1), in the working tree /w at a detached HEAD:',
+    );
   });
 
-  test('REQ-APP-COMMENT-FORMAT: omits a side the range does not touch and names the working tree', () => {
-    const text = formatComment(target('x'), comment({ oldLines: null, state: 'snapshot:t:h' }));
-    expect(text).toContain('## src/a.ts (new L2)');
-    expect(text).toContain('Reviewed state: the working tree (uncommitted changes)');
-  });
-
-  test('REQ-APP-COMMENT-FORMAT: says when HEAD is detached', () => {
-    expect(formatComment(target('x', null), comment({}))).toContain(
-      'in the working tree /repo (detached HEAD)',
+  test('REQ-APP-COMMENT-FORMAT: names a branch, its tip and a repository other than the session’s', () => {
+    const tip = '0123456789abcdef0123';
+    expect(
+      formatReply(
+        comment({}),
+        { author: 'user', body: 'x', at: 0 },
+        { kind: 'branch', branch: 'origin/f', commit: tip, repository: null },
+      ),
+    ).toContain(
+      'Reply to Kaiko comment c1 in `src/a.ts` at line 2, on branch origin/f at 0123456789ab:',
     );
+    expect(
+      formatComment(comment({}), {
+        kind: 'branch',
+        branch: 'origin/f',
+        commit: tip,
+        repository: '/r',
+      }),
+    ).toContain(', on branch origin/f at 0123456789ab of the repository /r:');
   });
 });
 
 describe('formatReply', () => {
   test('REQ-APP-COMMENT-THREAD: names the comment it continues, quotes it and adds the reply', () => {
     expect(
-      formatReply(target('x'), comment({}, 'Fix this\nand that'), {
+      formatReply(comment({}, 'Fix this\nand that'), {
         author: 'user',
         body: 'Not like that',
         at: 0,
       }),
     ).toBe(
       [
-        'A reply to review comment c1 on x, in the working tree /repo (branch feature). When you have addressed it, or to answer it, reply with the kaiko_reply tool (comment_id "c1"). Only the reviewer resolves it.',
-        '',
         '<!-- kaiko-feedback {"kind":"reply","id":"c1","path":"src/a.ts","newLines":[2,2],"oldLines":[2,3],"summary":"Not like that"} -->',
-        '## src/a.ts (new L2, old L2-L3)',
-        '',
+        'Reply to Kaiko comment c1 in `src/a.ts` at line 2:',
         '> Fix this',
         '> and that',
         '',
@@ -98,13 +111,8 @@ describe('formatReply', () => {
 });
 
 describe('the marker', () => {
-  const markerOf = (text: string): unknown =>
-    JSON.parse(/^<!-- kaiko-feedback (.*) -->$/m.exec(text)?.[1] ?? 'null');
-
   test('REQ-APP-COMMENT-MARKER: holds the first line of what the reviewer wrote, and a removed range alone', () => {
-    expect(
-      markerOf(formatComment(target('x'), comment({ newLines: null }, '\n  First line  \nmore'))),
-    ).toEqual({
+    expect(markerOf(formatComment(comment({ newLines: null }, '\n  First line  \nmore')))).toEqual({
       kind: 'comment',
       id: 'c1',
       path: 'src/a.ts',
@@ -115,9 +123,9 @@ describe('the marker', () => {
   });
 
   test('REQ-APP-COMMENT-MARKER: cannot be closed early by what the reviewer wrote', () => {
-    const text = formatComment(target('x'), comment({}, 'a --> b <!-- c'));
-    const line = text.split('\n').find((part) => part.startsWith('<!-- kaiko-feedback '));
-    expect(line?.indexOf('-->')).toBe((line?.length ?? 0) - 3);
+    const text = formatComment(comment({}, 'a --> b <!-- c'));
+    const line = text.split('\n')[0] ?? '';
+    expect(line.indexOf('-->')).toBe(line.length - 3);
     expect(markerOf(text)).toMatchObject({ summary: 'a --> b <!-- c' });
   });
 });
