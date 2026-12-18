@@ -679,6 +679,87 @@ describe('Web UI', { timeout: 30_000 }, () => {
     await page.locator('.thread.flashing').waitFor({ state: 'detached' });
   });
 
+  /** Collapses a.ts by reviewing all of it, so that its threads are out of the view. */
+  const collapseA = async () => {
+    await page.locator('.file-header', { hasText: 'a.ts' }).getByRole('checkbox').click();
+    await page
+      .getByRole('group', { name: 'Comment thread' })
+      .first()
+      .waitFor({ state: 'detached' });
+  };
+
+  test("REQ-WEB-COMMENT-NOTIFY: notifies the agent's reply and opens its thread when chosen", async () => {
+    const id = await writeComment(row('add', 'A2'), 'Rename this');
+    // A reply that arrives on a thread in view flashes there.
+    expect(await server.reply(id, 'Looking into it.')).toBe(true);
+    await page.locator('.message.agent.flashing', { hasText: 'Looking into it.' }).waitFor();
+    await page.locator('.message.flashing').waitFor({ state: 'detached' });
+    await collapseA();
+    const toasts = page.getByRole('region', { name: 'Notifications' }).getByRole('status');
+    expect(await server.reply(id, 'Renamed it.\nAnd more.')).toBe(true);
+    await toasts.filter({ hasText: 'a.ts:2' }).filter({ hasText: 'Renamed it.' }).waitFor();
+    await expect(toasts.textContent()).resolves.not.toContain('And more.');
+    // Choosing it opens the collapsed file at the thread.
+    await toasts.getByRole('button', { name: /Renamed it\./ }).click();
+    await toasts.waitFor({ state: 'detached' });
+    const thread = page.getByRole('group', { name: 'Comment thread' });
+    await page.locator('.thread.flashing').waitFor();
+    await expect(thread.isVisible()).resolves.toBe(true);
+
+    // A thread not in the diff opens in the comment list.
+    await thread.getByRole('button', { name: 'Resolve', exact: true }).click();
+    await thread.waitFor({ state: 'detached' });
+    expect(await server.reply(id, 'Also this.')).toBe(true);
+    await toasts.getByRole('button', { name: /Also this\./ }).click();
+    const list = page.getByRole('region', { name: 'Comments' });
+    await list.getByRole('group', { name: 'Comment thread' }).getByText('Also this.').waitFor();
+
+    // A notification can be dismissed.
+    expect(await server.reply(id, 'One more.')).toBe(true);
+    await toasts.filter({ hasText: 'One more.' }).waitFor();
+    await toasts.getByRole('button', { name: 'Dismiss' }).click();
+    await toasts.waitFor({ state: 'detached' });
+
+    // Replies there when the page opens are not notified.
+    await page.reload();
+    await page.locator('nav.files, .comments-panel').first().waitFor();
+    await page.waitForTimeout(500);
+    await expect(toasts.count()).resolves.toBe(0);
+  });
+
+  test('REQ-WEB-COMMENT-UNREAD: marks threads the agent replied to as unread until they are seen or all are read', async () => {
+    const id = await writeComment(row('add', 'A2'), 'Rename this');
+    await collapseA();
+    const toolbar = page.getByRole('button', { name: 'Comments', exact: true });
+    const unread = toolbar.getByRole('img', { name: '1 unread comment' });
+    expect(await server.reply(id, 'Renamed it.')).toBe(true);
+    await unread.waitFor();
+    const list = await openComments();
+    await list
+      .locator('li', { hasText: 'Rename this' })
+      .getByRole('img', { name: 'Unread' })
+      .waitFor();
+    // It stays unread when the page opens again.
+    await page.reload();
+    await unread.waitFor();
+
+    // Every thread is read at once.
+    await (await openComments()).getByRole('button', { name: 'Mark all as read' }).click();
+    await unread.waitFor({ state: 'detached' });
+    await list.getByRole('img', { name: 'Unread' }).waitFor({ state: 'detached' });
+    await page.reload();
+    await toolbar.waitFor();
+    await page.locator('.file-header', { hasText: 'a.ts' }).waitFor();
+    await expect(unread.count()).resolves.toBe(0);
+
+    // A thread seen in the diff for a moment is read.
+    expect(await server.reply(id, 'And tested it.')).toBe(true);
+    await unread.waitFor();
+    await expand('a.ts');
+    await page.getByRole('group', { name: 'Comment thread' }).getByText('And tested it.').waitFor();
+    await unread.waitFor({ state: 'detached' });
+  });
+
   test('REQ-WEB-COMMENT-DELETE: deletes a thread', async () => {
     await writeComment(row('add', 'A2'), 'Delete me');
     await page

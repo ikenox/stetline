@@ -19,6 +19,7 @@ const comment = (id: string, body = 'b'): Comment => ({
   body,
   resolved: false,
   replies: [],
+  readUpTo: 0,
   origin: { path: 'a.ts', oldLines: null, newLines: [1, 1], excerpt: [], state: 's' },
 });
 
@@ -99,6 +100,28 @@ describe('comments', () => {
     await store.prune(50);
     await store.saveComment('/w', comment('1'), 100);
     expect((await store.comments('/w'))[0]?.replies).toEqual([]);
+  });
+
+  test('records what was read, never back, and keeps it when the comment is saved again', async () => {
+    await store.saveComment('/w', comment('1'), 1);
+    await store.saveComment('/w', comment('2'), 1);
+    expect((await store.comments('/w')).map((c) => c.readUpTo)).toEqual([0, 0]);
+    await store.markRead('/w', '1', 20, 2);
+    await store.markRead('/w', '1', 10, 3);
+    // Saving a comment loaded before it was read, e.g. to resolve it, does not set it back.
+    await store.saveComment('/w', { ...comment('1'), resolved: true }, 4);
+    await store.markRead('/w', 'missing', 30, 5);
+    expect((await store.comments('/w')).map((c) => [c.id, c.resolved, c.readUpTo])).toEqual([
+      ['1', true, 20],
+      ['2', false, 0],
+    ]);
+  });
+
+  test('reading a comment records that it was used', async () => {
+    await store.saveComment('/w', comment('1'), 1);
+    await store.markRead('/w', '1', 1, 100);
+    await store.prune(50);
+    expect((await store.comments('/w')).map((c) => c.id)).toEqual(['1']);
   });
 
   test('reads a comment stored without the resolved field as unresolved', async () => {

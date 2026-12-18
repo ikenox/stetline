@@ -73,6 +73,8 @@ export type Comment = {
   readonly body: string;
   readonly resolved: boolean;
   readonly replies: readonly Reply[];
+  /** Whether the agent replied after what the reviewer has read (REQ-APP-COMMENT-READ). */
+  readonly unread: boolean;
   /**
    * Where the commented rows are now, or `outdated` when they were rewritten, with the file of the
    * path it was written on if that file is in the diff.
@@ -197,6 +199,18 @@ export const contract = {
     reply: onComment.input(z.object({ id: z.string(), body: z.string().min(1) })).output(review),
     resolve: onComment.input(z.object({ id: z.string(), resolved: z.boolean() })).output(review),
     delete: onComment.input(z.object({ id: z.string() })).output(review),
+    /**
+     * Records that the reviewer has read each comment's replies written up to `upTo`: the time of
+     * the last of the agent's replies the Web UI showed (REQ-APP-COMMENT-READ). A comment deleted
+     * meanwhile is left out.
+     */
+    read: onReview
+      .input(
+        z.object({
+          reads: z.array(z.object({ id: z.string(), upTo: z.number().int().nonnegative() })),
+        }),
+      )
+      .output(review),
     /**
      * An event each time the comments change apart from the Web UI's own calls, e.g. when the agent
      * replies; the review is then to be read again.

@@ -38,6 +38,11 @@ export type Comment = {
   readonly resolved: boolean;
   /** In the order they were written. */
   readonly replies: readonly Reply[];
+  /**
+   * When the last of the agent's replies the reviewer has read was written, or 0 when none was
+   * read (REQ-APP-COMMENT-READ).
+   */
+  readonly readUpTo: number;
 };
 
 export type CommentLocation =
@@ -74,6 +79,7 @@ export const createComment = (params: {
     body: params.body,
     resolved: false,
     replies: [],
+    readUpTo: 0,
     origin: {
       path: file.path,
       oldLines: lineSpan(rows.map((row) => row.oldLine)),
@@ -91,6 +97,25 @@ export const createComment = (params: {
  */
 export const isOnBranch = (comment: Comment, branch: string | null): boolean =>
   comment.origin.branch === undefined || comment.origin.branch === branch;
+
+/** When the last of the agent's replies to a comment was written, or 0 when it has none. */
+export const lastAgentReplyAt = (comment: Pick<Comment, 'replies'>): number =>
+  Math.max(
+    0,
+    ...comment.replies.filter((reply) => reply.author === 'agent').map((reply) => reply.at),
+  );
+
+/**
+ * Whether the agent replied to a comment after what the reviewer has read (REQ-APP-COMMENT-READ).
+ * A reply of the reviewer's reads the agent's replies before it.
+ */
+export const isUnread = (comment: Pick<Comment, 'replies' | 'readUpTo'>): boolean => {
+  const read = Math.max(
+    comment.readUpTo,
+    ...comment.replies.filter((reply) => reply.author === 'user').map((reply) => reply.at),
+  );
+  return comment.replies.some((reply) => reply.author === 'agent' && reply.at > read);
+};
 
 const lineSpan = (lines: readonly (number | null)[]): readonly [number, number] | null => {
   const present = lines.filter((line): line is number => line !== null);

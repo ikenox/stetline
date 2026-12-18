@@ -105,6 +105,7 @@ const toComment = (comment: CommentView, files: readonly DisplayedFile[]): Comme
     body: comment.body,
     resolved: comment.resolved,
     replies: comment.replies,
+    unread: comment.unread,
     location:
       location.kind === 'current' && current !== -1
         ? { kind: 'current', file: current, firstRow: location.firstRow, lastRow: location.lastRow }
@@ -299,6 +300,11 @@ export const createReviewApi = (deps: Dependencies) => {
       delete: os.comments.delete.handler(async ({ input, errors }) =>
         onComment(errors, (reviewing) => reviewing.deleteComment(input.id)),
       ),
+      read: os.comments.read.handler(async ({ input, errors }) => {
+        const reviewing = await loading(errors, loaded);
+        await reviewing.markRead(input.reads);
+        return toReview(reviewing);
+      }),
       changes: os.comments.changes.handler(async function* ({ signal }) {
         for await (const _change of changes.subscribe('comments', { signal })) {
           yield {};

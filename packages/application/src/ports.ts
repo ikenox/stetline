@@ -38,7 +38,8 @@ export interface ReviewStore {
   /** The comments of a working tree, in the order they were written, with their replies. */
   comments(worktree: string): Promise<Comment[]>;
   /**
-   * Adds or replaces a comment, without its replies, and records that it was used now. Replies are
+   * Adds or replaces a comment, without its replies and what of them was read (`markRead`), and
+   * records that it was used now. Replies are
    * added with `addReply` only.
    */
   saveComment(worktree: string, comment: Comment, now: number): Promise<void>;
@@ -47,6 +48,12 @@ export interface ReviewStore {
    * processes at once are all kept.
    */
   addReply(worktree: string, id: string, reply: Reply, now: number): Promise<void>;
+  /**
+   * Records that the reviewer has read a comment's replies written up to `upTo`
+   * (REQ-APP-COMMENT-READ), and that the comment was used now. What was read before is kept when
+   * it is later. An unknown ID is ignored.
+   */
+  markRead(worktree: string, id: string, upTo: number, now: number): Promise<void>;
   /** Deletes a comment and its replies. */
   deleteComment(worktree: string, id: string): Promise<void>;
   /** Records that comments were used (displayed on their lines) now. */

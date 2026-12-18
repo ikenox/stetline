@@ -37,7 +37,10 @@ CREATE TABLE IF NOT EXISTS snapshots (
 );
 `;
 
-type StoredComment = Omit<Comment, 'resolved' | 'replies'> & { readonly resolved?: unknown };
+type StoredComment = Omit<Comment, 'resolved' | 'replies' | 'readUpTo'> & {
+  readonly resolved?: unknown;
+  readonly readUpTo?: unknown;
+};
 
 const isStoredComment = (value: unknown): value is StoredComment =>
   typeof value === 'object' &&
@@ -159,16 +162,18 @@ export class SqliteReviewStore implements ReviewStore {
           origin: stored.origin,
           resolved: stored.resolved === true,
           replies: replies.get(stored.id) ?? [],
+          readUpTo: typeof stored.readUpTo === 'number' ? stored.readUpTo : 0,
         })),
     );
   }
 
   /**
    * Fields of a stored comment that this version does not know are kept, for newer versions. The
-   * comment is stored with `state: 'sent'`, which versions that kept unsent drafts require.
+   * comment is stored with `state: 'sent'`, which versions that kept unsent drafts require. What
+   * was read is kept as it is stored, so that a comment read since it was loaded is not set back.
    */
   saveComment(worktree: string, comment: Comment, now: number): Promise<void> {
-    const { replies: _replies, ...stored } = comment;
+    const { replies: _replies, readUpTo: _readUpTo, ...stored } = comment;
     this.#db
       .prepare(
         `INSERT INTO comments (worktree, id, comment, last_used) VALUES (?, ?, ?, ?)
@@ -188,6 +193,18 @@ export class SqliteReviewStore implements ReviewStore {
         .prepare('UPDATE comments SET last_used = ? WHERE worktree = ? AND id = ?')
         .run(now, worktree, id);
     });
+    return Promise.resolve();
+  }
+
+  markRead(worktree: string, id: string, upTo: number, now: number): Promise<void> {
+    this.#db
+      .prepare(
+        `UPDATE comments
+         SET comment = json_set(comment, '$.readUpTo', max(coalesce(json_extract(comment, '$.readUpTo'), 0), ?)),
+             last_used = ?
+         WHERE worktree = ? AND id = ?`,
+      )
+      .run(upTo, now, worktree, id);
     return Promise.resolve();
   }
 

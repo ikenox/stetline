@@ -541,6 +541,39 @@ describe('comments', () => {
     expect((await open()).comments[0]?.resolved).toBe(false);
   });
 
+  test("REQ-APP-COMMENT-READ: a thread with the agent's replies is unread until read up to them, and stays read on opening again", async () => {
+    const session = await open();
+    const id = await comment(session, 'fix');
+    // The reviewer's own comment is not unread.
+    expect(session.comments.map((shown) => shown.unread)).toEqual([false]);
+    await session.reply(id, 'agent', 'Fixed.');
+    const shownAt = session.comments[0]?.replies.at(-1)?.at ?? 0;
+    expect(session.comments.map((shown) => shown.unread)).toEqual([true]);
+    // A reply that arrives after what was shown stays unread once that is read.
+    env.deps.clock.time += 1000;
+    await session.reply(id, 'agent', 'And tested.');
+    await session.markRead([{ id, upTo: shownAt }]);
+    expect(session.comments.map((shown) => shown.unread)).toEqual([true]);
+    await session.markRead([{ id, upTo: shownAt + 1000 }]);
+    expect(session.comments.map((shown) => shown.unread)).toEqual([false]);
+    expect((await open()).comments.map((shown) => shown.unread)).toEqual([false]);
+    // A comment deleted meanwhile is left out.
+    await session.markRead([{ id: 'missing', upTo: shownAt }]);
+  });
+
+  test("REQ-APP-COMMENT-READ: replying to or resolving a thread reads the agent's replies before it", async () => {
+    const session = await open();
+    const replied = await comment(session, 'first');
+    const resolved = await comment(session, 'second');
+    await session.reply(replied, 'agent', 'Done.');
+    await session.reply(resolved, 'agent', 'Done.');
+    env.deps.clock.time += 1000;
+    expect(session.comments.map((shown) => shown.unread)).toEqual([true, true]);
+    await session.reply(replied, 'user', 'Thanks.');
+    await session.resolve(resolved, true);
+    expect((await open()).comments.map((shown) => shown.unread)).toEqual([false, false]);
+  });
+
   test('REQ-APP-COMMENT-ANCHOR: a comment stays on its lines when other lines change', async () => {
     const session = await open();
     await comment(session, 'keep');

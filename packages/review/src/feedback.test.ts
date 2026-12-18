@@ -9,6 +9,7 @@ const comment = (overrides: Partial<Comment['origin']>, body = 'Fix this'): Comm
   body,
   resolved: false,
   replies: [],
+  readUpTo: 0,
   origin: {
     path: 'src/a.ts',
     oldLines: [2, 3],

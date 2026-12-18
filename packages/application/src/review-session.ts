@@ -1,6 +1,12 @@
 import type { DisplayedFile } from '@kaiko/lineage';
 import type { Comment, CommentLocation, Reply, ReplyAuthor } from '@kaiko/review';
-import { createComment, isOnBranch, locateComment } from '@kaiko/review';
+import {
+  createComment,
+  isOnBranch,
+  isUnread,
+  lastAgentReplyAt,
+  locateComment,
+} from '@kaiko/review';
 import { formatComment, formatReply } from '@kaiko/review';
 import type { Progress, Reviewed } from '@kaiko/review';
 import { checkableKeys, markRows, fileProgress, setKeys } from '@kaiko/review';
@@ -20,7 +26,11 @@ export type Dependencies = {
   readonly diffCache?: DiffCache;
 };
 
-export type CommentView = Comment & { readonly location: CommentLocation };
+export type CommentView = Comment & {
+  readonly location: CommentLocation;
+  /** Whether the agent replied after what the reviewer has read (REQ-APP-COMMENT-READ). */
+  readonly unread: boolean;
+};
 
 /** There is no comment with the ID in the working tree. */
 export class CommentNotFoundError extends Error {
@@ -132,6 +142,7 @@ export class ReviewSession {
     return this.#comments.map((comment) => ({
       ...comment,
       location: locateComment(comment, this.#loaded.files),
+      unread: isUnread(comment),
     }));
   }
 
@@ -194,7 +205,10 @@ export class ReviewSession {
     }
   }
 
-  /** REQ-APP-COMMENT-RESOLVE: resolves a comment, or opens it again. */
+  /**
+   * REQ-APP-COMMENT-RESOLVE: resolves a comment, or opens it again. Resolving it reads the replies
+   * shown with it (REQ-APP-COMMENT-READ).
+   */
   async resolve(id: string, resolved: boolean): Promise<void> {
     const comment = this.#comments.find((candidate) => candidate.id === id);
     if (comment === undefined) {
@@ -202,6 +216,22 @@ export class ReviewSession {
     }
     const now = await this.#deps.clock.now();
     await this.#deps.store.saveComment(this.#loaded.worktree, { ...comment, resolved }, now);
+    if (resolved) {
+      await this.#deps.store.markRead(this.#loaded.worktree, id, lastAgentReplyAt(comment), now);
+    }
+    this.#comments = await commentsOf(this.#deps, this.#loaded);
+  }
+
+  /**
+   * REQ-APP-COMMENT-READ: records that the reviewer has read each comment's replies written up to
+   * its `upTo`: the replies the Web UI showed, so that one that arrived since stays unread. A
+   * comment deleted meanwhile is left out.
+   */
+  async markRead(reads: readonly { readonly id: string; readonly upTo: number }[]): Promise<void> {
+    const now = await this.#deps.clock.now();
+    for (const { id, upTo } of reads) {
+      await this.#deps.store.markRead(this.#loaded.worktree, id, upTo, now);
+    }
     this.#comments = await commentsOf(this.#deps, this.#loaded);
   }
 

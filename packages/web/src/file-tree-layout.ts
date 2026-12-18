@@ -41,6 +41,8 @@ export type FileTreeLayout = {
    * toolbar's button for that view does.
    */
   toggleView(view: SidebarView): void;
+  /** Opens the sidebar on a view, whatever it shows now. */
+  show(view: SidebarView): void;
   resize(width: number): void;
 };
 
@@ -77,6 +79,10 @@ export const createFileTreeLayout = (): FileTreeLayout => {
         select(next);
         setOpenKept(true);
       }
+    },
+    show: (next) => {
+      select(next);
+      setOpenKept(true);
     },
     resize: (next) => {
       const clamped = clampWidth(next);
