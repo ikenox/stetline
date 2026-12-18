@@ -173,9 +173,9 @@ describe('server', () => {
     await expect(
       api.comments.add({ revisions, file: 0, first: 0, last: 99, body: 'Why?' }),
     ).rejects.toMatchObject(declared('OUT_OF_RANGE'));
-    await expect(api.comments.resolve({ id: 'missing', resolved: true })).rejects.toMatchObject(
-      declared('COMMENT_NOT_FOUND'),
-    );
+    await expect(
+      api.comments.resolve({ id: 'missing', resolved: true, readUpTo: 0 }),
+    ).rejects.toMatchObject(declared('COMMENT_NOT_FOUND'));
     const unavailable = await startServer({
       cwd: repo.dir,
       spec: { base: 'nothing', target: { kind: 'worktree' } },

@@ -117,19 +117,21 @@ describe('review API', () => {
     expect(server.feedback.take()).toEqual([
       { mode: 'submit', text: expect.stringContaining('Why?') as unknown },
     ]);
-    await api.comments.reply({ id, body: 'Not that' });
+    await api.comments.reply({ id, body: 'Not that', readUpTo: 0 });
     expect(server.feedback.take()).toEqual([
       { mode: 'submit', text: expect.stringContaining('Not that') as unknown },
     ]);
-    await expect(api.comments.reply({ id: 'missing', body: 'x' })).rejects.toMatchObject({
-      code: 'COMMENT_NOT_FOUND',
-    });
+    await expect(
+      api.comments.reply({ id: 'missing', body: 'x', readUpTo: 0 }),
+    ).rejects.toMatchObject({ code: 'COMMENT_NOT_FOUND' });
   });
 
   test('resolves and deletes comments', async () => {
     const added = await api.comments.add({ revisions, file: 0, first: 1, last: 2, body: 'Why?' });
     const id = added.comments[0]?.id ?? '';
-    expect((await api.comments.resolve({ id, resolved: true })).comments[0]?.resolved).toBe(true);
+    expect(
+      (await api.comments.resolve({ id, resolved: true, readUpTo: 0 })).comments[0]?.resolved,
+    ).toBe(true);
     expect((await api.comments.delete({ id })).comments).toEqual([]);
   });
 

@@ -44,6 +44,7 @@ describe('createComment', () => {
       body: 'why?',
       resolved: false,
       replies: [],
+      readUpTo: 0,
       origin: {
         path: 'f',
         oldLines: [1, 2],

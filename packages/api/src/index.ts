@@ -85,6 +85,8 @@ export type Comment = {
   readonly body: string;
   readonly resolved: boolean;
   readonly replies: readonly Reply[];
+  /** Whether the agent replied after what the reviewer has read (REQ-APP-COMMENT-READ). */
+  readonly unread: boolean;
   /**
    * Where the commented rows are now, or `outdated` when they were rewritten, with the file of the
    * path it was written on if that file is in the diff.
@@ -172,6 +174,14 @@ const errors = {
 const onReview = oc.errors({ TARGET_UNAVAILABLE: errors.TARGET_UNAVAILABLE });
 /** A call that names files and rows by number. */
 const onRows = onReview.errors({ STALE: errors.STALE, OUT_OF_RANGE: errors.OUT_OF_RANGE });
+/**
+ * The time of the last of the agent's replies to a comment that the Web UI showed, up to which the
+ * reviewer has read them (REQ-APP-COMMENT-READ).
+ */
+const readUpTo = z.number().int().nonnegative();
+/** The most comments one call reads. */
+const MAX_READS = 1000;
+
 /** A call on a comment by its ID. */
 const onComment = onReview.errors({ COMMENT_NOT_FOUND: errors.COMMENT_NOT_FOUND });
 
@@ -208,10 +218,30 @@ export const contract = {
         z.object({ revisions, file: index, first: index, last: index, body: z.string().min(1) }),
       )
       .output(review),
-    /** Adds a reply of the reviewer's, which is sent to the agent. */
-    reply: onComment.input(z.object({ id: z.string(), body: z.string().min(1) })).output(review),
-    resolve: onComment.input(z.object({ id: z.string(), resolved: z.boolean() })).output(review),
+    /**
+     * Adds a reply of the reviewer's, which is sent to the agent, and reads the agent's replies up to
+     * `readUpTo`.
+     */
+    reply: onComment
+      .input(z.object({ id: z.string(), body: z.string().min(1), readUpTo }))
+      .output(review),
+    /** Resolves a comment or opens it again; resolving it reads the agent's replies up to `readUpTo`. */
+    resolve: onComment
+      .input(z.object({ id: z.string(), resolved: z.boolean(), readUpTo }))
+      .output(review),
     delete: onComment.input(z.object({ id: z.string() })).output(review),
+    /**
+     * Records that the reviewer has read each comment's replies written up to `upTo`: the time of
+     * the last of the agent's replies the Web UI showed (REQ-APP-COMMENT-READ), no further than the
+     * agent's last reply. A comment deleted meanwhile is left out.
+     */
+    read: onReview
+      .input(
+        z.object({
+          reads: z.array(z.object({ id: z.string().max(100), upTo: readUpTo })).max(MAX_READS),
+        }),
+      )
+      .output(review),
   },
   source: {
     /**

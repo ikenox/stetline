@@ -79,7 +79,10 @@ INSERT INTO workspace_comment_replies (workspace, comment_id, reply)
   ORDER BY r.seq;
 `;
 
-type StoredComment = Omit<Comment, 'resolved' | 'replies'> & { readonly resolved?: unknown };
+type StoredComment = Omit<Comment, 'resolved' | 'replies' | 'readUpTo'> & {
+  readonly resolved?: unknown;
+  readonly readUpTo?: unknown;
+};
 
 const isStoredComment = (value: unknown): value is StoredComment =>
   typeof value === 'object' &&
@@ -209,16 +212,18 @@ export class SqliteReviewStore implements ReviewStore {
           origin: stored.origin,
           resolved: stored.resolved === true,
           replies: replies.get(stored.id) ?? [],
+          readUpTo: typeof stored.readUpTo === 'number' ? stored.readUpTo : 0,
         })),
     );
   }
 
   /**
    * Fields of a stored comment that this version does not know are kept, for newer versions. The
-   * comment is stored with `state: 'sent'`, which versions that kept unsent drafts require.
+   * comment is stored with `state: 'sent'`, which versions that kept unsent drafts require. What
+   * was read is kept as it is stored, so that a comment read since it was loaded is not set back.
    */
   saveComment(workspace: string, comment: Comment, now: number): Promise<void> {
-    const { replies: _replies, ...stored } = comment;
+    const { replies: _replies, readUpTo: _readUpTo, ...stored } = comment;
     this.#db
       .prepare(
         `INSERT INTO workspace_comments (workspace, id, comment, last_used) VALUES (?, ?, ?, ?)
@@ -239,6 +244,26 @@ export class SqliteReviewStore implements ReviewStore {
       this.#db
         .prepare('UPDATE workspace_comments SET last_used = ? WHERE workspace = ? AND id = ?')
         .run(now, workspace, id);
+    });
+    return Promise.resolve();
+  }
+
+  markRead(
+    workspace: string,
+    reads: readonly { readonly id: string; readonly upTo: number }[],
+    now: number,
+  ): Promise<void> {
+    const read = this.#db.prepare(
+      `UPDATE workspace_comments
+       SET comment = json_set(comment, '$.readUpTo',
+             max(coalesce(json_extract(comment, '$.readUpTo'), 0), CAST(? AS INTEGER))),
+           last_used = ?
+       WHERE workspace = ? AND id = ?`,
+    );
+    this.#transaction(() => {
+      for (const { id, upTo } of reads) {
+        read.run(upTo, now, workspace, id);
+      }
     });
     return Promise.resolve();
   }

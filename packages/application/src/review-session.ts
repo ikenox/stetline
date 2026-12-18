@@ -1,6 +1,6 @@
 import type { DisplayedFile } from '@kaiko/lineage';
 import type { Comment, CommentLocation, Reply, ReplyAuthor } from '@kaiko/review';
-import { createComment, locateComment } from '@kaiko/review';
+import { createComment, isUnread, lastAgentReplyAt, locateComment } from '@kaiko/review';
 import { formatComment, formatReply } from '@kaiko/review';
 import type { TargetDescription } from '@kaiko/review';
 import type { Progress, Reviewed } from '@kaiko/review';
@@ -21,7 +21,11 @@ export type Dependencies = {
   readonly diffCache?: DiffCache;
 };
 
-export type CommentView = Comment & { readonly location: CommentLocation };
+export type CommentView = Comment & {
+  readonly location: CommentLocation;
+  /** Whether the agent replied after what the reviewer has read (REQ-APP-COMMENT-READ). */
+  readonly unread: boolean;
+};
 
 /** There is no comment with the ID in the workspace. */
 export class CommentNotFoundError extends Error {
@@ -129,6 +133,7 @@ export class ReviewSession {
     return this.#comments.map((comment) => ({
       ...comment,
       location: locateComment(comment, this.#loaded.files),
+      unread: isUnread(comment),
     }));
   }
 
@@ -172,9 +177,15 @@ export class ReviewSession {
 
   /**
    * Adds a reply to a comment of the workspace (REQ-APP-COMMENT-THREAD). The reviewer's replies are sent to the agent; the agent's are not.
-   * Neither resolves the comment.
+   * Neither resolves the comment. The reviewer's reply reads the agent's replies up to `readUpTo`,
+   * those the Web UI showed with the comment (REQ-APP-COMMENT-READ).
    */
-  async reply(id: string, author: ReplyAuthor, body: string): Promise<void> {
+  async reply(
+    id: string,
+    author: ReplyAuthor,
+    body: string,
+    readUpTo: number | null = null,
+  ): Promise<void> {
     const comment = (await this.#deps.store.comments(this.#loaded.workspace)).find(
       (candidate) => candidate.id === id,
     );
@@ -184,21 +195,61 @@ export class ReviewSession {
     const now = await this.#deps.clock.now();
     const reply: Reply = { author, body, at: now };
     await this.#deps.store.addReply(this.#loaded.workspace, id, reply, now);
+    if (readUpTo !== null) {
+      await this.#read([{ id, upTo: readUpTo }], now);
+    }
     this.#comments = await commentsOf(this.#deps, this.#loaded);
     if (author === 'user') {
       await this.#deps.feedback.send(formatReply(this.#target, comment, reply));
     }
   }
 
-  /** REQ-APP-COMMENT-RESOLVE: resolves a comment, or opens it again. */
-  async resolve(id: string, resolved: boolean): Promise<void> {
+  /**
+   * REQ-APP-COMMENT-RESOLVE: resolves a comment, or opens it again. Resolving it reads the agent's
+   * replies up to `readUpTo`, those the Web UI showed with it (REQ-APP-COMMENT-READ).
+   */
+  async resolve(id: string, resolved: boolean, readUpTo: number | null = null): Promise<void> {
     const comment = this.#comments.find((candidate) => candidate.id === id);
     if (comment === undefined) {
       throw new CommentNotFoundError(`there is no comment ${id} in ${this.#loaded.workspace}`);
     }
     const now = await this.#deps.clock.now();
     await this.#deps.store.saveComment(this.#loaded.workspace, { ...comment, resolved }, now);
+    if (resolved && readUpTo !== null) {
+      await this.#read([{ id, upTo: readUpTo }], now);
+    }
     this.#comments = await commentsOf(this.#deps, this.#loaded);
+  }
+
+  /**
+   * REQ-APP-COMMENT-READ: records that the reviewer has read each comment's replies written up to
+   * its `upTo`: the replies the Web UI showed, so that one that arrived since stays unread. A
+   * comment deleted meanwhile is left out.
+   */
+  async markRead(reads: readonly { readonly id: string; readonly upTo: number }[]): Promise<void> {
+    await this.#read(reads, await this.#deps.clock.now());
+    this.#comments = await commentsOf(this.#deps, this.#loaded);
+  }
+
+  /**
+   * Records reads of comments the store has, each no further than the agent's last reply to it, so
+   * that no reply yet to come is taken as read.
+   */
+  async #read(
+    reads: readonly { readonly id: string; readonly upTo: number }[],
+    now: number,
+  ): Promise<void> {
+    const stored = new Map(
+      (await this.#deps.store.comments(this.#loaded.workspace)).map((comment) => [
+        comment.id,
+        comment,
+      ]),
+    );
+    const bounded = reads.flatMap(({ id, upTo }) => {
+      const comment = stored.get(id);
+      return comment === undefined ? [] : [{ id, upTo: Math.min(upTo, lastAgentReplyAt(comment)) }];
+    });
+    await this.#deps.store.markRead(this.#loaded.workspace, bounded, now);
   }
 
   /** REQ-APP-COMMENT-DELETE: deletes a comment with its replies. */

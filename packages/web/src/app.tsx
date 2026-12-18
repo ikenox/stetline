@@ -6,12 +6,14 @@ import { createStore, reconcile } from 'solid-js/store';
 import type { Failure, Result } from './api';
 import { api } from './api';
 import { blockAt } from './block';
-import { CommentsPanel, isInDiff } from './comments-panel';
+import { CommentsPanel, isInDiff, openInList } from './comments-panel';
 import type { CommentRange } from './diff-view';
 import { DiffView, FilePath, Generated, isDone, LineStat, Progress } from './diff-view';
 import { createFileTreeLayout } from './file-tree-layout';
 import type { ThreadActions } from './thread';
-import { jumpToThread, Unresolved } from './thread';
+import { flashReplies, jumpToThread, Unresolved } from './thread';
+import { createNotifications, Toasts } from './toasts';
+import { arrivals, createReadTracker, lastAgentReplyAt } from './unread';
 
 /**
  * What the review shows (REQ-WEB-WORKTREE, REQ-WEB-BASE): the working tree and its branch, or the
@@ -60,6 +62,9 @@ const Place = (props: { readonly review: Review }) => {
     </span>
   );
 };
+
+/** How long after a failed read the threads still seen are read again (REQ-WEB-COMMENT-UNREAD). */
+const READ_RETRY_MS = 5000;
 
 /** How many of the files with change lines are reviewed (REQ-WEB-FOOTER). */
 const filesReviewed = (files: Review['files']): string => {
@@ -144,6 +149,17 @@ export const App = () => {
   const [composing, setComposing] = createSignal<{ readonly file: number } & CommentRange>();
 
   const layout = createFileTreeLayout();
+  /**
+   * The agent's replies seen so far, per thread, and the notifications of those that arrived while
+   * the page was open (REQ-WEB-COMMENT-NOTIFY).
+   */
+  const seenReplies = new Map<string, number>();
+  const notifications = createNotifications();
+  const notifyArrivals = (comments: readonly Comment[]) => {
+    const arrived = arrivals(seenReplies, comments);
+    notifications.notify(arrived);
+    flashReplies(arrived.map(({ comment, reply }) => ({ id: comment.id, at: reply.at })));
+  };
   /** Resizes the file list while its edge is dragged. */
   const startResize = (event: PointerEvent & { readonly currentTarget: HTMLElement }) => {
     event.preventDefault();
@@ -190,18 +206,19 @@ export const App = () => {
   /**
    * Runs a call that returns the review. With `reload`, or when the review's revisions changed
    * (another target, a refresh, a reset), the target's rows may have changed, so loaded rows are
-   * dropped and loaded again.
+   * dropped and loaded again. Returns whether the call succeeded.
    */
   const run = async (
     call: () => Promise<Result<Review>>,
     options: { readonly reload?: boolean } = {},
-  ) => {
+  ): Promise<boolean> => {
     const result = await call();
     if (!result.isSuccess) {
       fail(result);
-      return;
+      return false;
     }
     const next = result.data;
+    notifyArrivals(next.comments);
     const reload = options.reload === true || !sameRevisions(review()?.revisions, next.revisions);
     if (reload) {
       setComposing(undefined);
@@ -220,6 +237,7 @@ export const App = () => {
       }
     }
     setError(undefined);
+    return true;
   };
 
   /** Runs a mark and updates only the rows it changed. */
@@ -230,6 +248,7 @@ export const App = () => {
       return;
     }
     const { review: next, changes } = result.data;
+    notifyArrivals(next.comments);
     setState('review', reconcile(next));
     batch(() => {
       for (const change of changes) {
@@ -362,10 +381,65 @@ export const App = () => {
   const unresolvedIn = (file: number) => commentsOf(file).length;
   const unresolvedCount = () =>
     (review()?.comments ?? []).filter((comment) => !comment.resolved).length;
+  /** The unresolved threads the agent replied to since they were read (REQ-WEB-COMMENT-UNREAD). */
+  const unreadCount = () =>
+    (review()?.comments ?? []).filter((comment) => comment.unread && !comment.resolved).length;
+
+  /**
+   * Threads to read up to the agent's replies they show, sent together once the ones seen at the
+   * same moment are in (REQ-WEB-COMMENT-UNREAD).
+   */
+  const toRead = new Map<string, number>();
+  const readThreads = (comments: readonly Comment[]) => {
+    const first = toRead.size === 0;
+    for (const comment of comments) {
+      toRead.set(comment.id, lastAgentReplyAt(comment));
+    }
+    if (first && toRead.size > 0) {
+      setTimeout(() => {
+        const reads = [...toRead].map(([id, upTo]) => ({ id, upTo }));
+        toRead.clear();
+        void run(() => api.comments.read({ reads })).then((read) => {
+          // Threads still seen are read again a while after a failure.
+          if (!read) {
+            setTimeout(readTracker.recheck, READ_RETRY_MS);
+          }
+        });
+      }, 50);
+    }
+  };
+  const readTracker = createReadTracker((comment) => readThreads([comment]));
+  /** The time of the last of the agent's replies a thread shows. */
+  const shownUpTo = (id: string): number => {
+    const comment = review()?.comments.find((candidate) => candidate.id === id);
+    return comment === undefined ? 0 : lastAgentReplyAt(comment);
+  };
+
   const threadActions: ThreadActions = {
-    onReply: (id, body) => void run(() => api.comments.reply({ id, body })),
-    onResolve: (id, resolved) => void run(() => api.comments.resolve({ id, resolved })),
+    // Replying and resolving read the agent's replies the thread shows (REQ-APP-COMMENT-READ).
+    onReply: (id, body) =>
+      void run(() => api.comments.reply({ id, body, readUpTo: shownUpTo(id) })),
+    onResolve: (id, resolved) =>
+      void run(() => api.comments.resolve({ id, resolved, readUpTo: shownUpTo(id) })),
     onDelete: (id) => void run(() => api.comments.delete({ id })),
+    watchRead: readTracker.watch,
+  };
+
+  /**
+   * Opens the thread of a notification (REQ-WEB-COMMENT-NOTIFY): in the diff when it is shown
+   * there, and otherwise in the comment list.
+   */
+  const openThread = (notified: Comment) => {
+    const comment = review()?.comments.find((candidate) => candidate.id === notified.id);
+    if (comment === undefined) {
+      return;
+    }
+    if (isInDiff(comment)) {
+      goToComment(comment);
+    } else {
+      layout.show('comments');
+      openInList(comment.id);
+    }
   };
   const isRowReviewed = (file: number, row: number) => reviewed[file]?.[row] ?? false;
 
@@ -525,6 +599,16 @@ export const App = () => {
             onClick={() => layout.toggleView('comments')}
           >
             <Unresolved count={unresolvedCount()} always />
+            <Show when={unreadCount() > 0}>
+              <span
+                class="unread"
+                role="img"
+                aria-label={`${unreadCount()} unread ${unreadCount() === 1 ? 'comment' : 'comments'}`}
+                title={`${unreadCount()} unread ${unreadCount() === 1 ? 'comment' : 'comments'}`}
+              >
+                {unreadCount()}
+              </span>
+            </Show>
           </button>
         </div>
         <strong class="brand">Kaiko</strong>
@@ -561,6 +645,9 @@ export const App = () => {
                 <CommentsPanel
                   comments={review()?.comments ?? []}
                   onGo={goToComment}
+                  onReadAll={() =>
+                    readThreads((review()?.comments ?? []).filter((comment) => comment.unread))
+                  }
                   {...threadActions}
                 />
               }
@@ -667,6 +754,7 @@ export const App = () => {
           </Show>
         </div>
       </div>
+      <Toasts notifications={notifications} onOpen={openThread} />
     </div>
   );
 };

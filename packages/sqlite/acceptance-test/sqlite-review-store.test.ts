@@ -12,6 +12,7 @@ const comment = (id: string): Comment => ({
   body: 'b',
   resolved: false,
   replies: [],
+  readUpTo: 0,
   origin: { path: 'a.ts', oldLines: null, newLines: [1, 1], excerpt: [], state: 's' },
 });
 
