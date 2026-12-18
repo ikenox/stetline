@@ -137,7 +137,7 @@ export type ReviewApiOptions = {
    * Watches what a review of local changes is loaded from, calling `onChange` after a change
    * (REQ-SERVER-WATCH). Without it, a review is loaded again only when asked.
    */
-  readonly watch?: (onChange: () => void) => Watcher;
+  readonly watch?: (onChange: () => Promise<void>) => Watcher;
 };
 
 /**
@@ -186,30 +186,13 @@ export const createReviewApi = (deps: Dependencies, options: ReviewApiOptions = 
       // Tried again on the next change.
     }
   };
-  /** The follow under way, and whether a change came while it was. One runs at a time. */
-  let following: Promise<void> | undefined;
-  let changedMeanwhile = false;
-  const onWorkingTreeChange = (): void => {
-    if (following !== undefined) {
-      changedMeanwhile = true;
-      return;
-    }
-    following = (async () => {
-      do {
-        changedMeanwhile = false;
-        await follow();
-      } while (changedMeanwhile);
-    })().finally(() => {
-      following = undefined;
-    });
-  };
 
   /** Makes a session the review shown, watching its working tree while it shows local changes. */
   const show = (session: ReviewSession): ReviewSession => {
     current = session;
     setOutdated(false);
     if (session.spec.kind === 'local') {
-      watcher ??= options.watch?.(onWorkingTreeChange);
+      watcher ??= options.watch?.(follow);
     } else {
       watcher?.close();
       watcher = undefined;

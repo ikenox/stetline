@@ -43,12 +43,14 @@ const gitPath = (name: string): string => name.split(sep).join('/');
  *
  * The OS tells of each change (FSEvents, inotify): nothing is polled. Changes are gathered until
  * the files stay quiet for a while, or at most for a longer while, and `onChange` is called once
- * for them, unless they were all to files the repository ignores. A change told is only a hint:
- * whether the review moved is for `onChange` to tell.
+ * for them, unless they were all to files the repository ignores. One call runs at a time: the
+ * changes that come while it runs are told once it ends. However many files change, then, at most
+ * one call runs and one waits. A change told is only a hint: whether the review moved is for
+ * `onChange` to tell.
  */
 export const watchWorkingTree = (
   directories: WatchedDirectories,
-  onChange: () => void,
+  onChange: () => Promise<void>,
   options: WatchOptions = {},
 ): Watcher => {
   let closed = false;
@@ -60,7 +62,8 @@ export const watchWorkingTree = (
   /** Whether HEAD or a ref changed, or a change that names no file came. */
   let other = false;
 
-  const tell = async (): Promise<void> => {
+  /** Tells the changes gathered, unless they were all to ignored files. */
+  const tellOnce = async (): Promise<void> => {
     const changed = [...paths];
     const refs = other;
     paths = new Set();
@@ -77,7 +80,25 @@ export const watchWorkingTree = (
       }
     }
     if (!closed) {
-      onChange();
+      await onChange().catch(() => undefined);
+    }
+  };
+  /** Whether a call of `onChange` runs, and whether changes were gathered meanwhile. */
+  let running = false;
+  let again = false;
+  const tell = async (): Promise<void> => {
+    if (running) {
+      again = true;
+      return;
+    }
+    running = true;
+    try {
+      do {
+        again = false;
+        await tellOnce();
+      } while (again && !closed);
+    } finally {
+      running = false;
     }
   };
   /** Gathers a change: a file of the working tree, or else HEAD or a ref (`undefined`). */
