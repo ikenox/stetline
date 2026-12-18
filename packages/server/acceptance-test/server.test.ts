@@ -221,6 +221,23 @@ describe('server', () => {
       // A commit of the edit moves HEAD, though the contents stay.
       repo.commit('add b');
       await expect(next(10_000)).resolves.toEqual({ kind: 'target' });
+
+      // Edits that follow one another are loaded once, after they stop.
+      for (const name of ['c', 'd', 'e', 'f', 'g']) {
+        repo.write({ [`${name}.ts`]: [name] });
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+      await expect(next(10_000)).resolves.toEqual({ kind: 'target' });
+      expect((await api.review.get()).files.map((file) => file.path)).toEqual([
+        'a.ts',
+        'b.ts',
+        'c.ts',
+        'd.ts',
+        'e.ts',
+        'f.ts',
+        'g.ts',
+      ]);
+      await expect(next(2_000)).resolves.toBeUndefined();
     } finally {
       controller.abort();
     }
