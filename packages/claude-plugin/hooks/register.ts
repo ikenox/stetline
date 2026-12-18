@@ -74,7 +74,7 @@ const parseOpenArgs = (args: string): OpenArgs | string => {
 
 export const register: Register = (on) => {
   // The plugin has one status line, which two things write: the feedback loop, when a call fails
-  // (`Kaiko: <error>`, kept until the next failure replaces it), and /kaiko, which says what it is
+  // (`Kaiko: <error>`, kept until the loop works again), and /kaiko, which says what it is
   // waiting for until the Web UI opens. /kaiko's line comes first while it runs; once it is done
   // the loop's line, as it is then, comes back, so /kaiko never clears an error the loop reported.
   let loopLine: string | undefined;
@@ -86,35 +86,63 @@ export const register: Register = (on) => {
       name: $.plugin.name,
       description: 'Open Kaiko to review the diff line by line',
     });
-    const connected = await $.mcp.connect(SERVER);
-    if (!connected.isConnected) {
-      $.ui.toast(`Kaiko is not connected: ${connected.message}`);
-      return started;
-    }
+    // Why feedback does not arrive goes in the transcript (REQ-PLUGIN-ERROR), where it stays
+    // without --debug, and on the status line until the loop works again. A failure that
+    // repeats on every turn of the loop is written once.
+    const fail = (error: string) => {
+      const line = `Kaiko: ${error}`;
+      if (line !== loopLine) {
+        $.ui.log(line);
+      }
+      loopLine = line;
+      $.ui.status(commandLine ?? loopLine);
+    };
+    const recover = () => {
+      if (loopLine !== undefined) {
+        $.ui.log('Kaiko: receiving feedback again');
+        loopLine = undefined;
+        $.ui.status(commandLine);
+      }
+    };
     // Waits for feedback from the Web UI (the call returns as soon as some is sent, or empty
     // after the wait) and sends it to the session, which takes it in even in the middle of a
-    // turn; one call at a time.
+    // turn; one call at a time. A server it cannot connect to is tried again on the next turn,
+    // so a server that was slow to start does not leave the session without feedback.
+    let server: string | undefined;
     let waiting = false;
+    const take = async () => {
+      if (server === undefined) {
+        const connected = await $.mcp.connect(SERVER);
+        if (!connected.isConnected) {
+          if (loopLine === undefined) {
+            $.ui.toast(`Kaiko is not connected: ${connected.message}`);
+          }
+          fail(`not connected: ${connected.message}`);
+          return;
+        }
+        server = connected.server;
+      }
+      const result = await $.mcp.call(server, 'kaiko_take_feedback', { wait_seconds: 20 });
+      if (result.isError === true) {
+        fail(`kaiko_take_feedback failed: ${textOf(result)}`);
+        return;
+      }
+      const feedback = feedbackOf(textOf(result));
+      recover();
+      for (const item of feedback) {
+        await $.prompt.submit({ text: item.text });
+      }
+    };
     $.clock.every(1000, () => {
       if (waiting) {
         return;
       }
       waiting = true;
-      void (async () => {
-        try {
-          const result = await $.mcp.call(connected.server, 'kaiko_take_feedback', {
-            wait_seconds: 20,
-          });
-          for (const item of feedbackOf(textOf(result))) {
-            await $.prompt.submit({ text: item.text });
-          }
-        } catch (error) {
-          loopLine = `Kaiko: ${String(error)}`;
-          $.ui.status(commandLine ?? loopLine);
-        } finally {
+      take()
+        .catch((error: unknown) => fail(String(error)))
+        .finally(() => {
           waiting = false;
-        }
-      })();
+        });
     });
     return started;
   });
@@ -175,9 +203,19 @@ export const register: Register = (on) => {
           .call({ tool: 'mcp__ccd_view__show_pane', pane: 'preview' })
           .catch(() => undefined);
         return { text: `Opened Kaiko in the browser pane: ${url}` };
-      } catch {
+      } catch (error) {
+        // Expected outside the desktop app, which alone has the browser pane: written to the
+        // debug log only, in case the pane was there and failed.
+        $.ui.log(`Kaiko: no browser pane: ${String(error)}`, { to: 'debug' });
         stage('opening the default browser…');
-        await $.mcp.call(connected.server, 'kaiko_open', { cwd, ...asked, open_browser: true });
+        const browsed = await $.mcp.call(connected.server, 'kaiko_open', {
+          cwd,
+          ...asked,
+          open_browser: true,
+        });
+        if (browsed.isError === true) {
+          return { text: `Kaiko did not open the browser: ${textOf(browsed)}\nOpen ${url}` };
+        }
         return { text: `Opened Kaiko in the default browser: ${url}` };
       }
     } finally {
