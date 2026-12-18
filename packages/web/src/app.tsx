@@ -3,6 +3,7 @@ import type { Accessor } from 'solid-js';
 import { batch, createEffect, createSignal, For, on, onCleanup, Show } from 'solid-js';
 import { createStore, reconcile } from 'solid-js/store';
 
+import type { Failure, Result } from './api';
 import { api } from './api';
 import { blockAt } from './block';
 import { CommentsPanel, isInDiff } from './comments-panel';
@@ -84,6 +85,11 @@ const keepInViewOnCollapse = (
   );
 };
 
+type Revisions = Review['revisions'];
+
+const sameRevisions = (a: Revisions | undefined, b: Revisions | undefined): boolean =>
+  a !== undefined && b !== undefined && a.old === b.old && a.new === b.new;
+
 export const App = () => {
   // The review without rows, and the rows of the files loaded so far. Both are stores updated in
   // place, so a call redraws only what it changed.
@@ -116,88 +122,124 @@ export const App = () => {
     handle.addEventListener('pointercancel', stop);
   };
 
-  const fail = (thrown: unknown) =>
-    setError(thrown instanceof Error ? thrown.message : String(thrown));
-
   /**
-   * Runs a call that returns the review. With `reload`, the target's rows may have changed
-   * (another target, a refresh, a reset), so loaded rows are dropped and loaded again.
+   * Shows what a failed call means. Every error the contract declares is handled here by its code,
+   * so that one added to the contract does not pass unhandled (REQ-SERVER-ERRORS).
    */
-  const run = async (call: () => Promise<Review>, options: { readonly reload?: boolean } = {}) => {
-    try {
-      const next = await call();
-      if (options.reload === true) {
-        setComposing(undefined);
-        loading.clear();
-        setDiffs(reconcile({}));
-        setReviewed(reconcile({}));
-        setChosen(reconcile({}));
-        setRevealed(reconcile({}));
-      }
-      setState('review', reconcile(next));
-      if (options.reload === true) {
-        // Files already near the view do not cross its edge again: observe them anew to reload.
-        for (const element of sections.keys()) {
-          nearView.unobserve(element);
-          nearView.observe(element);
-        }
-      }
-      setError(undefined);
-    } catch (thrown) {
-      fail(thrown);
+  const fail = (failure: Failure) => {
+    if (!failure.isDefined) {
+      setError(failure.error.message);
+      return;
+    }
+    const { error } = failure;
+    switch (error.code) {
+      case 'STALE':
+        // The review was loaded again since this page read it (REQ-SERVER-STALE): show it as it is.
+        void run(() => api.review.get(), { reload: true });
+        return;
+      case 'COMMENT_NOT_FOUND':
+        // The comment was deleted elsewhere: show the comments as they are.
+        void run(() => api.review.get());
+        return;
+      case 'TARGET_UNAVAILABLE':
+      case 'OUT_OF_RANGE':
+        setError(error.message);
+        return;
     }
   };
 
-  /** Runs a mark and updates only the rows it changed. */
-  const toggle = async (call: () => Promise<ReviewChange>) => {
-    try {
-      const { review: next, changes } = await call();
-      setState('review', reconcile(next));
-      batch(() => {
-        for (const change of changes) {
-          // A mark changes the file's state, which undoes opening or closing it by hand: a file
-          // reviewed again collapses even if it was opened by hand before.
-          setChosen(change.file, undefined);
-          if (reviewed[change.file] === undefined) {
-            continue;
-          }
-          for (let row = change.first; row <= change.last; row++) {
-            setReviewed(change.file, row, change.reviewed);
-          }
-        }
-      });
-      setError(undefined);
-    } catch (thrown) {
-      fail(thrown);
+  /**
+   * Runs a call that returns the review. With `reload`, or when the review's revisions changed
+   * (another target, a refresh, a reset), the target's rows may have changed, so loaded rows are
+   * dropped and loaded again.
+   */
+  const run = async (
+    call: () => Promise<Result<Review>>,
+    options: { readonly reload?: boolean } = {},
+  ) => {
+    const result = await call();
+    if (!result.isSuccess) {
+      fail(result);
+      return;
     }
+    const next = result.data;
+    const reload = options.reload === true || !sameRevisions(review()?.revisions, next.revisions);
+    if (reload) {
+      setComposing(undefined);
+      loading.clear();
+      setDiffs(reconcile({}));
+      setReviewed(reconcile({}));
+      setChosen(reconcile({}));
+      setRevealed(reconcile({}));
+    }
+    setState('review', reconcile(next));
+    if (reload) {
+      // Files already near the view do not cross its edge again: observe them anew to reload.
+      for (const element of sections.keys()) {
+        nearView.unobserve(element);
+        nearView.observe(element);
+      }
+    }
+    setError(undefined);
+  };
+
+  /** Runs a mark and updates only the rows it changed. */
+  const toggle = async (call: () => Promise<Result<ReviewChange>>) => {
+    const result = await call();
+    if (!result.isSuccess) {
+      fail(result);
+      return;
+    }
+    const { review: next, changes } = result.data;
+    setState('review', reconcile(next));
+    batch(() => {
+      for (const change of changes) {
+        // A mark changes the file's state, which undoes opening or closing it by hand: a file
+        // reviewed again collapses even if it was opened by hand before.
+        setChosen(change.file, undefined);
+        if (reviewed[change.file] === undefined) {
+          continue;
+        }
+        for (let row = change.first; row <= change.last; row++) {
+          setReviewed(change.file, row, change.reviewed);
+        }
+      }
+    });
+    setError(undefined);
   };
 
   /** Files whose rows are loaded or on their way, since the review was last loaded. */
   const loading = new Set<number>();
   /** Loads the rows of a file once per review, when it comes near the view. */
   const load = (file: number) => {
-    if (loading.has(file) || review()?.files[file] === undefined || isWithheld(file)) {
+    const revisions = review()?.revisions;
+    if (
+      revisions === undefined ||
+      loading.has(file) ||
+      review()?.files[file] === undefined ||
+      isWithheld(file)
+    ) {
       return;
     }
     loading.add(file);
-    api.review
-      .file({ file })
-      .then((diff) => {
-        if (!loading.has(file)) {
-          return; // The review was loaded again meanwhile.
-        }
-        batch(() => {
-          setReviewed(
-            file,
-            diff.rows.map((row) => row.reviewed),
-          );
-          setDiffs(file, diff);
-        });
-      })
-      .catch((thrown: unknown) => {
+    void api.review.file({ revisions, file }).then((result) => {
+      if (!result.isSuccess) {
         loading.delete(file);
-        fail(thrown);
+        fail(result);
+        return;
+      }
+      const diff = result.data;
+      if (!loading.has(file) || !sameRevisions(review()?.revisions, revisions)) {
+        return; // The review was loaded again meanwhile.
+      }
+      batch(() => {
+        setReviewed(
+          file,
+          diff.rows.map((row) => row.reviewed),
+        );
+        setDiffs(file, diff);
       });
+    });
   };
 
   const sections = new Map<Element, number>();
@@ -317,20 +359,29 @@ export const App = () => {
 
   /** Marks every change line of a file reviewed, or clears them all when all are. */
   const toggleFile = (file: number) => {
-    const summary = review()?.files[file];
-    if (summary === undefined || summary.rowCount === 0) {
+    const shown = review();
+    const summary = shown?.files[file];
+    if (shown === undefined || summary === undefined || summary.rowCount === 0) {
       return;
     }
     const reviewedNow = !isDone(summary);
+    const { revisions } = shown;
     void toggle(() =>
-      api.review.mark({ file, first: 0, last: summary.rowCount - 1, reviewed: reviewedNow }),
+      api.review.mark({
+        revisions,
+        file,
+        first: 0,
+        last: summary.rowCount - 1,
+        reviewed: reviewedNow,
+      }),
     );
   };
 
   /** Clears rows whose change lines are all reviewed, and marks every change line otherwise. */
   const toggleRows = (file: number, first: number, last: number) => {
     const rows = diffs[file]?.rows;
-    if (rows === undefined) {
+    const revisions = review()?.revisions;
+    if (rows === undefined || revisions === undefined) {
       return;
     }
     let allReviewed = true;
@@ -342,7 +393,7 @@ export const App = () => {
       }
     }
     const reviewedNow = !(anyCheckable && allReviewed);
-    void toggle(() => api.review.mark({ file, first, last, reviewed: reviewedNow }));
+    void toggle(() => api.review.mark({ revisions, file, first, last, reviewed: reviewedNow }));
   };
 
   const toggleHunk = (file: number, hunkIndex: number) => {
@@ -381,9 +432,9 @@ export const App = () => {
   // The app server keeps the target it last opened; one with only the uncommitted changes, opened
   // by a Web UI that still offered it, has no way back here, so the branch's changes are opened.
   void run(
-    async () => {
+    async (): Promise<Result<Review>> => {
       const shown = await api.review.get();
-      return shown.target.kind === 'local' && shown.target.mode === 'head'
+      return shown.data?.target.kind === 'local' && shown.data.target.mode === 'head'
         ? api.review.open({ target: BRANCH })
         : shown;
     },
@@ -397,7 +448,12 @@ export const App = () => {
   void (async () => {
     while (!following.signal.aborted) {
       try {
-        const changes = await api.comments.changes(undefined, { signal: following.signal });
+        const { error, data: changes } = await api.comments.changes(undefined, {
+          signal: following.signal,
+        });
+        if (error !== null) {
+          throw error;
+        }
         for await (const _change of changes) {
           await run(() => api.review.get());
         }
@@ -576,10 +632,12 @@ export const App = () => {
                       onCommentCancel={() => setComposing(undefined)}
                       onCommentAdd={(body) => {
                         const range = composing();
-                        if (range !== undefined) {
+                        const revisions = review()?.revisions;
+                        if (range !== undefined && revisions !== undefined) {
                           setComposing(undefined);
                           void run(() =>
                             api.comments.add({
+                              revisions,
                               file: range.file,
                               first: range.first,
                               last: range.last,
