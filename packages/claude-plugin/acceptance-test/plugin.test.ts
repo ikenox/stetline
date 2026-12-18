@@ -167,19 +167,13 @@ test('REQ-PLUGIN-SUBMIT: each piece of feedback is sent to the session as a prom
 
 /** A comment's message, as `formatComment` (packages/review/src/feedback.ts) writes it. */
 const COMMENT = [
-  'Review comment c1 on feature, in the working tree /repo (branch feature). Please address it. When you have addressed it, or to answer it, reply with the kaiko_reply tool (comment_id "c1"). Only the reviewer resolves it.',
-  '',
-  'Reviewed state: the working tree (uncommitted changes)',
-  '',
   '<!-- kaiko-feedback {"kind":"comment","id":"c1","path":"src/a.ts","newLines":[2,3],"oldLines":[2,2],"summary":"Rename **a**."} -->',
-  '## src/a.ts (new L2-L3, old L2)',
-  '',
+  'In `src/a.ts` at lines 2-3 (Kaiko comment c1):',
   '```diff',
   '-const a = 1;',
   '+const a = 2;',
   '+const b = 3;',
   '```',
-  '',
   'Rename **a**.',
   '',
   'It reads as a count.',
@@ -187,11 +181,8 @@ const COMMENT = [
 
 /** A reply's message, as `formatReply` (packages/review/src/feedback.ts) writes it. */
 const REPLY = [
-  'A reply to review comment c2 on feature, in the working tree /repo (branch feature). When you have addressed it, or to answer it, reply with the kaiko_reply tool (comment_id "c2"). Only the reviewer resolves it.',
-  '',
   '<!-- kaiko-feedback {"kind":"reply","id":"c2","path":"src/b.ts","newLines":null,"oldLines":[5,5],"summary":"Never mind, it was not."} -->',
-  '## src/b.ts (old L5)',
-  '',
+  'Reply to Kaiko comment c2 in `src/b.ts` at removed line 5:',
   '> Why remove this?',
   '',
   'Never mind, it was not.',
@@ -231,7 +222,6 @@ test('REQ-PLUGIN-ROW: on the desktop, a comment is a card headed by the file and
         '+const a = 2;',
         '+const b = 3;',
         '```',
-        '',
         'Rename **a**.',
         '',
         'It reads as a count.',

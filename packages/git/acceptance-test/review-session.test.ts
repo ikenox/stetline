@@ -560,44 +560,35 @@ describe('comments', () => {
     expect(env.deps.feedback.sent[1]).not.toContain('first');
   });
 
-  test('REQ-APP-COMMENT-FORMAT: the message names the comment, working tree, branch, file, lines, signs, excerpt, state and comment, and asks for a reply', async () => {
+  test('REQ-APP-COMMENT-FORMAT: the message names the file, the lines and the ID, with the signed excerpt and the comment, and nothing of the target', async () => {
     const head = env.repo.git('rev-parse', 'HEAD');
     const session = await open(commits(head, head));
     const id = await comment(session, 'Why rename these?');
     const message = env.deps.feedback.sent[0] ?? '';
-    expect(message).toContain(`Review comment ${id} `);
-    expect(message).toContain(
-      `in the repository ${env.repo.git('rev-parse', '--show-toplevel')} (branch at-${head.slice(0, 7)})`,
-    );
-    expect(message).toContain('a.ts (new L2-L3, old L2-L3)');
-    expect(message).toContain(['```diff', '-a2', '-a3', '+A2', '+A3', '```'].join('\n'));
-    expect(message).toContain(`commit ${head}`);
-    expect(message).toContain('Why rename these?');
-    expect(message).toContain(`kaiko_reply tool (comment_id "${id}")`);
+    expect(message.split('\n').slice(1)).toEqual([
+      `In \`a.ts\` at lines 2-3 (Kaiko comment ${id}):`,
+      '```diff',
+      '-a2',
+      '-a3',
+      '+A2',
+      '+A3',
+      '```',
+      'Why rename these?',
+    ]);
+    expect(message).not.toContain(env.repo.git('rev-parse', '--show-toplevel'));
+    expect(message).not.toContain(head);
   });
 
-  test('REQ-APP-COMMENT-FORMAT: comments on uncommitted changes name the working tree and its branch', async () => {
-    env.repo.write({ 'a.ts': ['local', ...replace(replace(lines('a', 10), 1, 'A2'), 2, 'A3')] });
-    const session = await open(UNCOMMITTED);
-    const { file, row } = at(session, 'a.ts', 'add', 'local');
-    await session.addComment(file, row, row, 'remove');
-    expect(env.deps.feedback.sent[0]).toContain('the working tree (uncommitted changes)');
-    expect(env.deps.feedback.sent[0]).toContain(
-      `in the working tree ${env.repo.git('rev-parse', '--show-toplevel')} (branch feature)`,
-    );
-  });
-
-  test('REQ-APP-COMMENT-MARKER: a comment and a reply carry a marker, then the heading, then what the reviewer wrote', async () => {
+  test('REQ-APP-COMMENT-MARKER: a comment and a reply start with a marker, then a line naming them, then what the reviewer wrote', async () => {
     const session = await open();
     const id = await comment(session, 'Why rename these?\nThey were fine.');
     await session.reply(id, 'user', 'Keep A3 renamed.');
-    const tail = (message: string | undefined) => {
-      const lines = (message ?? '').split('\n');
-      const at = lines.findIndex((line) => line.startsWith('<!-- kaiko-feedback '));
-      const json = /^<!-- kaiko-feedback (.*) -->$/.exec(lines[at] ?? '')?.[1] ?? 'null';
-      return { marker: JSON.parse(json), after: lines.slice(at + 1) };
+    const parts = (message: string | undefined) => {
+      const [first = '', , ...rest] = (message ?? '').split('\n');
+      const json = /^<!-- kaiko-feedback (.*) -->$/.exec(first)?.[1] ?? 'null';
+      return { marker: JSON.parse(json), after: rest.join('\n') };
     };
-    const sent = tail(env.deps.feedback.sent[0]);
+    const sent = parts(env.deps.feedback.sent[0]);
     expect(sent.marker).toEqual({
       kind: 'comment',
       id,
@@ -606,32 +597,15 @@ describe('comments', () => {
       oldLines: [2, 3],
       summary: 'Why rename these?',
     });
-    expect(sent.after[0]).toBe('## a.ts (new L2-L3, old L2-L3)');
-    expect(sent.after.slice(1).join('\n')).toBe(
-      [
-        '',
-        '```diff',
-        '-a2',
-        '-a3',
-        '+A2',
-        '+A3',
-        '```',
-        '',
-        'Why rename these?',
-        'They were fine.',
-      ].join('\n'),
+    expect(sent.after).toBe(
+      ['```diff', '-a2', '-a3', '+A2', '+A3', '```', 'Why rename these?', 'They were fine.'].join(
+        '\n',
+      ),
     );
-    const replied = tail(env.deps.feedback.sent[1]);
+    const replied = parts(env.deps.feedback.sent[1]);
     expect(replied.marker).toMatchObject({ kind: 'reply', id, summary: 'Keep A3 renamed.' });
-    expect(replied.after.join('\n')).toBe(
-      [
-        '## a.ts (new L2-L3, old L2-L3)',
-        '',
-        '> Why rename these?',
-        '> They were fine.',
-        '',
-        'Keep A3 renamed.',
-      ].join('\n'),
+    expect(replied.after).toBe(
+      ['> Why rename these?', '> They were fine.', '', 'Keep A3 renamed.'].join('\n'),
     );
   });
 
@@ -645,7 +619,7 @@ describe('comments', () => {
       { author: 'user', body: 'Keep A3 renamed.' },
     ]);
     expect(env.deps.feedback.sent).toHaveLength(2);
-    expect(env.deps.feedback.sent[1]).toContain(`A reply to review comment ${id} `);
+    expect(env.deps.feedback.sent[1]).toContain(`Reply to Kaiko comment ${id} `);
     expect(env.deps.feedback.sent[1]).toContain('> Why rename these?');
     expect(env.deps.feedback.sent[1]).toContain('Keep A3 renamed.');
     expect((await open()).comments[0]?.replies).toHaveLength(2);

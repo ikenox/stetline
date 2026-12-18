@@ -525,7 +525,7 @@ describe('Web UI', { timeout: 30_000 }, () => {
     await page.getByRole('button', { name: 'Comment', exact: true }).click();
     await page.getByRole('group', { name: 'Comment thread' }).filter({ hasText: shown }).waitFor();
     const [feedback] = server.feedback.take();
-    return /Review comment (\S+) /.exec(feedback?.text ?? '')?.[1] ?? '';
+    return /\(Kaiko comment (\S+)\):/.exec(feedback?.text ?? '')?.[1] ?? '';
   };
 
   test('REQ-WEB-COMMENT: writes a comment on a range and sends it at once', async () => {

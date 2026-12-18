@@ -2,7 +2,6 @@ import type { DisplayedFile } from '@kaiko/lineage';
 import type { Comment, CommentLocation, Reply, ReplyAuthor } from '@kaiko/review';
 import { createComment, isUnread, lastAgentReplyAt, locateComment } from '@kaiko/review';
 import { formatComment, formatReply } from '@kaiko/review';
-import type { TargetDescription } from '@kaiko/review';
 import type { Progress, Reviewed } from '@kaiko/review';
 import { checkableKeys, markRows, fileProgress, setKeys } from '@kaiko/review';
 
@@ -171,7 +170,7 @@ export class ReviewSession {
     });
     this.#comments = [...this.#comments, comment];
     await this.#deps.store.saveComment(this.#loaded.workspace, comment, now);
-    await this.#deps.feedback.send(formatComment(this.#target, comment));
+    await this.#deps.feedback.send(formatComment(comment));
     return id;
   }
 
@@ -200,7 +199,7 @@ export class ReviewSession {
     }
     this.#comments = await commentsOf(this.#deps, this.#loaded);
     if (author === 'user') {
-      await this.#deps.feedback.send(formatReply(this.#target, comment, reply));
+      await this.#deps.feedback.send(formatReply(comment, reply));
     }
   }
 
@@ -265,17 +264,6 @@ export class ReviewSession {
     this.#reviewed = await this.#deps.store.reviewedKeys();
     this.#comments = await commentsOf(this.#deps, this.#loaded);
     await this.#touchDisplayed(now);
-  }
-
-  get #target(): TargetDescription {
-    const { label, target } = this.#loaded;
-    return {
-      label,
-      place:
-        target.kind === 'branch'
-          ? { kind: 'branch', repository: target.repository, branch: target.branch }
-          : target,
-    };
   }
 
   #file(fileIndex: number): DisplayedFile {

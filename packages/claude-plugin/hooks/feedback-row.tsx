@@ -11,7 +11,7 @@ export type FeedbackMessage = {
   readonly where: string;
   /** The first line of what the reviewer wrote. */
   readonly summary: string;
-  /** What follows the heading, in Markdown: the excerpt and the comment, or the comment and the reply. */
+  /** What follows the line after the marker, in Markdown: the excerpt and the comment, or the comment and the reply. */
   readonly body: string;
 };
 
@@ -51,15 +51,15 @@ const markerOf = (line: string): Record<string, unknown> | undefined => {
 };
 
 /**
- * Reads a message that carries Kaiko's marker, the file's heading right after it; undefined for any
- * other text, which is then drawn as it is. What comes before the marker (the prose for the agent,
- * and any framing the engine put on the row) is not read.
+ * Reads a message that carries Kaiko's marker; undefined for any other text, which is then drawn
+ * as it is. The line after the marker says, for the agent, what the message is and is not read;
+ * neither is anything before the marker, such as the framing the engine put on the row.
  */
 export const parseFeedback = (text: string): FeedbackMessage | undefined => {
   const lines = text.split('\n');
   const at = lines.findIndex((line) => MARKER.test(line));
   const marker = markerOf(lines[at] ?? '');
-  if (marker === undefined || !lines[at + 1]?.startsWith('## ')) {
+  if (marker === undefined || lines[at + 1] === undefined) {
     return undefined;
   }
   const { kind, path, newLines, oldLines, summary } = marker;
