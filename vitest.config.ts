@@ -6,6 +6,7 @@ export default defineConfig({
     // environment differs (e.g. the browser for web).
     projects: ['packages/*', '!packages/claude-plugin', '!packages/claude-plugin-dev', 'scripts'],
     passWithNoTests: true,
+    globalSetup: ['./scripts/vitest-global-setup.ts'],
     coverage: {
       provider: 'v8',
       reporter: ['text'],

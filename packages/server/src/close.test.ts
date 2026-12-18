@@ -6,8 +6,7 @@ const root = join(import.meta.dirname, '../../..');
 
 /**
  * Runs start-and-close.fixture.ts and resolves how its process ended: by itself, or killed after
- * `timeoutMs` because something kept it alive. Vite optimizes dependencies in a directory of the
- * test's own, not in the one a Kaiko in use on this checkout serves them from (web-dev.ts).
+ * `timeoutMs` because something kept it alive.
  */
 const startAndClose = (args: readonly string[], timeoutMs: number) =>
   new Promise<{
@@ -18,13 +17,7 @@ const startAndClose = (args: readonly string[], timeoutMs: number) =>
     const child = spawn(
       join(root, 'node_modules/.bin/tsx'),
       [join(import.meta.dirname, 'start-and-close.fixture.ts'), ...args],
-      {
-        stdio: ['ignore', 'ignore', 'pipe'],
-        env: {
-          ...process.env,
-          KAIKO_VITE_CACHE_DIR: join(root, 'packages/web/node_modules/.vite-test/close'),
-        },
-      },
+      { stdio: ['ignore', 'ignore', 'pipe'] },
     );
     let stderr = '';
     child.stderr.setEncoding('utf8').on('data', (chunk: string) => {

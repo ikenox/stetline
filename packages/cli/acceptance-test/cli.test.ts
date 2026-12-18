@@ -21,15 +21,7 @@ const start = (args: readonly string[]) => {
   const child = spawn(
     join(root, 'node_modules/.bin/tsx'),
     [join(root, 'packages/cli/src/cli.ts'), ...args],
-    {
-      cwd: repo.dir,
-      // With --dev, Vite optimizes dependencies in a directory of the test's own, not in the one a
-      // Kaiko in use on this checkout serves them from (packages/server/src/web-dev.ts).
-      env: {
-        ...process.env,
-        KAIKO_VITE_CACHE_DIR: join(root, 'packages/web/node_modules/.vite-test/cli'),
-      },
-    },
+    { cwd: repo.dir },
   );
   const url = new Promise<string>((resolve, reject) => {
     let output = '';

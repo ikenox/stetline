@@ -20,7 +20,8 @@ export type WebUi = {
  * again there when it finds one more (syntax highlighting imports its themes and engine lazily).
  * Two servers on the same checkout would each replace the other's, and the page of the first would
  * fail to load them (`504 Outdated Optimize Dep`). The tests, which start servers of their own next
- * to a Kaiko in use, name another directory in `KAIKO_VITE_CACHE_DIR`, one for each test.
+ * to a Kaiko in use, name another directory in `KAIKO_VITE_CACHE_DIR`
+ * (scripts/vitest-global-setup.ts).
  */
 export const startWebUi = async (
   webRoot: string,
