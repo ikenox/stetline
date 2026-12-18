@@ -236,6 +236,25 @@ describe('server', () => {
       await expect(outdated()).resolves.toBe(true);
       await expect(next(2_000)).resolves.toBeUndefined();
 
+      // An edit is told even while an ignored file keeps being written, e.g. by a build in watch
+      // mode or a log.
+      await api.review.refresh();
+      await expect(next(10_000)).resolves.toEqual(outdatedChanged);
+      let writing = true;
+      const writes = (async () => {
+        for (let count = 0; writing; count++) {
+          repo.write({ 'build.log': [String(count)] });
+          await new Promise((resolve) => setTimeout(resolve, 100));
+        }
+      })();
+      try {
+        repo.write({ 'h.ts': ['h'] });
+        await expect(next(5_000)).resolves.toEqual(outdatedChanged);
+      } finally {
+        writing = false;
+        await writes;
+      }
+
       // Loaded again when asked: the edits are shown, and the review is current.
       const refreshed = await api.review.refresh();
       expect(refreshed.outdated).toBe(false);
@@ -246,11 +265,12 @@ describe('server', () => {
         'e.ts',
         'f.ts',
         'g.ts',
+        'h.ts',
       ]);
       await expect(next(10_000)).resolves.toEqual(outdatedChanged);
 
       // A commit of the edits moves HEAD, though the contents stay.
-      repo.commit('add c to g');
+      repo.commit('add c to h');
       await expect(next(10_000)).resolves.toEqual(outdatedChanged);
       await expect(outdated()).resolves.toBe(true);
     } finally {

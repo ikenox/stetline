@@ -102,7 +102,10 @@ export const startServer = async (options: ServerOptions): Promise<KaikoServer> 
       clock: { now: () => Promise.resolve(Date.now()) },
       diffCache: new DiffCache(),
     },
-    { watch: (onChange) => watchWorkingTree(directories, onChange) },
+    {
+      watch: (onChange) =>
+        watchWorkingTree(directories, onChange, { ignored: (paths) => local.ignored(paths) }),
+    },
   );
   const rpc = new RPCHandler(api.router);
   const rpcPrefix: `/${string}` = `/${token}/rpc`;

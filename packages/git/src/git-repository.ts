@@ -95,6 +95,22 @@ export class GitRepository implements LocalRepository {
     return { worktree, gitDir, commonDir };
   }
 
+  /** The paths among `paths` (from the working tree's root) that the repository ignores. */
+  async ignored(paths: readonly string[]): Promise<ReadonlySet<string>> {
+    if (paths.length === 0) {
+      return new Set();
+    }
+    // Paths are read and written unquoted, separated by NUL (`-z --stdin`). Exit code 1: none.
+    const result = await this.#run(['check-ignore', '-z', '--stdin'], {
+      cwd: await this.root(),
+      stdin: paths.map((path) => `${path}\0`).join(''),
+    });
+    if (result.exitCode !== 0 && result.exitCode !== 1) {
+      throw new GitCommandError(`git check-ignore failed: ${result.stderr.trim()}`);
+    }
+    return new Set(result.stdout.split('\0').filter((path) => path !== ''));
+  }
+
   /** The directory for Kaiko's data, shared by every working tree of the repository. */
   async dataDirectory(): Promise<string> {
     const common = await this.#git(['rev-parse', '--path-format=absolute', '--git-common-dir']);

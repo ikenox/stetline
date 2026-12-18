@@ -4,6 +4,11 @@ import { join, sep } from 'node:path';
 
 /** How long the files stay quiet before a change is told, in milliseconds. */
 const QUIET_MS = 300;
+/**
+ * How long a change waits at most, in milliseconds: files that never stay quiet (a build in watch
+ * mode, a log) do not keep a change from being told.
+ */
+const MAX_WAIT_MS = 2000;
 
 export type WatchedDirectories = {
   /** The working tree's root. */
@@ -14,40 +19,92 @@ export type WatchedDirectories = {
   readonly commonDir: string;
 };
 
+export type WatchOptions = {
+  /**
+   * The paths among `paths` (from the working tree's root) that the repository ignores. Changes
+   * only to ignored files are not told. Without it, every change is told.
+   */
+  readonly ignored?: (paths: readonly string[]) => Promise<ReadonlySet<string>>;
+};
+
 export type Watcher = { close(): void };
 
 /** Whether `name`, relative to the working tree's root, is in its `.git` (a plain repository's). */
 const inDotGit = (name: string): boolean => name === '.git' || name.startsWith(`.git${sep}`);
 
+/** A path as git names it: relative to the root, separated by slashes. */
+const gitPath = (name: string): string => name.split(sep).join('/');
+
 /**
  * Watches what a review of local changes is loaded from (REQ-SERVER-WATCH): the files of the
  * working tree, its HEAD, and the refs (branches, the remote's branches, packed refs), so that a
  * commit, a switch or a fetch is seen as well as an edit. Kaiko's own writes to the git
- * directories (objects, its index, its snapshot refs and data) are not watched. Calls `onChange`
- * once the files stay quiet for a while after a change. An event is only a hint: it may come for
- * a file that changes nothing shown, such as an ignored one, so whether the review moved is for
- * `onChange` to tell.
+ * directories (objects, its index, its snapshot refs and data) are not watched.
+ *
+ * The OS tells of each change (FSEvents, inotify): nothing is polled. Changes are gathered until
+ * the files stay quiet for a while, or at most for a longer while, and `onChange` is called once
+ * for them, unless they were all to files the repository ignores. A change told is only a hint:
+ * whether the review moved is for `onChange` to tell.
  */
 export const watchWorkingTree = (
   directories: WatchedDirectories,
   onChange: () => void,
+  options: WatchOptions = {},
 ): Watcher => {
+  let closed = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const changed = () => {
-    clearTimeout(timer);
-    timer = setTimeout(onChange, QUIET_MS);
+  /** When the first change gathered came, or undefined when none is. */
+  let since: number | undefined;
+  /** The files of the working tree changed, as git names them. */
+  let paths = new Set<string>();
+  /** Whether HEAD or a ref changed, or a change that names no file came. */
+  let other = false;
+
+  const tell = async (): Promise<void> => {
+    const changed = [...paths];
+    const refs = other;
+    paths = new Set();
+    other = false;
+    since = undefined;
+    if (!refs && options.ignored !== undefined) {
+      try {
+        const ignored = await options.ignored(changed);
+        if (changed.every((path) => ignored.has(path))) {
+          return;
+        }
+      } catch {
+        // Whether they are ignored is unknown: told, for `onChange` to tell.
+      }
+    }
+    if (!closed) {
+      onChange();
+    }
   };
+  /** Gathers a change: a file of the working tree, or else HEAD or a ref (`undefined`). */
+  const changed = (path: string | undefined) => {
+    if (path === undefined) {
+      other = true;
+    } else {
+      paths.add(path);
+    }
+    since ??= Date.now();
+    clearTimeout(timer);
+    const wait = Math.max(0, Math.min(QUIET_MS, since + MAX_WAIT_MS - Date.now()));
+    timer = setTimeout(() => void tell(), wait);
+  };
+
   const watchers: FSWatcher[] = [];
-  /** Watches a directory, telling the changes whose name `relevant` accepts. */
+  /** Watches a directory, gathering the changes whose name `relevant` accepts. */
   const follow = (
     directory: string,
     recursive: boolean,
     relevant: (name: string) => boolean,
+    gathered: (name: string | null) => string | undefined,
   ): void => {
     try {
       const watcher = watch(directory, { recursive }, (_event, name) => {
         if (name === null || relevant(name)) {
-          changed();
+          changed(gathered(name));
         }
       });
       // A watched directory that goes away (e.g. refs/remotes removed) is not fatal.
@@ -58,16 +115,24 @@ export const watchWorkingTree = (
     }
   };
 
-  follow(directories.worktree, true, (name) => !inDotGit(name));
+  const ofWorkingTree = (name: string | null) => (name === null ? undefined : gitPath(name));
+  const ofGit = () => undefined;
+  follow(directories.worktree, true, (name) => !inDotGit(name), ofWorkingTree);
   const headAndPackedRefs = new Set(['HEAD', 'packed-refs']);
-  follow(directories.gitDir, false, (name) => headAndPackedRefs.has(name));
+  follow(directories.gitDir, false, (name) => headAndPackedRefs.has(name), ofGit);
   if (directories.commonDir !== directories.gitDir) {
-    follow(directories.commonDir, false, (name) => name === 'packed-refs');
+    follow(directories.commonDir, false, (name) => name === 'packed-refs', ofGit);
   }
-  follow(join(directories.commonDir, 'refs'), true, (name) => !name.startsWith(`kaiko${sep}`));
+  follow(
+    join(directories.commonDir, 'refs'),
+    true,
+    (name) => !name.startsWith(`kaiko${sep}`),
+    ofGit,
+  );
 
   return {
     close: () => {
+      closed = true;
       clearTimeout(timer);
       for (const watcher of watchers) {
         watcher.close();
