@@ -399,6 +399,19 @@ describe('Web UI', { timeout: 30_000 }, () => {
     await row('add', 'c1').waitFor();
   });
 
+  test('REQ-WEB-OUTDATED: tells that the working tree changed, and shows the edits only when reloaded', async () => {
+    await row('add', 'A2').waitFor();
+    const reload = page.getByRole('button', { name: 'Changed · Reload' });
+    await expect(reload.count()).resolves.toBe(0);
+    repo.write({ 'c.ts': ['c1'] });
+    await reload.waitFor({ timeout: 10_000 });
+    await expect(row('add', 'c1').count()).resolves.toBe(0);
+
+    await reload.click();
+    await row('add', 'c1').waitFor();
+    await expect(reload.count()).resolves.toBe(0);
+  });
+
   test('REQ-WEB-FOOTER: shows how many files are reviewed and leads to the first one left', async () => {
     const footer = page.locator('footer.diffs-footer');
     await expect(footer.textContent()).resolves.toContain('0 / 2 files reviewed');

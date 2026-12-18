@@ -120,6 +120,16 @@ button {
 .toolbar .refresh {
   padding: 2px 8px;
 }
+.toolbar .outdated {
+  /* Stands out from the toolbar, without the alarm of an error (REQ-WEB-OUTDATED). */
+  padding: 2px 10px;
+  border: 1px solid var(--accent);
+  border-radius: 999px;
+  background: var(--accent-tint);
+  color: var(--accent);
+  font-size: 13px;
+  white-space: nowrap;
+}
 .toolbar .files-reviewed {
   color: var(--muted);
   font-size: 13px;

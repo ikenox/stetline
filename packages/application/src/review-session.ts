@@ -10,7 +10,7 @@ import type { DiffCache } from './diff-cache';
 import type { Clock, FeedbackSink, LocalRepository, ReviewStore } from './ports';
 import { prune } from './retention';
 import type { LoadedTarget, TargetPlace, TargetSpec } from './target';
-import { loadTarget } from './target';
+import { loadTarget, targetMoved } from './target';
 
 export type Dependencies = {
   readonly store: ReviewStore;
@@ -256,6 +256,14 @@ export class ReviewSession {
   async deleteComment(id: string): Promise<void> {
     this.#comments = this.#comments.filter((comment) => comment.id !== id);
     await this.#deps.store.deleteComment(this.#loaded.workspace, id);
+  }
+
+  /**
+   * Whether loading the target again would show something else: whether what it was loaded from
+   * moved since (`targetMoved`). Writes and records nothing (REQ-APP-OBSERVE).
+   */
+  moved(): Promise<boolean> {
+    return targetMoved(this.#deps.local, this.#spec, this.#loaded.loadedFrom);
   }
 
   /** Reloads the target, taking a new snapshot for local changes. */

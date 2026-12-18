@@ -80,6 +80,56 @@ export type LoadedTarget = {
   readonly generated: ReadonlySet<string>;
   readonly violations: readonly InvariantViolation[];
   readonly untrackableReason: string | undefined;
+  /** What the target was loaded from, to tell whether it moved since (`targetMoved`). */
+  readonly loadedFrom: LoadedFrom;
+};
+
+/**
+ * What a target was loaded from: while it stays the same, loading the target again shows the
+ * same. The review state and the comments are Kaiko's own data, and are not in it.
+ */
+export type LoadedFrom = {
+  /** The commit the base stood for. */
+  readonly base: string;
+  /** The tip of the target: HEAD of the working tree, or the branch's commit. */
+  readonly head: string;
+  /** The branch checked out in the working tree (null when detached), for a working tree. */
+  readonly branch: string | null;
+  /** The tree of the snapshot of the working tree, for a working tree. */
+  readonly tree: string | null;
+};
+
+/**
+ * Whether what `spec` was loaded from (`from`) moved, so that loading it again would show
+ * something else (REQ-SERVER-WATCH): the base or the branch now stands for another commit, or the
+ * working tree's branch, HEAD or contents changed. A target that cannot be loaded now has moved.
+ * Nothing is written or recorded (REQ-APP-OBSERVE records only what is displayed): the contents
+ * are compared with the snapshot without writing another.
+ */
+export const targetMoved = async (
+  local: LocalRepository,
+  spec: TargetSpec,
+  from: LoadedFrom,
+): Promise<boolean> => {
+  try {
+    if ((await resolveBase(local, spec.base)).commit !== from.base) {
+      return true;
+    }
+    if (spec.target.kind === 'branch') {
+      return (
+        (await resolveBranch(local, await local.root(), spec.target.name)).commit !== from.head
+      );
+    }
+  } catch (error) {
+    if (error instanceof TargetUnavailableError) {
+      return true;
+    }
+    throw error;
+  }
+  if ((await local.branch()) !== from.branch || (await local.head()) !== from.head) {
+    return true;
+  }
+  return from.tree !== null && local.snapshotDiffers(from.tree);
 };
 
 const LOCAL_BRANCH = 'refs/heads/';
@@ -157,15 +207,12 @@ export const loadTarget = async (
   let head: string;
   let target: Target;
   let label: string;
+  let tree: string | null = null;
   if (spec.target.kind === 'worktree') {
     head = await local.head();
     place = { kind: 'worktree', worktree, branch: await local.branch() };
-    const snapshot = await recordSnapshot(
-      deps,
-      worktree,
-      { tree: await local.snapshot(), head },
-      now,
-    );
+    tree = await local.snapshot();
+    const snapshot = await recordSnapshot(deps, worktree, { tree, head }, now);
     target = { kind: 'working-tree', snapshot };
     label = `the changes of the working tree against ${base.name}, including uncommitted changes`;
   } else {
@@ -207,6 +254,12 @@ export const loadTarget = async (
     revisions: { old, new: newTree },
     display,
     graph,
+    loadedFrom: {
+      base: base.commit,
+      head,
+      branch: place.kind === 'worktree' ? place.branch : null,
+      tree,
+    },
   });
   return {
     ...loaded,

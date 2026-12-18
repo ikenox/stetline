@@ -142,7 +142,7 @@ describe('review API', () => {
     const changes = await api.review.changes(undefined, { signal: controller.signal });
     const next = changes.next();
     expect(await server.reply(id, 'Fixed.')).toBe(true);
-    expect(await next).toEqual({ done: false, value: { reopened: false } });
+    expect(await next).toEqual({ done: false, value: { kind: 'comments' } });
     controller.abort();
     expect((await api.review.get()).comments[0]?.replies).toMatchObject([
       { author: 'agent', body: 'Fixed.' },
@@ -187,7 +187,7 @@ describe('review API', () => {
     const changes = await api.review.changes(undefined, { signal: controller.signal });
     const next = changes.next();
     await server.open({ base: 'HEAD', target: { kind: 'worktree' } });
-    expect(await next).toEqual({ done: false, value: { reopened: true } });
+    expect(await next).toEqual({ done: false, value: { kind: 'reopened' } });
     controller.abort();
     const review = await api.review.get();
     expect(review.base.name).toBe('HEAD');

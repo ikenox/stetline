@@ -145,6 +145,8 @@ export interface LocalRepository {
   commits(from: string, to: string): Promise<readonly Commit[]>;
   /** Writes the working tree, untracked files included, as a tree object. */
   snapshot(): Promise<string>;
+  /** Whether a snapshot taken now would differ from the snapshot `tree`, without writing one. */
+  snapshotDiffers(tree: string): Promise<boolean>;
   /** Keeps a snapshot reachable. */
   retain(snapshot: SnapshotRef): Promise<void>;
   release(snapshot: SnapshotRef): Promise<void>;

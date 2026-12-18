@@ -88,6 +88,66 @@ export class GitRepository implements LocalRepository {
       : null;
   }
 
+  /**
+   * The directories of the working tree: its root, its own git directory (which has its HEAD),
+   * and the git directory every working tree of the repository shares (which has the refs). The
+   * two git directories are one but in a linked working tree (`git worktree`).
+   */
+  async directories(): Promise<{
+    readonly worktree: string;
+    readonly gitDir: string;
+    readonly commonDir: string;
+  }> {
+    // One call each, so that a path with a line break in it is read whole; only git's own line
+    // break is taken off.
+    const path = async (option: string) =>
+      (await this.#git(['rev-parse', '--path-format=absolute', option])).replace(/\n$/, '');
+    return {
+      worktree: await path('--show-toplevel'),
+      gitDir: await path('--git-dir'),
+      commonDir: await path('--git-common-dir'),
+    };
+  }
+
+  /**
+   * The paths among `paths` (from the working tree's root) that the repository ignores, or whose
+   * contents git does not track: inside a submodule, or beyond a symbolic link. Run without the
+   * repository's file system monitor (`core.fsmonitor`), which is not needed to tell.
+   */
+  async ignored(paths: readonly string[]): Promise<ReadonlySet<string>> {
+    if (paths.length === 0) {
+      return new Set();
+    }
+    // Paths are read and written unquoted, separated by NUL (`-z --stdin`), and from `./`, so
+    // that a name like `:(top)x` is not read as pathspec magic. Exit code 1: none ignored.
+    const result = await this.#run(
+      ['-c', 'core.fsmonitor=false', 'check-ignore', '-z', '--stdin'],
+      { cwd: await this.root(), stdin: paths.map((path) => `./${path}\0`).join('') },
+    );
+    if (result.exitCode === 0 || result.exitCode === 1) {
+      return new Set(
+        result.stdout
+          .split('\0')
+          .filter((path) => path !== '')
+          .map((path) => path.replace(/^\.\//, '')),
+      );
+    }
+    // One path git does not take (in a submodule, beyond a symbolic link) fails them all: the
+    // paths are asked again in halves, and a path git does not take alone is as good as ignored.
+    if (/^fatal: pathspec .* (?:is in submodule|is beyond a symbolic link)/im.test(result.stderr)) {
+      if (paths.length === 1) {
+        return new Set(paths);
+      }
+      const half = Math.ceil(paths.length / 2);
+      const [first, second] = await Promise.all([
+        this.ignored(paths.slice(0, half)),
+        this.ignored(paths.slice(half)),
+      ]);
+      return new Set([...first, ...second]);
+    }
+    throw new GitCommandError(`git check-ignore failed: ${result.stderr.trim()}`);
+  }
+
   /** The directory for Kaiko's data, shared by every working tree of the repository. */
   async dataDirectory(): Promise<string> {
     const common = await this.#git(['rev-parse', '--path-format=absolute', '--git-common-dir']);
@@ -204,13 +264,51 @@ export class GitRepository implements LocalRepository {
   }
 
   async #snapshot(): Promise<string> {
-    const root = await this.root();
+    const options = await this.#kaikoIndex();
+    await this.#gitWaitingForIndex(['add', '--all', '--', '.'], options);
+    return (await this.#gitWaitingForIndex(['write-tree'], options)).trim();
+  }
+
+  /** Where Kaiko's own index is used from: the root, with `GIT_INDEX_FILE` set to it. */
+  async #kaikoIndex(): Promise<{
+    readonly cwd: string;
+    readonly env: Readonly<Record<string, string>>;
+  }> {
     const indexPath = (
       await this.#git(['rev-parse', '--path-format=absolute', '--git-path', 'kaiko-index'])
     ).trim();
-    const options = { cwd: root, env: { GIT_INDEX_FILE: indexPath } };
-    await this.#gitWaitingForIndex(['add', '--all', '--', '.'], options);
-    return (await this.#gitWaitingForIndex(['write-tree'], options)).trim();
+    return { cwd: await this.root(), env: { GIT_INDEX_FILE: indexPath } };
+  }
+
+  /**
+   * Whether a snapshot taken now would differ from the snapshot `tree`, found without writing any
+   * object: Kaiko's own index is set to `tree` (if another snapshot left it elsewhere), its file
+   * stats refreshed, and asked what `git add --all` would change. Run without the repository's
+   * file system monitor (`core.fsmonitor`), as it runs on each change, unasked.
+   */
+  snapshotDiffers(tree: string): Promise<boolean> {
+    const told = this.#snapshotting.then(() => this.#snapshotDiffers(tree));
+    this.#snapshotting = told.catch(() => undefined);
+    return told;
+  }
+
+  async #snapshotDiffers(tree: string): Promise<boolean> {
+    const options = await this.#kaikoIndex();
+    const git = (args: readonly string[]) =>
+      this.#gitWaitingForIndex(['-c', 'core.fsmonitor=false', ...args], options);
+    if ((await git(['write-tree'])).trim() !== tree) {
+      await git(['read-tree', tree]);
+    }
+    // Exit code 1 says that some files differ; the stats of the others are refreshed all the same,
+    // so that the next look reads only what changed.
+    const refreshed = await this.#run(
+      ['-c', 'core.fsmonitor=false', 'update-index', '-q', '--refresh'],
+      options,
+    );
+    if (refreshed.exitCode !== 0 && refreshed.exitCode !== 1) {
+      throw new GitCommandError(`git update-index --refresh failed: ${refreshed.stderr.trim()}`);
+    }
+    return (await git(['add', '--all', '--dry-run', '--', '.'])).trim() !== '';
   }
 
   async #gitWaitingForIndex(

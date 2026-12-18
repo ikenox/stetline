@@ -88,6 +88,7 @@ const setup = (
       return Promise.resolve(commits);
     },
     snapshot: () => Promise.resolve(TREE),
+    snapshotDiffers: (tree) => Promise.resolve(tree !== TREE),
     retain: () => Promise.resolve(),
     release: () => Promise.resolve(),
     diff: (from, to) => {

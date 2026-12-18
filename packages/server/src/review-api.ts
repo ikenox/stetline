@@ -20,6 +20,8 @@ import type { DisplayedFile, DisplayedHunk } from '@kaiko/lineage';
 import { InvalidRangeError, RowOutOfRangeError } from '@kaiko/review';
 import { EventPublisher, implement } from '@orpc/server';
 
+import type { Watcher } from './working-tree-watcher';
+
 /** The target opened when none was asked for: the working tree against the mainline. */
 export const DEFAULT_SPEC: TargetSpec = { target: { kind: 'worktree' } };
 
@@ -119,7 +121,7 @@ const toComment = (comment: CommentView, files: readonly DisplayedFile[]): Comme
   };
 };
 
-const toReview = (session: ReviewSession): Review => ({
+const toReview = (session: ReviewSession, outdated: boolean): Review => ({
   target: session.target,
   base: session.base,
   label: session.label,
@@ -127,34 +129,111 @@ const toReview = (session: ReviewSession): Review => ({
   files: session.files.map((file, index) => toSummary(session, file, index)),
   comments: session.comments.map((comment) => toComment(comment, session.files)),
   errors: session.errors,
+  outdated,
 });
+
+export type ReviewApiOptions = {
+  /**
+   * Watches what a review is loaded from, calling `onChange` after a change (REQ-SERVER-WATCH).
+   * Without it, a review is loaded again only when asked.
+   */
+  readonly watch?: (onChange: () => Promise<void>) => Watcher;
+  /** Where a failure apart from a call is told, e.g. one while following a change. */
+  readonly log?: (message: string) => void;
+};
 
 /**
  * The API of one app server: one review at a time, of the repository the server was started in;
  * the way to open another target or base on it; and the agent's way to reply to its comments.
  */
-export const createReviewApi = (deps: Dependencies, initial: TargetSpec = DEFAULT_SPEC) => {
+export const createReviewApi = (
+  deps: Dependencies,
+  initial: TargetSpec = DEFAULT_SPEC,
+  options: ReviewApiOptions = {},
+) => {
   let spec = initial;
   let current: ReviewSession | undefined;
   /** Tells open Web UIs that the review changed apart from their own calls. */
-  const changes = new EventPublisher<{ review: { reopened: boolean } }>();
+  const changes = new EventPublisher<{
+    review: { readonly kind: 'comments' | 'reopened' | 'outdated' };
+  }>();
+  /** Watches what the review is loaded from, once one is. */
+  let watcher: Watcher | undefined;
+  /** Whether the API was closed: a review loaded after does not start watching. */
+  let closed = false;
+  /** How many times a review was loaded, so that a look begun before a load is not taken after. */
+  let loads = 0;
 
   const os = implement(contract);
 
-  /** The session, opening the target when none is open yet. */
-  const loaded = async (): Promise<ReviewSession> => {
-    current ??= await ReviewSession.open(deps, spec);
-    return current;
+  /**
+   * Whether the working tree or a branch moved since the review shown was loaded. The review is
+   * not loaded again on its own (REQ-SERVER-WATCH): the reviewer does, when they choose.
+   */
+  let outdated = false;
+  const setOutdated = (next: boolean): void => {
+    if (next !== outdated) {
+      outdated = next;
+      changes.publish('review', { kind: 'outdated' });
+    }
   };
+  /** Notes that the review shown was loaded (again): it is current. */
+  const reloaded = (): void => {
+    loads++;
+    setOutdated(false);
+  };
+  /** The review as the API answers it. */
+  const view = (session: ReviewSession): Review => toReview(session, outdated);
+
+  /**
+   * Tells whether the review shown is outdated after a change, and tells open Web UIs when that
+   * changes (REQ-SERVER-WATCH). An edit undone makes it current again. A failure (e.g. git holds
+   * a lock) is logged and left for the next change, or for a refresh to show.
+   */
+  const follow = async (): Promise<void> => {
+    try {
+      // A look begun before the review was loaded again would compare with what it replaced: it
+      // is looked again.
+      for (;;) {
+        const reviewing = current;
+        const load = loads;
+        if (reviewing === undefined || closed) {
+          return;
+        }
+        const moved = await reviewing.moved();
+        if (load === loads) {
+          setOutdated(moved);
+          return;
+        }
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      options.log?.(`could not tell whether the review is outdated: ${message}`);
+    }
+  };
+
+  /** Makes a session the review shown, and watches what it is loaded from. */
+  const show = (session: ReviewSession): ReviewSession => {
+    current = session;
+    reloaded();
+    if (!closed) {
+      watcher ??= options.watch?.(follow);
+    }
+    return session;
+  };
+
+  /** The session, opening the target when none is open yet. */
+  const loaded = async (): Promise<ReviewSession> =>
+    current ?? show(await ReviewSession.open(deps, spec));
 
   /**
    * Opens a target with its base in place of the current one (REQ-MCP-OPEN), and tells open Web
    * UIs to read it. A target that cannot be shown is thrown, and the current one stays.
    */
   const open = async (next: TargetSpec): Promise<void> => {
-    current = await ReviewSession.open(deps, next);
+    show(await ReviewSession.open(deps, next));
     spec = next;
-    changes.publish('review', { reopened: true });
+    changes.publish('review', { kind: 'reopened' });
   };
 
   /**
@@ -223,7 +302,7 @@ export const createReviewApi = (deps: Dependencies, initial: TargetSpec = DEFAUL
     await inRange(errors, () => apply(reviewing));
     const file = reviewing.files[fileIndex];
     return {
-      review: toReview(reviewing),
+      review: view(reviewing),
       changes: file === undefined ? [] : rowChanges(file, fileIndex, before, reviewing.reviewed),
     };
   };
@@ -242,7 +321,7 @@ export const createReviewApi = (deps: Dependencies, initial: TargetSpec = DEFAUL
       }
       throw error;
     }
-    return toReview(reviewing);
+    return view(reviewing);
   };
 
   /**
@@ -258,17 +337,18 @@ export const createReviewApi = (deps: Dependencies, initial: TargetSpec = DEFAUL
       }
       throw error;
     }
-    changes.publish('review', { reopened: false });
+    changes.publish('review', { kind: 'comments' });
     return true;
   };
 
   const router = os.router({
     review: {
-      get: os.review.get.handler(async ({ errors }) => toReview(await loading(errors, loaded))),
+      get: os.review.get.handler(async ({ errors }) => view(await loading(errors, loaded))),
       refresh: os.review.refresh.handler(async ({ errors }) => {
         const reviewing = await loading(errors, loaded);
         await loading(errors, () => reviewing.refresh());
-        return toReview(reviewing);
+        reloaded();
+        return view(reviewing);
       }),
       file: os.review.file.handler(async ({ input, errors }) => {
         const reviewing = await sessionOf(input.revisions, errors);
@@ -286,7 +366,7 @@ export const createReviewApi = (deps: Dependencies, initial: TargetSpec = DEFAUL
       reset: os.review.reset.handler(async ({ errors }) => {
         const reviewing = await loading(errors, loaded);
         await reviewing.reset();
-        return toReview(reviewing);
+        return view(reviewing);
       }),
       changes: os.review.changes.handler(async function* ({ signal }) {
         for await (const change of changes.subscribe('review', { signal })) {
@@ -300,7 +380,7 @@ export const createReviewApi = (deps: Dependencies, initial: TargetSpec = DEFAUL
         await inRange(errors, () =>
           reviewing.addComment(input.file, input.first, input.last, input.body),
         );
-        return toReview(reviewing);
+        return view(reviewing);
       }),
       reply: os.comments.reply.handler(async ({ input, errors }) =>
         onComment(errors, (reviewing) =>
@@ -318,7 +398,7 @@ export const createReviewApi = (deps: Dependencies, initial: TargetSpec = DEFAUL
       read: os.comments.read.handler(async ({ input, errors }) => {
         const reviewing = await loading(errors, loaded);
         await reviewing.markRead(input.reads);
-        return toReview(reviewing);
+        return view(reviewing);
       }),
     },
     source: {
@@ -328,5 +408,18 @@ export const createReviewApi = (deps: Dependencies, initial: TargetSpec = DEFAUL
     },
   });
 
-  return { router, reply, open };
+  return {
+    router,
+    reply,
+    open,
+    /**
+     * Releases what the API holds apart from the HTTP server, so that closing an app server
+     * leaves nothing behind (close.test.ts). Today that is the watcher of the working tree.
+     */
+    close: (): void => {
+      closed = true;
+      watcher?.close();
+      watcher = undefined;
+    },
+  };
 };

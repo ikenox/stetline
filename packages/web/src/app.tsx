@@ -530,6 +530,9 @@ export const App = () => {
     }
   };
 
+  /** Loads the target again (REQ-WEB-REFRESH). */
+  const refresh = () => void run(() => api.review.refresh(), { reload: true });
+
   const startOrExtendComment = (file: number, row: number, shift: boolean) => {
     const started = composing();
     if (shift && started !== undefined && started.file === file) {
@@ -547,8 +550,9 @@ export const App = () => {
   void run(() => api.review.get(), { reload: true });
 
   // Reads the review again when it changes apart from this page's own calls: when the agent replies
-  // (REQ-WEB-COMMENT-THREAD), or when the target or base is opened anew, whose rows are then loaded
-  // again. A broken stream is opened again after a while.
+  // (REQ-WEB-COMMENT-THREAD); when the target or base is opened anew, whose rows are then loaded
+  // again; or when it became outdated or current again (REQ-WEB-OUTDATED), whose rows stay as they
+  // are. A broken stream is opened again after a while.
   const following = new AbortController();
   onCleanup(() => following.abort());
   void (async () => {
@@ -561,7 +565,7 @@ export const App = () => {
           throw error;
         }
         for await (const change of changes) {
-          await run(() => api.review.get(), { reload: change.reopened });
+          await run(() => api.review.get(), { reload: change.kind === 'reopened' });
         }
       } catch {
         // The server went away or the stream broke: try again below.
@@ -617,10 +621,23 @@ export const App = () => {
           class="refresh"
           aria-label="Refresh"
           title="Refresh"
-          onClick={() => void run(() => api.review.refresh(), { reload: true })}
+          onClick={refresh}
         >
           ↻
         </button>
+        {/* The working tree or a branch moved since the diff was loaded: say so, and leave when to
+            reload to the reviewer, so that what they are reading does not move under them
+            (REQ-WEB-OUTDATED). */}
+        <Show when={review()?.outdated === true}>
+          <button
+            type="button"
+            class="outdated"
+            title="The working tree or a branch changed since this diff was loaded"
+            onClick={refresh}
+          >
+            Changed · Reload
+          </button>
+        </Show>
         <Show when={review()}>
           {(shown) => <span class="files-reviewed">{filesReviewed(shown().files)}</span>}
         </Show>

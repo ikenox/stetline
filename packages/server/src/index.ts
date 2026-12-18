@@ -13,6 +13,7 @@ import { nodeCommandRunner } from './node-command-runner';
 import { createReviewApi } from './review-api';
 import { ensureBuilt, serveBuilt } from './web-built';
 import type { WebUi } from './web-dev';
+import { watchWorkingTree } from './working-tree-watcher';
 
 export { FeedbackQueue } from './feedback-queue';
 export type { Feedback } from './feedback-queue';
@@ -104,6 +105,13 @@ export const startServer = async (options: ServerOptions): Promise<KaikoServer> 
   const local = new GitRepository(nodeCommandRunner, options.cwd);
   const store = SqliteReviewStore.open(join(await local.dataDirectory(), 'kaiko.db'));
   const feedback = options.feedback ?? new FeedbackQueue();
+  // The MCP server speaks on stdout: the app server logs on stderr.
+  const log = (message: string) => process.stderr.write(`kaiko: ${message}\n`);
+  // A repository without a working tree (a bare one) has nothing to watch; it starts all the same.
+  const directories = await local.directories().catch((error: unknown) => {
+    log(`the working tree is not watched: ${error instanceof Error ? error.message : error}`);
+    return undefined;
+  });
   const api = createReviewApi(
     {
       local,
@@ -113,6 +121,18 @@ export const startServer = async (options: ServerOptions): Promise<KaikoServer> 
       diffCache: new DiffCache(),
     },
     options.spec,
+    {
+      ...(directories === undefined
+        ? {}
+        : {
+            watch: (onChange: () => Promise<void>) =>
+              watchWorkingTree(directories, onChange, {
+                ignored: (paths) => local.ignored(paths),
+                log,
+              }),
+          }),
+      log,
+    },
   );
   const rpc = new RPCHandler(api.router);
   const rpcPrefix: `/${string}` = `/${token}/rpc`;
@@ -164,6 +184,7 @@ export const startServer = async (options: ServerOptions): Promise<KaikoServer> 
       webUi.resolve(web);
     } catch (error) {
       webUi.reject(error);
+      api.close();
       await server.close(true);
       store.close();
       throw error;
@@ -175,6 +196,7 @@ export const startServer = async (options: ServerOptions): Promise<KaikoServer> 
     reply: api.reply,
     open: api.open,
     close: async () => {
+      api.close();
       await web?.close();
       await server.close(true);
       store.close();
