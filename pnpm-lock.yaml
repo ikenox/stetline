@@ -116,6 +116,9 @@ importers:
         specifier: 'catalog:'
         version: 4.6.7
     devDependencies:
+      '@kaiko/api':
+        specifier: workspace:*
+        version: link:../api
       '@kaiko/git':
         specifier: workspace:*
         version: link:../git
@@ -125,6 +128,9 @@ importers:
       '@kaiko/server':
         specifier: workspace:*
         version: link:../server
+      '@orpc/client':
+        specifier: ^1.17.0
+        version: 1.17.0
 
   packages/git:
     dependencies:

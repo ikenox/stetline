@@ -14,6 +14,8 @@ const repositoryWith = (content: FileContent) => {
     branch: unused,
     head: unused,
     mainline: unused,
+    commit: unused,
+    ref: unused,
     mergeBase: unused,
     commits: unused,
     snapshot: unused,

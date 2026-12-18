@@ -1,4 +1,7 @@
+import type { ApiClient } from '@kaiko/api';
 import { GitFixture } from '@kaiko/git/test-support';
+import { createORPCClient } from '@orpc/client';
+import { RPCLink } from '@orpc/client/fetch';
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:net';
 import { join } from 'node:path';
@@ -76,5 +79,25 @@ describe('kaiko', () => {
   });
 
   test.todo('REQ-CLI-START: opens the Web UI in the default browser');
-  test.todo('REQ-CLI-START: chooses the target to show with local, local mainline or commits');
+  test('REQ-CLI-START: chooses the base and the target with --base, --worktree and --branch', async () => {
+    repo.commit('base', { 'a.ts': ['a1'] });
+    repo.git('checkout', '--quiet', '-b', 'feature');
+    repo.commit('change', { 'b.ts': ['b1'] });
+    repo.write({ 'c.ts': ['c1'] });
+    const review = async (args: readonly string[]) => {
+      const { child, url } = start(['--no-open', ...args]);
+      try {
+        const api: ApiClient = createORPCClient(new RPCLink({ url: `${await url}rpc` }));
+        return await api.review.get();
+      } finally {
+        child.kill();
+      }
+    };
+    const branch = await review(['--base', 'main', '--branch', 'feature']);
+    expect(branch.target).toMatchObject({ kind: 'branch', branch: 'feature' });
+    expect(branch.files.map((file) => file.path)).toEqual(['b.ts']);
+    const worktree = await review(['--base', 'main', '--worktree', '.']);
+    expect(worktree.target).toMatchObject({ kind: 'worktree', branch: 'feature' });
+    expect(worktree.files.map((file) => file.path)).toEqual(['b.ts', 'c.ts']);
+  });
 });

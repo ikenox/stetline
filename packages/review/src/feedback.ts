@@ -1,12 +1,23 @@
 import type { Comment, Reply } from './comments';
 
-/** A human-readable description of the reviewed target, e.g. a pull request or the working tree. */
+/** A human-readable description of the reviewed target, e.g. a branch or the working tree. */
 export type TargetDescription = {
   readonly label: string;
-  /** The root of the working tree the target was reviewed in. */
-  readonly worktree: string;
-  /** The branch checked out in that working tree, or null when HEAD is detached. */
-  readonly branch: string | null;
+  /** Where the target is: a working tree and its branch, or a branch of a repository. */
+  readonly place:
+    | {
+        readonly kind: 'worktree';
+        /** The root of the working tree. */
+        readonly worktree: string;
+        /** The branch checked out in that working tree, or null when HEAD is detached. */
+        readonly branch: string | null;
+      }
+    | {
+        readonly kind: 'branch';
+        /** The root of the working tree the repository was opened from. */
+        readonly repository: string;
+        readonly branch: string;
+      };
 };
 
 /** The MCP tool an agent replies to a comment with (REQ-MCP-REPLY). */
@@ -25,10 +36,12 @@ const span = (lines: readonly [number, number] | null): string | null => {
 const describeState = (state: string): string =>
   state.startsWith('snapshot:') ? 'the working tree (uncommitted changes)' : `commit ${state}`;
 
-const describeWorktree = (target: TargetDescription): string =>
-  `in the working tree ${target.worktree} (${
-    target.branch === null ? 'detached HEAD' : `branch ${target.branch}`
-  })`;
+const describePlace = ({ place }: TargetDescription): string =>
+  place.kind === 'branch'
+    ? `in the repository ${place.repository} (branch ${place.branch})`
+    : `in the working tree ${place.worktree} (${
+        place.branch === null ? 'detached HEAD' : `branch ${place.branch}`
+      })`;
 
 /** The file and the line ranges on both sides, e.g. `src/a.ts (new L2, old L2-L3)`. */
 const place = (comment: Comment): string => {
@@ -47,12 +60,12 @@ const howToReply = (comment: Comment): string =>
 
 /**
  * Formats a review comment as the message sent for it (REQ-APP-COMMENT-SEND,
- * REQ-APP-COMMENT-FORMAT): its ID, the working tree and its branch, the file, the line ranges on
+ * REQ-APP-COMMENT-FORMAT): its ID, where the target is (the working tree or the repository) and its branch, the file, the line ranges on
  * both sides, the sign of the lines, an excerpt, the reviewed state and the comment itself.
  */
 export const formatComment = (target: TargetDescription, comment: Comment): string =>
   [
-    `Review comment ${comment.id} on ${target.label}, ${describeWorktree(target)}. Please address it.`,
+    `Review comment ${comment.id} on ${target.label}, ${describePlace(target)}. Please address it.`,
     '',
     `## ${place(comment)}`,
     '',
@@ -73,7 +86,7 @@ export const formatComment = (target: TargetDescription, comment: Comment): stri
  */
 export const formatReply = (target: TargetDescription, comment: Comment, reply: Reply): string =>
   [
-    `A reply to review comment ${comment.id} on ${target.label}, ${describeWorktree(target)}.`,
+    `A reply to review comment ${comment.id} on ${target.label}, ${describePlace(target)}.`,
     '',
     `## ${place(comment)}`,
     '',

@@ -23,8 +23,8 @@ export interface CommandRunner {
 
 /**
  * Where the review state is kept. Writes from several processes on the same repository must not
- * lose each other's updates. `worktree` is the working tree's root, for data that belong to one
- * working tree.
+ * lose each other's updates. `workspace` names a workspace (REQ-APP-WORKSPACE), for data that
+ * belong to one; `worktree` is a working tree's root, for data that belong to one working tree.
  */
 export interface ReviewStore {
   /** The review keys marked as reviewed. */
@@ -35,22 +35,22 @@ export interface ReviewStore {
   /** Records that reviewed keys were used (displayed) now. */
   touchReviewed(keys: readonly string[], now: number): Promise<void>;
 
-  /** The comments of a working tree, in the order they were written, with their replies. */
-  comments(worktree: string): Promise<Comment[]>;
+  /** The comments of a workspace, in the order they were written, with their replies. */
+  comments(workspace: string): Promise<Comment[]>;
   /**
    * Adds or replaces a comment, without its replies, and records that it was used now. Replies are
    * added with `addReply` only.
    */
-  saveComment(worktree: string, comment: Comment, now: number): Promise<void>;
+  saveComment(workspace: string, comment: Comment, now: number): Promise<void>;
   /**
    * Adds a reply to a comment, and records that the comment was used now. Replies from several
    * processes at once are all kept.
    */
-  addReply(worktree: string, id: string, reply: Reply, now: number): Promise<void>;
+  addReply(workspace: string, id: string, reply: Reply, now: number): Promise<void>;
   /** Deletes a comment and its replies. */
-  deleteComment(worktree: string, id: string): Promise<void>;
+  deleteComment(workspace: string, id: string): Promise<void>;
   /** Records that comments were used (displayed on their lines) now. */
-  touchComments(worktree: string, ids: readonly string[], now: number): Promise<void>;
+  touchComments(workspace: string, ids: readonly string[], now: number): Promise<void>;
 
   /** Snapshots observed on a working tree, in observation order. */
   snapshots(worktree: string): Promise<SnapshotRecord[]>;
@@ -91,6 +91,23 @@ export type FileContent =
   /** There is no file at the path, or it is not a blob (a directory or a submodule). */
   | { readonly kind: 'missing' };
 
+/** The mainline (REQ-GIT-MAINLINE): the base when none is given. */
+export type Mainline = {
+  /** Its name as configured, e.g. `origin/main`. */
+  readonly name: string;
+  readonly commit: string;
+};
+
+/** What a name stands for as a ref (`git rev-parse --symbolic-full-name`). */
+export type RefLookup =
+  /** The full name of the ref, e.g. `refs/remotes/origin/feature`. */
+  | { readonly kind: 'ref'; readonly ref: string }
+  /** The name matches several refs. */
+  | { readonly kind: 'ambiguous' }
+  /** The name stands for an object but not for a ref, e.g. a SHA. */
+  | { readonly kind: 'not-a-ref' }
+  | { readonly kind: 'missing' };
+
 /** Access to the local git repository. */
 export interface LocalRepository {
   /** The absolute path of the working tree's top-level directory. */
@@ -98,9 +115,14 @@ export interface LocalRepository {
   /** The checked-out branch's short name, or null when HEAD is detached. */
   branch(): Promise<string | null>;
   head(): Promise<string>;
-  /** The commit of the mainline (the remote's default branch). */
-  mainline(): Promise<string>;
-  mergeBase(a: string, b: string): Promise<string>;
+  /** The mainline (the remote's default branch, unless configured). */
+  mainline(): Promise<Mainline>;
+  /** The commit a name stands for, as git resolves it, or null. */
+  commit(name: string): Promise<string | null>;
+  /** The ref a name stands for, as git resolves it. */
+  ref(name: string): Promise<RefLookup>;
+  /** The best common ancestor of two commits, or null when they have none. */
+  mergeBase(a: string, b: string): Promise<string | null>;
   /** Commits reachable from `to` but not from `from`, with their parents. */
   commits(from: string, to: string): Promise<readonly Commit[]>;
   /** Writes the working tree, untracked files included, as a tree object. */

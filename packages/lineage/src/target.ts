@@ -1,27 +1,16 @@
-import type { Commit, SnapshotRecord, SnapshotRef } from './graph';
+import type { SnapshotRecord, SnapshotRef } from './graph';
 import { snapshotId } from './graph';
 
-/** Where the current branch stands. */
-export type Branch = {
-  /** The commit of HEAD. */
-  readonly head: string;
-  /** `merge-base(mainline, HEAD)`. */
-  readonly base: string;
-};
-
 /**
- * What a displayed diff shows. Displaying the working tree observes it, so its target carries the
- * snapshot recorded for that observation.
+ * What a displayed diff shows, against `merge-base(B, H)` where B is the base and H the target's
+ * head (REQ-APP-TARGET-WORKTREE, REQ-APP-TARGET-BRANCH). Displaying the working tree observes it,
+ * so its target carries the snapshot recorded for that observation.
  */
 export type Target =
-  /** The working tree against HEAD, or the branch and the working tree against the mainline. */
-  | {
-      readonly kind: 'working-tree';
-      readonly against: 'head' | 'mainline';
-      readonly snapshot: SnapshotRef;
-    }
-  /** Commits `from ..= to` of the current branch. */
-  | { readonly kind: 'commits'; readonly from: Commit; readonly to: Commit };
+  /** The working tree, with its uncommitted changes. */
+  | { readonly kind: 'working-tree'; readonly snapshot: SnapshotRef }
+  /** A commit: a branch's tip. */
+  | { readonly kind: 'commit'; readonly sha: string };
 
 /** The two ends of a displayed diff. */
 export type DisplayedDiff = {
@@ -34,33 +23,13 @@ export type DisplayedDiff = {
 };
 
 /**
- * The old (O) and new (T) sides of the displayed diff of a target:
- * - the working tree against HEAD: HEAD and the snapshot;
- * - the working tree against the mainline: the merge-base with the mainline and the snapshot;
- * - commits `from ..= to`: the first parent of `from`, and `to`.
+ * The old (O) and new (T) sides of the displayed diff of a target, whose O is `base`
+ * (`merge-base(B, H)`): T is the snapshot of the working tree, or the commit.
  */
-export const displayedDiff = (
-  target: Target,
-  branch: Branch,
-):
-  | { readonly kind: 'ok'; readonly diff: DisplayedDiff }
-  | { readonly kind: 'unavailable'; readonly reason: string } => {
-  if (target.kind === 'working-tree') {
-    return {
-      kind: 'ok',
-      diff: {
-        old: target.against === 'head' ? branch.head : branch.base,
-        newTree: target.snapshot.tree,
-        newState: snapshotId(target.snapshot),
-      },
-    };
-  }
-  const parent = target.from.parents[0];
-  if (parent === undefined) {
-    return { kind: 'unavailable', reason: `commit ${target.from.sha} has no parent` };
-  }
-  return { kind: 'ok', diff: { old: parent, newTree: target.to.sha, newState: target.to.sha } };
-};
+export const displayedDiff = (target: Target, base: string): DisplayedDiff =>
+  target.kind === 'working-tree'
+    ? { old: base, newTree: target.snapshot.tree, newState: snapshotId(target.snapshot) }
+    : { old: base, newTree: target.sha, newState: target.sha };
 
 /**
  * What to do with the working tree observed for display. A snapshot whose contents are the same

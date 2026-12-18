@@ -13,12 +13,42 @@ import type { LocalRepository } from './ports';
 import type { SnapshotDependencies } from './snapshot';
 import { recordSnapshot } from './snapshot';
 
-/** What to review (REQ-APP-TARGET-LOCAL-HEAD, REQ-APP-TARGET-LOCAL-MAINLINE, REQ-APP-TARGET-COMMITS). */
-export type TargetSpec =
-  /** The working tree against HEAD, or the branch and the working tree against the mainline. */
-  | { readonly kind: 'local'; readonly mode: 'head' | 'mainline' }
-  /** Commits `from ..= to` of the current branch, given by their SHAs or SHA prefixes. */
-  | { readonly kind: 'commits'; readonly from: string; readonly to: string };
+/**
+ * What to review: a target against a base (REQ-APP-TARGET-WORKTREE, REQ-APP-TARGET-BRANCH,
+ * REQ-APP-BASE). Names are kept as given and resolved again at each load (REQ-APP-REF-RELOAD).
+ */
+export type TargetSpec = {
+  /** A name git resolves to a commit; the mainline when absent. */
+  readonly base?: string;
+  readonly target: TargetChoice;
+};
+
+export type TargetChoice =
+  /** The working tree of the repository, with its uncommitted changes. */
+  | { readonly kind: 'worktree' }
+  /** A branch, local or remote-tracking, up to its tip; named as git names refs. */
+  | { readonly kind: 'branch'; readonly name: string };
+
+/** The target as loaded: where it is, for showing it and for the comment messages. */
+export type TargetPlace =
+  | {
+      readonly kind: 'worktree';
+      /** The root of the working tree. */
+      readonly worktree: string;
+      /** The branch checked out in the working tree, or null when HEAD is detached. */
+      readonly branch: string | null;
+    }
+  | {
+      readonly kind: 'branch';
+      /** The root of the working tree the repository was opened from. */
+      readonly repository: string;
+      /** The branch's name without the prefix of its kind, e.g. `origin/feature`. */
+      readonly branch: string;
+      /** The full name of the ref, e.g. `refs/remotes/origin/feature`. */
+      readonly ref: string;
+      /** The tip of the branch. */
+      readonly commit: string;
+    };
 
 export class TargetUnavailableError extends Error {
   override readonly name = 'TargetUnavailableError';
@@ -33,10 +63,13 @@ export type TargetDependencies = {
 
 /** A target as displayed: its diff with the review key of every change line. */
 export type LoadedTarget = {
-  /** The working tree's root, which owns comments and snapshots. */
+  /** The root of the working tree the repository was opened from, which owns snapshots. */
   readonly worktree: string;
-  /** The branch checked out in the working tree, or null when HEAD is detached. */
-  readonly branch: string | null;
+  /** The workspace the target belongs to, which owns comments (REQ-APP-WORKSPACE). */
+  readonly workspace: string;
+  readonly target: TargetPlace;
+  /** The base: its name as given (or the mainline's), and the commit it stands for. */
+  readonly base: { readonly name: string; readonly commit: string };
   readonly label: string;
   /** The state ids of the old (O) and new (T) sides of the displayed diff. */
   readonly ends: { readonly old: string; readonly new: string };
@@ -49,10 +82,62 @@ export type LoadedTarget = {
   readonly untrackableReason: string | undefined;
 };
 
+const LOCAL_BRANCH = 'refs/heads/';
+const REMOTE_BRANCH = 'refs/remotes/';
+
 /**
- * Loads a target, recording a snapshot when it displays the working tree. Every target of a
- * repository shares one tracking graph: the commits of the current branch since the mainline, so
- * that the review state is shared between the views (REQ-APP-SHARE-RANGE).
+ * The workspace of a target (REQ-APP-WORKSPACE): the full name of its branch, or the working tree
+ * when HEAD is detached there.
+ */
+export const workspaceOf = (place: TargetPlace): string => {
+  if (place.kind === 'branch') {
+    return place.ref;
+  }
+  return place.branch === null ? `worktree:${place.worktree}` : `${LOCAL_BRANCH}${place.branch}`;
+};
+
+/** The base given by name, or the mainline (REQ-APP-BASE, REQ-APP-BASE-UNKNOWN). */
+const resolveBase = async (
+  local: LocalRepository,
+  name: string | undefined,
+): Promise<{ readonly name: string; readonly commit: string }> => {
+  if (name === undefined) {
+    return local.mainline();
+  }
+  const commit = await local.commit(name);
+  if (commit === null) {
+    throw new TargetUnavailableError(`the base ${name} is not a commit`);
+  }
+  return { name, commit };
+};
+
+/** The branch named by `name`, as git names refs (REQ-APP-TARGET-UNKNOWN). */
+const resolveBranch = async (
+  local: LocalRepository,
+  repository: string,
+  name: string,
+): Promise<TargetPlace & { readonly kind: 'branch' }> => {
+  const lookup = await local.ref(name);
+  if (lookup.kind === 'ambiguous') {
+    throw new TargetUnavailableError(
+      `the branch name ${name} is ambiguous; name the ref in full, e.g. heads/${name} or remotes/${name}`,
+    );
+  }
+  if (lookup.kind !== 'ref') {
+    throw new TargetUnavailableError(`${name} is not a branch`);
+  }
+  const { ref } = lookup;
+  const prefix = [LOCAL_BRANCH, REMOTE_BRANCH].find((kind) => ref.startsWith(kind));
+  const commit = await local.commit(ref);
+  if (prefix === undefined || commit === null) {
+    throw new TargetUnavailableError(`${name} is not a branch, but ${ref}`);
+  }
+  return { kind: 'branch', repository, branch: ref.slice(prefix.length), ref, commit };
+};
+
+/**
+ * Loads a target against its base, recording a snapshot when it displays the working tree. The
+ * tracking graph is the target's commits since it diverged from the base.
  */
 export const loadTarget = async (
   deps: TargetDependencies,
@@ -61,39 +146,38 @@ export const loadTarget = async (
 ): Promise<LoadedTarget> => {
   const { local } = deps;
   const worktree = await local.root();
-  const branch = await local.branch();
-  const head = await local.head();
-  const base = await local.mergeBase(await local.mainline(), head);
-  const commits: readonly Commit[] = await local.commits(base, head);
+  const base = await resolveBase(local, spec.base);
 
+  let place: TargetPlace;
+  let head: string;
   let target: Target;
   let label: string;
-  if (spec.kind === 'local') {
+  if (spec.target.kind === 'worktree') {
+    head = await local.head();
+    place = { kind: 'worktree', worktree, branch: await local.branch() };
     const snapshot = await recordSnapshot(
       deps,
       worktree,
       { tree: await local.snapshot(), head },
       now,
     );
-    target = { kind: 'working-tree', against: spec.mode, snapshot };
-    label =
-      spec.mode === 'head'
-        ? 'the uncommitted changes of the working tree'
-        : 'the changes of the current branch, including uncommitted changes';
+    target = { kind: 'working-tree', snapshot };
+    label = `the changes of the working tree against ${base.name}, including uncommitted changes`;
   } else {
-    const from = commitByPrefix(commits, spec.from);
-    const to = commitByPrefix(commits, spec.to);
-    target = { kind: 'commits', from, to };
-    label =
-      from.sha === to.sha
-        ? `commit ${short(from.sha)}`
-        : `commits ${short(from.sha)}..${short(to.sha)}`;
+    const branch = await resolveBranch(local, worktree, spec.target.name);
+    place = branch;
+    head = branch.commit;
+    target = { kind: 'commit', sha: head };
+    label = `the changes of branch ${branch.branch} against ${base.name}`;
   }
-  const ends = displayedDiff(target, { head, base });
-  if (ends.kind === 'unavailable') {
-    throw new TargetUnavailableError(ends.reason);
+  const mergeBase = await local.mergeBase(base.commit, head);
+  if (mergeBase === null) {
+    throw new TargetUnavailableError(
+      `the base ${base.name} has no common ancestor with the target`,
+    );
   }
-  const { old, newTree, newState } = ends.diff;
+  const commits: readonly Commit[] = await local.commits(mergeBase, head);
+  const { old, newTree, newState } = displayedDiff(target, mergeBase);
 
   const cache = deps.diffCache ?? new DiffCache();
   const diff = (from: string, to: string) => cache.get(from, to, () => local.diff(from, to));
@@ -110,7 +194,9 @@ export const loadTarget = async (
   const display = knownDiff(await local.diff(old, newTree), `${old}..${newTree}`);
   const loaded = finish({
     worktree,
-    branch,
+    workspace: workspaceOf(place),
+    target: place,
+    base,
     label,
     ends: { old, new: newState },
     revisions: { old, new: newTree },
@@ -133,45 +219,17 @@ const knownDiff = (diff: EdgeDiff, what: string): readonly FileDiff[] => {
   return diff.files;
 };
 
-const short = (sha: string) => sha.slice(0, 7);
-
-/** The one commit of the current branch whose SHA starts with `prefix`. */
-const commitByPrefix = (commits: readonly Commit[], prefix: string): Commit => {
-  const matches = commits.filter((commit) => commit.sha.startsWith(prefix.toLowerCase()));
-  const [match] = matches;
-  if (match === undefined || matches.length > 1) {
-    throw new TargetUnavailableError(
-      matches.length > 1
-        ? `${prefix} matches several commits of the current branch`
-        : `${prefix} is not a commit of the current branch since the mainline`,
-    );
-  }
-  return match;
-};
-
-const finish = (params: {
-  readonly worktree: string;
-  readonly branch: string | null;
-  readonly label: string;
-  readonly ends: { readonly old: string; readonly new: string };
-  readonly revisions: { readonly old: string; readonly new: string };
-  readonly display: readonly FileDiff[];
-  readonly graph: Graph;
-}): Omit<LoadedTarget, 'generated'> => {
-  const untrackableReason =
-    params.graph.kind === 'precondition-failed' ? params.graph.reason : undefined;
-  const resolver = new BirthResolver(params.graph.kind === 'ok' ? params.graph.nodes : []);
-  const { files, violations } = buildDisplay(params.display, resolver, params.ends, {
+const finish = (
+  params: Omit<LoadedTarget, 'files' | 'generated' | 'violations' | 'untrackableReason'> & {
+    readonly display: readonly FileDiff[];
+    readonly graph: Graph;
+  },
+): Omit<LoadedTarget, 'generated'> => {
+  const { display, graph, ...rest } = params;
+  const untrackableReason = graph.kind === 'precondition-failed' ? graph.reason : undefined;
+  const resolver = new BirthResolver(graph.kind === 'ok' ? graph.nodes : []);
+  const { files, violations } = buildDisplay(display, resolver, params.ends, {
     untrackable: untrackableReason !== undefined,
   });
-  return {
-    worktree: params.worktree,
-    branch: params.branch,
-    label: params.label,
-    ends: params.ends,
-    revisions: params.revisions,
-    files,
-    violations,
-    untrackableReason,
-  };
+  return { ...rest, files, violations, untrackableReason };
 };

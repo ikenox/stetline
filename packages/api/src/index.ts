@@ -2,14 +2,26 @@ import { eventIterator, oc, type } from '@orpc/contract';
 import type { ContractRouterClient } from '@orpc/contract';
 import { z } from 'zod';
 
-/** What to review. */
-export const targetSchema = z.discriminatedUnion('kind', [
-  /** The working tree against HEAD, or the branch and the working tree against the mainline. */
-  z.object({ kind: z.literal('local'), mode: z.enum(['head', 'mainline']) }),
-  /** Commits `from ..= to` of the current branch, by SHA or SHA prefix. */
-  z.object({ kind: z.literal('commits'), from: z.string().min(1), to: z.string().min(1) }),
-]);
-export type Target = z.infer<typeof targetSchema>;
+/** What is reviewed: a working tree, or a branch of the repository. */
+export type Target =
+  | {
+      readonly kind: 'worktree';
+      /** The root of the working tree. */
+      readonly worktree: string;
+      /** The branch checked out in the working tree, or null when HEAD is detached. */
+      readonly branch: string | null;
+    }
+  | {
+      readonly kind: 'branch';
+      /** The root of the working tree the repository was opened from. */
+      readonly repository: string;
+      /** The branch's name without the prefix of its kind, e.g. `origin/feature`. */
+      readonly branch: string;
+      /** The full name of the ref, e.g. `refs/remotes/origin/feature`. */
+      readonly ref: string;
+      /** The tip of the branch. */
+      readonly commit: string;
+    };
 
 export type Row = {
   readonly kind: 'context' | 'add' | 'del';
@@ -107,11 +119,9 @@ export type Source =
  */
 export type Review = {
   readonly target: Target;
+  /** The base: its name as given, or the mainline's, and the commit it stands for. */
+  readonly base: { readonly name: string; readonly commit: string };
   readonly label: string;
-  /** The root of the working tree under review. */
-  readonly worktree: string;
-  /** The branch checked out in the working tree, or null when HEAD is detached. */
-  readonly branch: string | null;
   /**
    * The commits or trees the diff is between, by full object name: a file's old side is
    * `oldPath` of `old`, its new side `newPath` of `new`.
@@ -134,7 +144,7 @@ const index = z.number().int().nonnegative();
 const objectName = z.string().regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/);
 
 const base = oc.errors({
-  /** The target cannot be shown, e.g. the mainline is unknown or a commit is not on the branch. */
+  /** The target cannot be shown, e.g. the mainline is unknown or a branch does not exist. */
   TARGET_UNAVAILABLE: {},
 });
 
@@ -146,7 +156,6 @@ const base = oc.errors({
 export const contract = {
   review: {
     get: base.output(review),
-    open: base.input(z.object({ target: targetSchema })).output(review),
     refresh: base.output(review),
     /** The rows of one file of the review. */
     file: base.input(z.object({ file: index })).output(fileDiff),
@@ -159,6 +168,12 @@ export const contract = {
       )
       .output(change),
     reset: base.output(review),
+    /**
+     * An event each time the review changes apart from the Web UI's own calls, to read it again:
+     * `reopened` when the target or the base was opened anew (its rows may have changed), else
+     * only the comments changed, e.g. when the agent replied.
+     */
+    changes: oc.output(eventIterator(z.object({ reopened: z.boolean() }))),
   },
   comments: {
     add: base
@@ -168,11 +183,6 @@ export const contract = {
     reply: base.input(z.object({ id: z.string(), body: z.string().min(1) })).output(review),
     resolve: base.input(z.object({ id: z.string(), resolved: z.boolean() })).output(review),
     delete: base.input(z.object({ id: z.string() })).output(review),
-    /**
-     * An event each time the comments change apart from the Web UI's own calls, e.g. when the agent
-     * replies; the review is then to be read again.
-     */
-    changes: oc.output(eventIterator(z.object({}))),
   },
   source: {
     /**

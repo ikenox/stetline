@@ -72,10 +72,10 @@ const start = ($: Engine) =>
   $.session.start({ cwd: '/repo', surface: 'desktop', isInteractive: true });
 
 /** /kaiko, typed by the person in the desktop app. */
-const runKaiko = ($: Engine) =>
+const runKaiko = ($: Engine, args = '') =>
   $.command.run({
     command: 'kaiko',
-    args: '',
+    args,
     origin: { kind: 'composer' },
     presentation: { isFullscreen: false, columns: 120 },
   });
@@ -120,6 +120,26 @@ test('REQ-PLUGIN-OPEN: /kaiko leaves the error the feedback loop put on the stat
   await runKaiko($);
   expect(seen.statuses.at(-2)).toBe('Kaiko: opening the browser pane…');
   expect(seen.statuses.at(-1)).toBe(error);
+});
+
+test('REQ-PLUGIN-OPEN: /kaiko passes the base and the target it was given to kaiko_open', async ($, on) => {
+  const seen = engine(on, { browserPane: true });
+  await start($);
+  await runKaiko($, '--base origin/main --branch=origin/feature');
+  await runKaiko($, '--worktree "../my tree"');
+  expect(seen.calls.filter((call) => call.tool === 'kaiko_open')).toEqual([
+    { tool: 'kaiko_open', args: { cwd: '/repo', base: 'origin/main', branch: 'origin/feature' } },
+    { tool: 'kaiko_open', args: { cwd: '/repo', worktree: '../my tree' } },
+  ]);
+});
+
+test('REQ-PLUGIN-OPEN: /kaiko reports arguments it cannot read, without opening', async ($, on) => {
+  const seen = engine(on, { browserPane: true });
+  await start($);
+  for (const args of ['main', '--base', '--worktree . --branch feature']) {
+    expect(JSON.stringify(await runKaiko($, args))).toContain('Kaiko did not open');
+  }
+  expect(seen.calls.filter((call) => call.tool === 'kaiko_open')).toEqual([]);
 });
 
 test('REQ-PLUGIN-WORKTREE: /kaiko shows the working tree the session works in', async ($, on) => {

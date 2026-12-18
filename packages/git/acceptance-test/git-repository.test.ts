@@ -20,7 +20,7 @@ describe('GitRepository', () => {
   test('REQ-GIT-MAINLINE: mainline is the remote default branch', async () => {
     const sha = repo.commit('one', { 'a.ts': ['a'] });
     repo.setMainline(sha);
-    expect(await git.mainline()).toBe(sha);
+    expect(await git.mainline()).toEqual({ name: 'origin/main', commit: sha });
   });
 
   test('REQ-GIT-MAINLINE: mainline prefers kaiko.mainline from the configuration', async () => {
@@ -28,7 +28,7 @@ describe('GitRepository', () => {
     repo.setMainline(repo.commit('two', { 'a.ts': ['b'] }));
     repo.git('branch', 'trunk', first);
     repo.git('config', 'kaiko.mainline', 'trunk');
-    expect(await git.mainline()).toBe(first);
+    expect(await git.mainline()).toEqual({ name: 'trunk', commit: first });
   });
 
   test('REQ-GIT-MAINLINE: mainline is never guessed when unknown', async () => {

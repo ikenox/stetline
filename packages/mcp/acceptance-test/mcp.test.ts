@@ -44,7 +44,9 @@ afterAll(async () => {
   repo.dispose();
 });
 
-const openUrl = async (args: { cwd?: string } = {}): Promise<string> => {
+type OpenArgs = { cwd?: string; worktree?: string; branch?: string; base?: string };
+
+const openUrl = async (args: OpenArgs = {}): Promise<string> => {
   const result = await client.callTool({ name: 'kaiko_open', arguments: args });
   const [first] = Array.isArray(result.content) ? result.content : [];
   if (
@@ -72,16 +74,54 @@ describe("Kaiko's MCP server", () => {
     expect(await openUrl({ cwd: root })).toBe(url);
     const api: ApiClient = createORPCClient(new RPCLink({ url: `${url}rpc` }));
     const review = await api.review.get();
-    expect(review).toMatchObject({ worktree: root, branch: 'other' });
+    expect(review.target).toEqual({ kind: 'worktree', worktree: root, branch: 'other' });
     expect(review.files.map((file) => file.path)).toEqual(['b.ts']);
   });
 
   test('REQ-MCP-OPEN: without a directory, shows the working tree the server was started in', async () => {
     const api: ApiClient = createORPCClient(new RPCLink({ url: `${await openUrl()}rpc` }));
-    expect(await api.review.get()).toMatchObject({
+    expect((await api.review.get()).target).toEqual({
+      kind: 'worktree',
       worktree: repo.git('rev-parse', '--show-toplevel'),
       branch: 'feature',
     });
+  });
+
+  test('REQ-MCP-OPEN: shows the working tree given by worktree, relative to cwd', async () => {
+    const api: ApiClient = createORPCClient(
+      new RPCLink({
+        url: `${await openUrl({ cwd: repo.dir, worktree: `../${other.split('/').at(-1)}` })}rpc`,
+      }),
+    );
+    expect((await api.review.get()).target).toMatchObject({ kind: 'worktree', branch: 'other' });
+  });
+
+  test("REQ-MCP-OPEN: shows a branch of cwd's repository given by branch", async () => {
+    const url = await openUrl({ cwd: other, branch: 'feature' });
+    expect(url).not.toBe(await openUrl({ cwd: other }));
+    const api: ApiClient = createORPCClient(new RPCLink({ url: `${url}rpc` }));
+    const review = await api.review.get();
+    expect(review.target).toMatchObject({ kind: 'branch', branch: 'feature' });
+    expect(review.files.map((file) => file.path)).toEqual(['a.ts']);
+  });
+
+  test('REQ-MCP-OPEN: opening a target again with another base changes the open Web UI', async () => {
+    const url = await openUrl({ cwd: other, base: 'other' });
+    const api: ApiClient = createORPCClient(new RPCLink({ url: `${url}rpc` }));
+    expect((await api.review.get()).base.name).toBe('other');
+    expect(await openUrl({ cwd: other })).toBe(url);
+    expect((await api.review.get()).base.name).toBe('origin/main');
+  });
+
+  test('REQ-MCP-OPEN: reports both worktree and branch, and a target that cannot be shown', async () => {
+    const both = await client.callTool({
+      name: 'kaiko_open',
+      arguments: { worktree: '.', branch: 'feature' },
+    });
+    expect(both.isError).toBe(true);
+    const missing = await client.callTool({ name: 'kaiko_open', arguments: { branch: 'nothing' } });
+    expect(missing).toMatchObject({ isError: true });
+    expect(JSON.stringify(missing.content)).toContain('nothing is not a branch');
   });
 
   test('kaiko_take_feedback hands over feedback from every working tree opened', async () => {
@@ -153,7 +193,7 @@ describe("Kaiko's MCP server", () => {
     expect(result.isError).toBe(true);
   });
 
-  test.todo('REQ-MCP-OPEN: chooses the target to show and opens the default browser on request');
+  test.todo('REQ-MCP-OPEN: opens the default browser on request');
   test.todo(
     'REQ-MCP-COMMENTS: returns the comments with their places, excerpts, replies and whether they are resolved',
   );
@@ -214,7 +254,7 @@ describe("Kaiko's MCP server, when its code changes", () => {
       expect(await open()).toContain(url);
       const api: ApiClient = createORPCClient(new RPCLink({ url: `${url}rpc` }));
       await expect
-        .poll(async () => (await api.review.get()).branch, { timeout: 10_000 })
+        .poll(async () => (await api.review.get()).target.branch, { timeout: 10_000 })
         .toBe('feature');
     } finally {
       await reloading.close();

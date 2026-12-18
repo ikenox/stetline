@@ -39,7 +39,7 @@ describe('reviewed keys', () => {
 });
 
 describe('comments', () => {
-  test('saves, replaces, lists in order and deletes per working tree', async () => {
+  test('saves, replaces, lists in order and deletes per workspace', async () => {
     await store.saveComment('/w', comment('1'), 1);
     await store.saveComment('/w', comment('2'), 1);
     await store.saveComment('/other', comment('3'), 1);

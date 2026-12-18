@@ -1,5 +1,5 @@
 import { FeedbackQueue } from '@kaiko/server';
-import type { KaikoServer, ServeOptions } from '@kaiko/server';
+import type { KaikoServer, ServeOptions, TargetSpec } from '@kaiko/server';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { RegisteredTool } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
@@ -26,8 +26,11 @@ export type McpOptions = {
   readonly loader: McpLoader;
 };
 
-/** The app server of one working tree, and how it serves, kept to start it again. */
-type App = { server: Promise<KaikoServer>; serve: ServeOptions };
+/**
+ * The app server of one target, how it serves and what it shows, kept to start it again: its
+ * working tree's root, where it was started from, and the spec it was last opened with.
+ */
+type App = { server: Promise<KaikoServer>; serve: ServeOptions; root: string; spec: TargetSpec };
 
 /** The port and token of a server's URL, to start it again at the same URL. */
 const addressOf = (url: string): ServeOptions => {
@@ -37,15 +40,24 @@ const addressOf = (url: string): ServeOptions => {
 
 const sleep = (ms: number) => new Promise((resolveSleep) => setTimeout(resolveSleep, ms));
 
+const git = async (cwd: string, ...args: string[]): Promise<string> =>
+  (await promisify(execFile)('git', args, { cwd })).stdout.trim();
+
 /** The top-level directory of the working tree that contains `cwd`. */
-const worktreeRoot = async (cwd: string): Promise<string> => {
-  const { stdout } = await promisify(execFile)('git', ['rev-parse', '--show-toplevel'], { cwd });
-  return stdout.trim();
-};
+const worktreeRoot = (cwd: string): Promise<string> => git(cwd, 'rev-parse', '--show-toplevel');
 
 /**
- * Serves Kaiko's tools over MCP on `transport`, with one app server per working tree that
- * `kaiko_open` was asked for, until the transport closes.
+ * Which app server shows a target: one per working tree, and one per branch of a repository, as
+ * it was named.
+ */
+const appKey = async (root: string, spec: TargetSpec): Promise<string> =>
+  spec.target.kind === 'worktree'
+    ? `worktree:${root}`
+    : `branch:${await git(root, 'rev-parse', '--path-format=absolute', '--git-common-dir')}:${spec.target.name}`;
+
+/**
+ * Serves Kaiko's tools over MCP on `transport`, with one app server per target (a working tree,
+ * or a branch of a repository) that `kaiko_open` was asked for, until the transport closes.
  *
  * One MCP server belongs to one agent session, so every app server sends its feedback into the
  * one queue that `kaiko_take_feedback` reads.
@@ -61,14 +73,26 @@ export const serveMcp = async (transport: Transport, options: McpOptions): Promi
   const loader = options.loader;
 
   /**
-   * Starts the app server of `root`. Right after an app server is closed, its port may still be
-   * taken for a moment; a start at a given port waits for it a little.
+   * Starts the app server of `root` showing `spec`, which is opened at once so that a target that
+   * cannot be shown is reported. Right after an app server is closed, its port may still be taken
+   * for a moment; a start at a given port waits for it a little.
    */
-  const start = async (root: string, serve: ServeOptions): Promise<KaikoServer> => {
+  const start = async (
+    root: string,
+    serve: ServeOptions,
+    spec: TargetSpec,
+  ): Promise<KaikoServer> => {
     for (let attempt = 0; ; attempt++) {
       try {
         const { startServer } = await loader.load();
-        return await startServer({ cwd: root, feedback, serve });
+        const server = await startServer({ cwd: root, feedback, serve });
+        try {
+          await server.open(spec);
+        } catch (error) {
+          await server.close();
+          throw error;
+        }
+        return server;
       } catch (error) {
         if (serve.port === undefined || attempt >= 20 || !String(error).includes('EADDRINUSE')) {
           throw error;
@@ -78,14 +102,23 @@ export const serveMcp = async (transport: Transport, options: McpOptions): Promi
     }
   };
 
-  const appFor = async (cwd: string): Promise<KaikoServer> => {
-    const root = await worktreeRoot(cwd);
-    const app = apps.get(root);
+  const appFor = async (dir: string, spec: TargetSpec): Promise<KaikoServer> => {
+    const root = await worktreeRoot(dir);
+    const key = await appKey(root, spec);
+    const app = apps.get(key);
     if (app !== undefined) {
-      return app.server;
+      const server = await app.server;
+      await server.open(spec);
+      app.spec = spec;
+      return server;
     }
-    const started: App = { server: start(root, options.serve), serve: options.serve };
-    apps.set(root, started);
+    const started: App = {
+      server: start(root, options.serve, spec),
+      serve: options.serve,
+      root,
+      spec,
+    };
+    apps.set(key, started);
     try {
       const server = await started.server;
       // Started again after a change, it keeps its URL, so that an open page finds it again.
@@ -93,7 +126,7 @@ export const serveMcp = async (transport: Transport, options: McpOptions): Promi
       return server;
     } catch (error) {
       // A failed start is not kept, so that a later call can try again.
-      apps.delete(root);
+      apps.delete(key);
       throw error;
     }
   };
@@ -123,11 +156,11 @@ export const serveMcp = async (transport: Transport, options: McpOptions): Promi
       // Code that does not load keeps the tools as they were, until the next change.
     }
     await Promise.allSettled(
-      [...apps].map(async ([root, app]) => {
+      [...apps.values()].map(async (app) => {
         const old = app.server;
         app.server = (async () => {
           await (await old.catch(() => undefined))?.close();
-          return start(root, app.serve);
+          return start(app.root, app.serve, app.spec);
         })();
         await app.server;
       }),

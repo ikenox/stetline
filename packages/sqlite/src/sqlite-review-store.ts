@@ -28,6 +28,22 @@ CREATE TABLE IF NOT EXISTS comment_replies (
   reply TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS comment_replies_by_comment ON comment_replies (worktree, comment_id);
+CREATE TABLE IF NOT EXISTS workspace_comments (
+  workspace TEXT NOT NULL,
+  id TEXT NOT NULL,
+  comment TEXT NOT NULL,
+  last_used INTEGER NOT NULL,
+  PRIMARY KEY (workspace, id)
+);
+CREATE TABLE IF NOT EXISTS workspace_comment_replies (
+  seq INTEGER PRIMARY KEY AUTOINCREMENT,
+  workspace TEXT NOT NULL,
+  comment_id TEXT NOT NULL,
+  reply TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS workspace_comment_replies_by_comment
+  ON workspace_comment_replies (workspace, comment_id);
+CREATE TABLE IF NOT EXISTS migrations (name TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS snapshots (
   seq INTEGER PRIMARY KEY AUTOINCREMENT,
   worktree TEXT NOT NULL,
@@ -35,6 +51,25 @@ CREATE TABLE IF NOT EXISTS snapshots (
   head TEXT NOT NULL,
   observed_at INTEGER NOT NULL
 );
+`;
+
+/**
+ * The workspace of a comment kept by working tree (the tables `comments` and
+ * `comment_replies`, of versions before workspaces): the branch it was written on, or else its
+ * working tree.
+ */
+const LEGACY_WORKSPACE = `CASE WHEN json_type(c.comment, '$.origin.branch') = 'text'
+  THEN 'refs/heads/' || json_extract(c.comment, '$.origin.branch')
+  ELSE 'worktree:' || c.worktree END`;
+
+/** Copies the comments kept by working tree into their workspaces, once per database. */
+const MIGRATE_TO_WORKSPACES = `
+INSERT OR IGNORE INTO workspace_comments (workspace, id, comment, last_used)
+  SELECT ${LEGACY_WORKSPACE}, c.id, c.comment, c.last_used FROM comments c ORDER BY c.rowid;
+INSERT INTO workspace_comment_replies (workspace, comment_id, reply)
+  SELECT ${LEGACY_WORKSPACE}, r.comment_id, r.reply
+  FROM comment_replies r JOIN comments c ON c.worktree = r.worktree AND c.id = r.comment_id
+  ORDER BY r.seq;
 `;
 
 type StoredComment = Omit<Comment, 'resolved' | 'replies'> & { readonly resolved?: unknown };
@@ -89,6 +124,12 @@ export class SqliteReviewStore implements ReviewStore {
     const store = new SqliteReviewStore(db);
     store.#transaction(() => {
       db.exec(SCHEMA);
+      const migrated = db
+        .prepare("INSERT OR IGNORE INTO migrations (name) VALUES ('workspaces')")
+        .run();
+      if (migrated.changes > 0) {
+        db.exec(MIGRATE_TO_WORKSPACES);
+      }
     });
     return store;
   }
@@ -134,14 +175,16 @@ export class SqliteReviewStore implements ReviewStore {
     return Promise.resolve();
   }
 
-  comments(worktree: string): Promise<Comment[]> {
+  comments(workspace: string): Promise<Comment[]> {
     const rows = this.#db
-      .prepare('SELECT comment FROM comments WHERE worktree = ? ORDER BY rowid')
-      .all(worktree);
+      .prepare('SELECT comment FROM workspace_comments WHERE workspace = ? ORDER BY rowid')
+      .all(workspace);
     const replies = new Map<string, Reply[]>();
     for (const row of this.#db
-      .prepare('SELECT comment_id, reply FROM comment_replies WHERE worktree = ? ORDER BY seq')
-      .all(worktree)) {
+      .prepare(
+        'SELECT comment_id, reply FROM workspace_comment_replies WHERE workspace = ? ORDER BY seq',
+      )
+      .all(workspace)) {
       const reply: unknown = JSON.parse(String(row['reply']));
       if (isReply(reply)) {
         const id = String(row['comment_id']);
@@ -167,47 +210,51 @@ export class SqliteReviewStore implements ReviewStore {
    * Fields of a stored comment that this version does not know are kept, for newer versions. The
    * comment is stored with `state: 'sent'`, which versions that kept unsent drafts require.
    */
-  saveComment(worktree: string, comment: Comment, now: number): Promise<void> {
+  saveComment(workspace: string, comment: Comment, now: number): Promise<void> {
     const { replies: _replies, ...stored } = comment;
     this.#db
       .prepare(
-        `INSERT INTO comments (worktree, id, comment, last_used) VALUES (?, ?, ?, ?)
-         ON CONFLICT (worktree, id) DO UPDATE
-           SET comment = json_patch(comments.comment, excluded.comment), last_used = excluded.last_used`,
+        `INSERT INTO workspace_comments (workspace, id, comment, last_used) VALUES (?, ?, ?, ?)
+         ON CONFLICT (workspace, id) DO UPDATE
+           SET comment = json_patch(workspace_comments.comment, excluded.comment), last_used = excluded.last_used`,
       )
-      .run(worktree, comment.id, JSON.stringify({ ...stored, state: 'sent' }), now);
+      .run(workspace, comment.id, JSON.stringify({ ...stored, state: 'sent' }), now);
     return Promise.resolve();
   }
 
-  addReply(worktree: string, id: string, reply: Reply, now: number): Promise<void> {
+  addReply(workspace: string, id: string, reply: Reply, now: number): Promise<void> {
     this.#transaction(() => {
       this.#db
-        .prepare('INSERT INTO comment_replies (worktree, comment_id, reply) VALUES (?, ?, ?)')
-        .run(worktree, id, JSON.stringify(reply));
+        .prepare(
+          'INSERT INTO workspace_comment_replies (workspace, comment_id, reply) VALUES (?, ?, ?)',
+        )
+        .run(workspace, id, JSON.stringify(reply));
       this.#db
-        .prepare('UPDATE comments SET last_used = ? WHERE worktree = ? AND id = ?')
-        .run(now, worktree, id);
+        .prepare('UPDATE workspace_comments SET last_used = ? WHERE workspace = ? AND id = ?')
+        .run(now, workspace, id);
     });
     return Promise.resolve();
   }
 
-  deleteComment(worktree: string, id: string): Promise<void> {
+  deleteComment(workspace: string, id: string): Promise<void> {
     this.#transaction(() => {
-      this.#db.prepare('DELETE FROM comments WHERE worktree = ? AND id = ?').run(worktree, id);
       this.#db
-        .prepare('DELETE FROM comment_replies WHERE worktree = ? AND comment_id = ?')
-        .run(worktree, id);
+        .prepare('DELETE FROM workspace_comments WHERE workspace = ? AND id = ?')
+        .run(workspace, id);
+      this.#db
+        .prepare('DELETE FROM workspace_comment_replies WHERE workspace = ? AND comment_id = ?')
+        .run(workspace, id);
     });
     return Promise.resolve();
   }
 
-  touchComments(worktree: string, ids: readonly string[], now: number): Promise<void> {
+  touchComments(workspace: string, ids: readonly string[], now: number): Promise<void> {
     const touch = this.#db.prepare(
-      'UPDATE comments SET last_used = ? WHERE worktree = ? AND id = ?',
+      'UPDATE workspace_comments SET last_used = ? WHERE workspace = ? AND id = ?',
     );
     this.#transaction(() => {
       for (const id of ids) {
-        touch.run(now, worktree, id);
+        touch.run(now, workspace, id);
       }
     });
     return Promise.resolve();
@@ -247,6 +294,16 @@ export class SqliteReviewStore implements ReviewStore {
     const released = this.#transaction(() => {
       this.#db.prepare('DELETE FROM reviewed WHERE last_used < ?').run(limit);
       this.#db.prepare('DELETE FROM comments WHERE last_used < ?').run(limit);
+      this.#db.prepare('DELETE FROM workspace_comments WHERE last_used < ?').run(limit);
+      this.#db
+        .prepare(
+          `DELETE FROM workspace_comment_replies WHERE NOT EXISTS (
+             SELECT 1 FROM workspace_comments AS c
+             WHERE c.workspace = workspace_comment_replies.workspace
+               AND c.id = workspace_comment_replies.comment_id
+           )`,
+        )
+        .run();
       this.#db
         .prepare(
           `DELETE FROM comment_replies WHERE NOT EXISTS (
