@@ -164,3 +164,125 @@ test('REQ-PLUGIN-SUBMIT: each piece of feedback is sent to the session as a prom
   expect(seen.submitted).toEqual(['a comment', 'a reply']);
   expect(seen.filled).toEqual([]);
 });
+
+/** A comment's message, as `formatComment` (packages/review/src/feedback.ts) writes it. */
+const COMMENT = [
+  'Review comment c1 on feature, in the working tree /repo (branch feature). Please address it. When you have addressed it, or to answer it, reply with the kaiko_reply tool (comment_id "c1"). Only the reviewer resolves it.',
+  '',
+  'Reviewed state: the working tree (uncommitted changes)',
+  '',
+  '<!-- kaiko-feedback {"kind":"comment","id":"c1","path":"src/a.ts","newLines":[2,3],"oldLines":[2,2],"summary":"Rename **a**."} -->',
+  '## src/a.ts (new L2-L3, old L2)',
+  '',
+  '```diff',
+  '-const a = 1;',
+  '+const a = 2;',
+  '+const b = 3;',
+  '```',
+  '',
+  'Rename **a**.',
+  '',
+  'It reads as a count.',
+].join('\n');
+
+/** A reply's message, as `formatReply` (packages/review/src/feedback.ts) writes it. */
+const REPLY = [
+  'A reply to review comment c2 on feature, in the working tree /repo (branch feature). When you have addressed it, or to answer it, reply with the kaiko_reply tool (comment_id "c2"). Only the reviewer resolves it.',
+  '',
+  '<!-- kaiko-feedback {"kind":"reply","id":"c2","path":"src/b.ts","newLines":null,"oldLines":[5,5],"summary":"Never mind, it was not."} -->',
+  '## src/b.ts (old L5)',
+  '',
+  '> Why remove this?',
+  '',
+  'Never mind, it was not.',
+].join('\n');
+
+const row = (
+  $: Engine,
+  surface: 'terminal' | 'desktop',
+  text: string,
+  options: { isExpanded?: boolean; plugin?: string } = {},
+) =>
+  $.ui.mount({
+    plugin: 'kaiko',
+    surface,
+    component: 'UserMessage',
+    props: {
+      text,
+      origin: { kind: 'plugin', name: options.plugin ?? 'kaiko' },
+      isExpanded: options.isExpanded ?? false,
+    },
+  });
+
+/** The card's title and its Markdown. */
+const card = async (ui: Awaited<ReturnType<typeof row>>) => ({
+  title: (await ui.find({ type: 'Text' }))?.text,
+  body: (await ui.findAll({ type: 'Markdown' })).map((found) => found.props['text']),
+});
+
+test('REQ-PLUGIN-ROW: on the desktop, a comment is a card headed by the file and its lines, with the excerpt and the comment', async ($) => {
+  const ui = await row($, 'desktop', COMMENT);
+  expect(await card(ui)).toEqual({
+    title: '💬 Kaiko comment · src/a.ts:2-3',
+    body: [
+      [
+        '```diff',
+        '-const a = 1;',
+        '+const a = 2;',
+        '+const b = 3;',
+        '```',
+        '',
+        'Rename **a**.',
+        '',
+        'It reads as a count.',
+      ].join('\n'),
+    ],
+  });
+  await ui.unmount();
+});
+
+test('REQ-PLUGIN-ROW: on the desktop, a reply shows the comment it answers, then the reply', async ($) => {
+  const ui = await row($, 'desktop', REPLY);
+  expect(await card(ui)).toEqual({
+    title: '💬 Kaiko reply · src/b.ts:5 (removed)',
+    body: ['> Why remove this?\n\nNever mind, it was not.'],
+  });
+  await ui.unmount();
+});
+
+test('REQ-PLUGIN-ROW: the engine’s framing line before the message is not read', async ($) => {
+  const ui = await row($, 'desktop', `The kaiko plugin sent a message:\n${COMMENT}`);
+  expect((await card(ui)).title).toBe('💬 Kaiko comment · src/a.ts:2-3');
+  await ui.unmount();
+});
+
+test('REQ-PLUGIN-ROW: in the terminal, a folded row is one line, and an unfolded one the message as sent', async ($) => {
+  const folded = await row($, 'terminal', COMMENT);
+  expect((await folded.find({ type: 'Text' }))?.text).toBe(
+    '💬 Kaiko comment · src/a.ts:2-3 — Rename **a**.',
+  );
+  await folded.unmount();
+  const reply = await row($, 'terminal', REPLY);
+  expect((await reply.find({ type: 'Text' }))?.text).toBe(
+    '💬 Kaiko reply · src/b.ts:5 (removed) — Never mind, it was not.',
+  );
+  await reply.unmount();
+  const unfolded = await row($, 'terminal', COMMENT, { isExpanded: true });
+  expect(await unfolded.find({ type: 'Text', text: /Kaiko comment/ })).toBeUndefined();
+  await unfolded.unmount();
+});
+
+test('REQ-PLUGIN-ROW: a message without the marker, with a broken one, or another plugin’s, is drawn as it is', async ($) => {
+  const broken = COMMENT.replace('"kind":"comment"', '"kind":"other"');
+  for (const surface of ['terminal', 'desktop'] as const) {
+    for (const ui of [
+      await row($, surface, 'a comment'),
+      await row($, surface, broken),
+      await row($, surface, COMMENT, { plugin: 'other' }),
+    ]) {
+      expect(await ui.find({ type: 'Text', text: /Kaiko/ })).toBeUndefined();
+      expect(await ui.find({ type: 'Markdown' })).toBeUndefined();
+      await ui.unmount();
+    }
+  }
+});

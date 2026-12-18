@@ -1,5 +1,7 @@
 import type { Register } from 'claude-code';
 
+import { drawFeedback, parseFeedback } from './feedback-row.tsx';
+
 // The kaiko plugin's mod. The command is named after the plugin (`/kaiko`) and talks to the MCP
 // server of the same plugin, through its tools alone.
 
@@ -116,6 +118,21 @@ export const register: Register = (on) => {
     });
     return started;
   });
+
+  // The rows of the messages this plugin sent: drawn as what the comment is about (REQ-PLUGIN-ROW).
+  // A message it cannot read back is drawn as the engine draws it.
+  on(
+    'ui.render',
+    { component: 'UserMessage', props: { origin: { kind: 'plugin' } } },
+    async ($, e, next) => {
+      const { origin } = e.props;
+      const message =
+        origin.kind === 'plugin' && origin.name === $.plugin.name
+          ? parseFeedback(e.props.text)
+          : undefined;
+      return (message === undefined ? undefined : drawFeedback($, e, message)) ?? next(e);
+    },
+  );
 
   // /kaiko: opens the Web UI of a target against a base, by default the session's working tree
   // (which follows a move to a worktree and /cd, unlike the MCP server's own directory), in the
