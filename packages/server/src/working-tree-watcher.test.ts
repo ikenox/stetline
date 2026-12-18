@@ -1,6 +1,6 @@
 import { GitRepository } from '@kaiko/git';
 import { GitFixture, nodeRunner } from '@kaiko/git/test-support';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
@@ -376,4 +376,110 @@ describe('watchWorkingTree', () => {
     await sleep(SETTLE_MS);
     expect(watched.calls()).toBe(0);
   }, 20_000);
+
+  describe('watching each directory not ignored (as on Linux)', () => {
+    /** Watches as the app server does, but a directory at a time; counts the calls. */
+    const watchDirectories = async (cwd: string, maxDirectories?: number) => {
+      const counted = new GitRepository(nodeRunner, cwd);
+      let calls = 0;
+      const log = vi.fn();
+      const watcher = watchWorkingTree(
+        await counted.directories(),
+        async () => {
+          calls++;
+          await Promise.resolve();
+        },
+        {
+          ignored: (paths) => counted.ignored(paths),
+          log,
+          strategy: 'directories',
+          ...(maxDirectories === undefined ? {} : { maxDirectories }),
+        },
+      );
+      watchers.push(watcher);
+      await sleep(1_000);
+      calls = 0;
+      return { calls: () => calls, watching: () => [...watcher.watching()].sort(), log };
+    };
+
+    test('watches the directories not ignored, and none of git or ignored ones', async () => {
+      repo.commit('tree', { 'src/deep/x.ts': ['x'], 'empty-later/.keep': [''] });
+      mkdirSync(join(repo.dir, 'node_modules/p/lib'), { recursive: true });
+      mkdirSync(join(repo.dir, 'untracked/inner'), { recursive: true });
+      const watched = await watchDirectories(repo.dir);
+      expect(watched.watching()).toEqual([
+        '',
+        'empty-later',
+        'src',
+        'src/deep',
+        'untracked',
+        'untracked/inner',
+      ]);
+    }, 20_000);
+
+    test('tells an edit deep in the tree, once, and nothing in ignored directories', async () => {
+      repo.commit('tree', { 'src/deep/x.ts': ['x'] });
+      mkdirSync(join(repo.dir, 'node_modules/p'), { recursive: true });
+      const watched = await watchDirectories(repo.dir);
+      for (let index = 0; index < 200; index++) {
+        writeFileSync(join(repo.dir, `node_modules/p/f${index}.js`), 'x');
+      }
+      await sleep(SETTLE_MS);
+      expect(watched.calls()).toBe(0);
+      for (let index = 0; index < 50; index++) {
+        writeFileSync(join(repo.dir, 'src/deep/x.ts'), `${index}\n`);
+      }
+      await sleep(SETTLE_MS);
+      expect(watched.calls()).toBe(1);
+    }, 20_000);
+
+    test('watches a directory made later with what is in it, and forgets one removed', async () => {
+      const watched = await watchDirectories(repo.dir);
+      mkdirSync(join(repo.dir, 'made/a/b'), { recursive: true });
+      writeFileSync(join(repo.dir, 'made/a/b/new.ts'), 'n\n');
+      await sleep(SETTLE_MS);
+      expect(watched.watching()).toEqual(['', 'made', 'made/a', 'made/a/b']);
+      const before = watched.calls();
+      writeFileSync(join(repo.dir, 'made/a/b/new.ts'), 'changed\n');
+      await sleep(SETTLE_MS);
+      expect(watched.calls()).toBe(before + 1);
+
+      // An ignored directory made later is not watched.
+      mkdirSync(join(repo.dir, 'node_modules/q'), { recursive: true });
+      await sleep(SETTLE_MS);
+      expect(watched.watching()).not.toContain('node_modules');
+
+      rmSync(join(repo.dir, 'made'), { recursive: true });
+      await sleep(SETTLE_MS);
+      expect(watched.watching()).toEqual(['']);
+    }, 30_000);
+
+    test('watches no more than the most, and logs it once', async () => {
+      repo.commit('tree', { 'a/x.ts': ['x'], 'b/x.ts': ['x'], 'c/x.ts': ['x'], 'd/x.ts': ['x'] });
+      const watched = await watchDirectories(repo.dir, 3);
+      expect(watched.watching()).toHaveLength(3);
+      expect(watched.log).toHaveBeenCalledTimes(1);
+    }, 20_000);
+
+    test("does not tell Kaiko's own writes, so a look at a change makes no other", async () => {
+      const counted = new GitRepository(nodeRunner, repo.dir);
+      let calls = 0;
+      const watcher = watchWorkingTree(
+        await counted.directories(),
+        async () => {
+          calls++;
+          const tree = await counted.snapshot();
+          await counted.retain({ head: await counted.head(), tree });
+          await counted.snapshotDiffers(tree);
+        },
+        { ignored: (paths) => counted.ignored(paths), strategy: 'directories' },
+      );
+      watchers.push(watcher);
+      await sleep(1_000);
+      calls = 0;
+      repo.write({ 'b.ts': ['b'] });
+      await sleep(SETTLE_MS * 2);
+      expect(calls).toBe(1);
+    }, 20_000);
+  });
 });

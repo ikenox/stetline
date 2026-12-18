@@ -1,5 +1,6 @@
 import { watch } from 'node:fs';
 import type { FSWatcher } from 'node:fs';
+import { lstat, readdir } from 'node:fs/promises';
 import { isAbsolute, join, relative, sep } from 'node:path';
 
 /** How long the files stay quiet before a change is told, in milliseconds. */
@@ -27,13 +28,29 @@ export type WatchOptions = {
   readonly ignored?: (paths: readonly string[]) => Promise<ReadonlySet<string>>;
   /** Where a failure is told, which the watcher does not stop for. */
   readonly log?: (message: string) => void;
+  /**
+   * How the working tree is watched. `recursive`: one watch of the whole tree, as macOS
+   * (FSEvents) and Windows watch a tree. `directories`: one watch of each directory not ignored,
+   * as elsewhere (Linux) a recursive watch would watch every file and directory, ignored ones
+   * too (`node_modules`, `.git/objects`). By default, as the platform does best.
+   */
+  readonly strategy?: 'recursive' | 'directories';
+  /** How many directories are watched at most, one by one (`directories`). */
+  readonly maxDirectories?: number;
+};
+
+/** How many directories are watched at most, one by one, by default. */
+const MAX_DIRECTORIES = 20_000;
+
+export type Watcher = {
+  close(): void;
+  /** The directories watched one by one (`directories`), from the root (`''` for the root). */
+  watching(): readonly string[];
 };
 
 /** An error's message, for a log line. */
 const messageOf = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
-
-export type Watcher = { close(): void };
 
 /**
  * The git directories inside the working tree, relative to its root: `.git`, and the git
@@ -211,7 +228,16 @@ export const watchWorkingTree = (
 
   const ofWorkingTree = (name: string | null) => (name === null ? undefined : gitPath(name));
   const ofGit = () => undefined;
-  follow(directories.worktree, true, (name) => !inGitDirectory(name), ofWorkingTree);
+  const strategy =
+    options.strategy ??
+    (process.platform === 'darwin' || process.platform === 'win32' ? 'recursive' : 'directories');
+  const shown =
+    strategy === 'recursive'
+      ? undefined
+      : watchDirectories(directories.worktree, changed, inGitDirectory, options);
+  if (strategy === 'recursive') {
+    follow(directories.worktree, true, (name) => !inGitDirectory(name), ofWorkingTree);
+  }
   const headAndPackedRefs = new Set(['HEAD', 'packed-refs']);
   follow(directories.gitDir, false, (name) => headAndPackedRefs.has(name), ofGit);
   if (directories.commonDir !== directories.gitDir) {
@@ -228,9 +254,129 @@ export const watchWorkingTree = (
   return {
     close: () => {
       gatherer.close();
+      shown?.close();
       for (const watcher of watchers) {
         watcher.close();
       }
     },
+    watching: () => shown?.watching() ?? [],
+  };
+};
+
+/**
+ * Watches each directory of the working tree that the repository does not ignore, on its own
+ * (`directories`). The tree is walked a level at a time, asking git which directories of the
+ * level are ignored. A directory made later is watched with what is in it, as it appears; one
+ * removed is no longer watched. Past `maxDirectories`, no more are watched, and that is logged.
+ */
+const watchDirectories = (
+  root: string,
+  changed: (path: string | undefined) => void,
+  inGitDirectory: (path: string) => boolean,
+  options: WatchOptions,
+): Watcher => {
+  const watched = new Map<string, FSWatcher>();
+  const most = options.maxDirectories ?? MAX_DIRECTORIES;
+  let closed = false;
+  let full = false;
+  const childOf = (directory: string, name: string) =>
+    directory === '' ? gitPath(name) : `${directory}/${gitPath(name)}`;
+
+  /** Stops watching a directory removed, and those under it. */
+  const forget = (directory: string) => {
+    for (const [path, watcher] of watched) {
+      if (path === directory || path.startsWith(`${directory}/`)) {
+        watcher.close();
+        watched.delete(path);
+      }
+    }
+  };
+  /** A name changed in a watched directory: a directory made is watched, one removed is not. */
+  const settle = async (path: string) => {
+    try {
+      if ((await lstat(join(root, path))).isDirectory() && !watched.has(path)) {
+        await walk([path]);
+      }
+    } catch {
+      forget(path);
+    }
+  };
+  const watchOne = (directory: string) => {
+    if (closed || watched.has(directory)) {
+      return;
+    }
+    if (watched.size >= most) {
+      if (!full) {
+        full = true;
+        options.log?.(
+          `watching ${most} directories, the most: changes in others are not told until reloaded`,
+        );
+      }
+      return;
+    }
+    try {
+      const watcher = watch(join(root, directory), (_event, name) => {
+        if (name === null) {
+          changed(directory === '' ? undefined : directory);
+          return;
+        }
+        const path = childOf(directory, name);
+        if (!inGitDirectory(path)) {
+          changed(path);
+          void settle(path);
+        }
+      });
+      watcher.on('error', () => forget(directory));
+      watched.set(directory, watcher);
+    } catch (error) {
+      if (!(error instanceof Error && 'code' in error && error.code === 'ENOENT')) {
+        options.log?.(`could not watch ${join(root, directory)}: ${messageOf(error)}`);
+      }
+    }
+  };
+  /** Watches the directories given and those under them, but ignored ones, a level at a time. */
+  const walk = async (from: readonly string[]) => {
+    let level = from.filter((path) => !inGitDirectory(path));
+    while (level.length > 0 && !closed && !full) {
+      let ignored: ReadonlySet<string> = new Set();
+      const asked = level.filter((path) => path !== '');
+      if (asked.length > 0 && options.ignored !== undefined) {
+        try {
+          ignored = await options.ignored(asked);
+        } catch (error) {
+          options.log?.(`could not tell which directories are ignored: ${messageOf(error)}`);
+        }
+      }
+      const next: string[] = [];
+      for (const directory of level) {
+        if (ignored.has(directory)) {
+          continue;
+        }
+        watchOne(directory);
+        try {
+          for (const entry of await readdir(join(root, directory), { withFileTypes: true })) {
+            const path = childOf(directory, entry.name);
+            if (entry.isDirectory() && !inGitDirectory(path)) {
+              next.push(path);
+            }
+          }
+        } catch {
+          // Removed meanwhile.
+        }
+      }
+      level = next;
+    }
+  };
+
+  void walk(['']);
+  return {
+    close: () => {
+      closed = true;
+      for (const watcher of watched.values()) {
+        watcher.close();
+      }
+      watched.clear();
+    },
+    watching: () => [...watched.keys()],
   };
 };
