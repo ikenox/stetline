@@ -125,18 +125,21 @@ button {
   font-size: 13px;
   font-variant-numeric: tabular-nums;
 }
-.toolbar .label {
-  color: var(--muted);
-}
-.toolbar .worktree {
+.toolbar .place {
   display: flex;
   justify-content: flex-end;
+  align-items: baseline;
+  gap: 10px;
   flex: 1;
   min-width: 0;
   margin-left: auto;
   color: var(--muted);
   font-family: var(--code-font);
   font-size: 12px;
+}
+.toolbar .worktree {
+  display: flex;
+  min-width: 0;
 }
 /* A long path loses its start rather than its end, which names the working tree. */
 .toolbar .worktree .path {
@@ -154,6 +157,19 @@ button {
 .toolbar .worktree .branch {
   flex-shrink: 0;
   color: var(--fg);
+}
+.toolbar .worktree .commit {
+  flex-shrink: 0;
+  white-space: pre;
+}
+/* The base the target is diffed against, after it: `base origin/main`. */
+.toolbar .base {
+  flex-shrink: 0;
+  color: var(--fg);
+}
+.toolbar .base::before {
+  content: 'base ';
+  color: var(--muted);
 }
 .error {
   background: var(--error-bg);

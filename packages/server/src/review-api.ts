@@ -6,10 +6,9 @@ import type {
   Review,
   ReviewChange,
   RowChange,
-  Target,
 } from '@kaiko/api';
 import { contract } from '@kaiko/api';
-import type { CommentView, Dependencies } from '@kaiko/application';
+import type { CommentView, Dependencies, TargetSpec } from '@kaiko/application';
 import {
   CommentNotFoundError,
   readSource,
@@ -21,7 +20,8 @@ import type { DisplayedFile, DisplayedHunk } from '@kaiko/lineage';
 import { InvalidRangeError, RowOutOfRangeError } from '@kaiko/review';
 import { EventPublisher, implement } from '@orpc/server';
 
-const DEFAULT_TARGET: Target = { kind: 'local', mode: 'mainline' };
+/** The target opened when none was asked for: the working tree against the mainline. */
+export const DEFAULT_SPEC: TargetSpec = { target: { kind: 'worktree' } };
 
 /**
  * A handler's constructor of one of the errors its call declares (`errors.X`). Errors are raised
@@ -119,10 +119,9 @@ const toComment = (comment: CommentView, files: readonly DisplayedFile[]): Comme
 };
 
 const toReview = (session: ReviewSession): Review => ({
-  target: session.spec,
+  target: session.target,
+  base: session.base,
   label: session.label,
-  worktree: session.worktree,
-  branch: session.branch,
   revisions: session.revisions,
   files: session.files.map((file, index) => toSummary(session, file, index)),
   comments: session.comments.map((comment) => toComment(comment, session.files)),
@@ -131,19 +130,30 @@ const toReview = (session: ReviewSession): Review => ({
 
 /**
  * The API of one app server: one review at a time, of the repository the server was started in;
- * and the agent's way to reply to its comments.
+ * the way to open another target or base on it; and the agent's way to reply to its comments.
  */
-export const createReviewApi = (deps: Dependencies) => {
+export const createReviewApi = (deps: Dependencies, initial: TargetSpec = DEFAULT_SPEC) => {
+  let spec = initial;
   let current: ReviewSession | undefined;
-  /** Tells open Web UIs that the comments changed apart from their own calls. */
-  const changes = new EventPublisher<{ comments: Record<string, never> }>();
+  /** Tells open Web UIs that the review changed apart from their own calls. */
+  const changes = new EventPublisher<{ review: { reopened: boolean } }>();
 
   const os = implement(contract);
 
-  /** The session, opening the default target when none is open yet. */
+  /** The session, opening the target when none is open yet. */
   const loaded = async (): Promise<ReviewSession> => {
-    current ??= await ReviewSession.open(deps, DEFAULT_TARGET);
+    current ??= await ReviewSession.open(deps, spec);
     return current;
+  };
+
+  /**
+   * Opens a target with its base in place of the current one (REQ-MCP-OPEN), and tells open Web
+   * UIs to read it. A target that cannot be shown is thrown, and the current one stays.
+   */
+  const open = async (next: TargetSpec): Promise<void> => {
+    current = await ReviewSession.open(deps, next);
+    spec = next;
+    changes.publish('review', { reopened: true });
   };
 
   /**
@@ -235,7 +245,7 @@ export const createReviewApi = (deps: Dependencies) => {
   };
 
   /**
-   * The agent's reply to a comment (REQ-MCP-REPLY). Returns false when the working tree has no
+   * The agent's reply to a comment (REQ-MCP-REPLY). Returns false when the workspace has no
    * comment with the ID.
    */
   const reply = async (id: string, body: string): Promise<boolean> => {
@@ -247,17 +257,13 @@ export const createReviewApi = (deps: Dependencies) => {
       }
       throw error;
     }
-    changes.publish('comments', {});
+    changes.publish('review', { reopened: false });
     return true;
   };
 
   const router = os.router({
     review: {
       get: os.review.get.handler(async ({ errors }) => toReview(await loading(errors, loaded))),
-      open: os.review.open.handler(async ({ input, errors }) => {
-        current = await loading(errors, () => ReviewSession.open(deps, input.target));
-        return toReview(current);
-      }),
       refresh: os.review.refresh.handler(async ({ errors }) => {
         const reviewing = await loading(errors, loaded);
         await loading(errors, () => reviewing.refresh());
@@ -281,6 +287,11 @@ export const createReviewApi = (deps: Dependencies) => {
         await reviewing.reset();
         return toReview(reviewing);
       }),
+      changes: os.review.changes.handler(async function* ({ signal }) {
+        for await (const change of changes.subscribe('review', { signal })) {
+          yield change;
+        }
+      }),
     },
     comments: {
       add: os.comments.add.handler(async ({ input, errors }) => {
@@ -299,11 +310,6 @@ export const createReviewApi = (deps: Dependencies) => {
       delete: os.comments.delete.handler(async ({ input, errors }) =>
         onComment(errors, (reviewing) => reviewing.deleteComment(input.id)),
       ),
-      changes: os.comments.changes.handler(async function* ({ signal }) {
-        for await (const _change of changes.subscribe('comments', { signal })) {
-          yield {};
-        }
-      }),
     },
     source: {
       read: os.source.read.handler(({ input }) =>
@@ -312,5 +318,5 @@ export const createReviewApi = (deps: Dependencies) => {
     },
   });
 
-  return { router, reply };
+  return { router, reply, open };
 };

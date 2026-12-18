@@ -69,7 +69,7 @@ describe('SqliteReviewStore', () => {
     newer.exec("CREATE TABLE future (x TEXT); INSERT INTO future VALUES ('kept')");
     newer.exec("ALTER TABLE reviewed ADD COLUMN future TEXT NOT NULL DEFAULT 'none'");
     newer.exec("UPDATE reviewed SET future = 'kept' WHERE key = 'a'");
-    newer.exec("UPDATE comments SET comment = json_set(comment, '$.future', 'kept')");
+    newer.exec("UPDATE workspace_comments SET comment = json_set(comment, '$.future', 'kept')");
     newer.close();
 
     const older = SqliteReviewStore.open(path);
@@ -88,34 +88,59 @@ describe('SqliteReviewStore', () => {
       future: 'none',
     });
     expect(
-      check.prepare("SELECT json_extract(comment, '$.future') AS future FROM comments").get(),
+      check
+        .prepare("SELECT json_extract(comment, '$.future') AS future FROM workspace_comments")
+        .get(),
     ).toEqual({ future: 'kept' });
     check.close();
   });
 
-  test('REQ-SQLITE-COMPATIBLE: comments stay readable to versions that kept drafts, and theirs to this one', async () => {
+  test('REQ-SQLITE-COMPATIBLE: comments of versions that kept them by working tree move to their workspaces once', async () => {
+    // A version before workspaces kept comments by working tree, with the branch they were
+    // written on; one that kept drafts wrote a state and no resolved field.
+    SqliteReviewStore.open(path).close();
+    const legacy = new DatabaseSync(path);
+    legacy.exec("DELETE FROM migrations WHERE name = 'workspaces'");
+    const { resolved: _resolved, replies: _replies, ...draft } = comment('1');
+    const insert = legacy.prepare(
+      'INSERT INTO comments (worktree, id, comment, last_used) VALUES (?, ?, ?, 1)',
+    );
+    insert.run(
+      '/w',
+      '1',
+      JSON.stringify({ ...draft, state: 'draft', origin: { ...draft.origin, branch: 'feature' } }),
+    );
+    insert.run(
+      '/w',
+      '2',
+      JSON.stringify({ ...comment('2'), origin: { ...draft.origin, branch: null } }),
+    );
+    legacy
+      .prepare("INSERT INTO comment_replies (worktree, comment_id, reply) VALUES ('/w', '1', ?)")
+      .run(JSON.stringify({ author: 'agent', body: 'done', at: 2 }));
+    // Damaged rows are left behind rather than keeping the database from opening.
+    insert.run('/w', 'broken', 'not json');
+    legacy
+      .prepare(
+        "INSERT INTO comment_replies (worktree, comment_id, reply) VALUES ('/w', 'broken', 'x'), ('/w', '1', 'not json')",
+      )
+      .run();
+    legacy.close();
+
     const store = SqliteReviewStore.open(path);
-    await store.saveComment('/w', comment('1'), 1);
-    store.close();
-
-    // A version that kept drafts reads only comments whose state is draft or sent, and writes
-    // comments with a state and without the resolved field.
-    const older = new DatabaseSync(path);
-    expect(
-      older.prepare("SELECT json_extract(comment, '$.state') AS state FROM comments").get(),
-    ).toEqual({ state: 'sent' });
-    const { resolved: _resolved, replies: _replies, ...draft } = comment('2');
-    older
-      .prepare("INSERT INTO comments (worktree, id, comment, last_used) VALUES ('/w', '2', ?, 1)")
-      .run(JSON.stringify({ ...draft, state: 'draft' }));
-    older.close();
-
+    try {
+      expect(await store.comments('refs/heads/feature')).toMatchObject([
+        { id: '1', resolved: false, replies: [{ author: 'agent', body: 'done' }] },
+      ]);
+      expect(await store.comments('worktree:/w')).toMatchObject([{ id: '2' }]);
+      // Moved once: a deleted comment does not come back when the database is opened again.
+      await store.deleteComment('refs/heads/feature', '1');
+    } finally {
+      store.close();
+    }
     const reopened = SqliteReviewStore.open(path);
     try {
-      expect(await reopened.comments('/w')).toMatchObject([
-        { id: '1', resolved: false, replies: [] },
-        { id: '2', resolved: false, replies: [] },
-      ]);
+      expect(await reopened.comments('refs/heads/feature')).toEqual([]);
     } finally {
       reopened.close();
     }

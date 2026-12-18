@@ -1,4 +1,4 @@
-import type { FeedbackQueue, KaikoServer } from '@kaiko/server';
+import type { FeedbackQueue, KaikoServer, TargetSpec } from '@kaiko/server';
 import type { McpServer, RegisteredTool } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { resolve } from 'node:path';
 
@@ -8,8 +8,12 @@ import { OPEN, REPLY, TAKE_FEEDBACK } from './tools';
 export type ToolSession = {
   /** Where a `kaiko_open` without `cwd` looks: the directory the server was started in. */
   readonly startedIn: string;
-  /** The app server of the working tree that contains `cwd`, started on first use. */
-  appFor(cwd: string): Promise<KaikoServer>;
+  /**
+   * The app server of a target, showing `spec`: of the working tree that contains `dir`, or of a
+   * branch of the repository that contains `dir`. Started on first use; one already started is
+   * made to show `spec`.
+   */
+  appFor(dir: string, spec: TargetSpec): Promise<KaikoServer>;
   /** The app servers started so far. */
   servers(): Iterable<Promise<KaikoServer>>;
   /** Where every app server of the session sends its feedback. */
@@ -20,8 +24,20 @@ export type ToolSession = {
 
 /** Registers Kaiko's tools on `mcp`, working on `session`; removing them undoes it. */
 export const registerTools = (mcp: McpServer, session: ToolSession): RegisteredTool[] => [
-  mcp.registerTool(OPEN.name, OPEN.config, async ({ cwd, open_browser: openInBrowser }) => {
-    const app = await session.appFor(resolve(session.startedIn, cwd ?? '.'));
+  mcp.registerTool(OPEN.name, OPEN.config, async (input) => {
+    const { worktree, branch, base, open_browser: openInBrowser } = input;
+    if (worktree !== undefined && branch !== undefined) {
+      return {
+        content: [{ type: 'text', text: 'Give worktree or branch, not both.' }],
+        isError: true,
+      };
+    }
+    const cwd = resolve(session.startedIn, input.cwd ?? '.');
+    const spec: TargetSpec = {
+      ...(base === undefined ? {} : { base }),
+      target: branch === undefined ? { kind: 'worktree' } : { kind: 'branch', name: branch },
+    };
+    const app = await session.appFor(resolve(cwd, worktree ?? '.'), spec);
     if (openInBrowser === true) {
       session.openBrowser(app.url);
     }
@@ -40,7 +56,7 @@ export const registerTools = (mcp: McpServer, session: ToolSession): RegisteredT
     },
   ),
 
-  // Comments belong to one working tree; the reply goes to the one whose comment has the ID.
+  // Comments belong to one workspace; the reply goes to the app server whose comment has the ID.
   mcp.registerTool(REPLY.name, REPLY.config, async ({ comment_id: id, body }) => {
     for (const server of session.servers()) {
       const replied = await server.then(
@@ -55,7 +71,7 @@ export const registerTools = (mcp: McpServer, session: ToolSession): RegisteredT
       content: [
         {
           type: 'text',
-          text: `There is no comment ${id} in the working trees opened with ${OPEN.name}.`,
+          text: `There is no comment ${id} in the targets opened with ${OPEN.name}.`,
         },
       ],
       isError: true,

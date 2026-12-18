@@ -1,4 +1,4 @@
-import type { Comment, FileDiff, Review, ReviewChange, Target } from '@kaiko/api';
+import type { Comment, FileDiff, Review, ReviewChange } from '@kaiko/api';
 import type { Accessor } from 'solid-js';
 import { batch, createEffect, createSignal, For, on, onCleanup, Show } from 'solid-js';
 import { createStore, reconcile } from 'solid-js/store';
@@ -14,13 +14,52 @@ import type { ThreadActions } from './thread';
 import { jumpToThread, Unresolved } from './thread';
 
 /**
- * The target the Web UI shows (REQ-WEB-TARGET): the branch's changes with the uncommitted ones. Lines
- * reviewed before stay reviewed, so the uncommitted changes stand out in it without a view of
- * their own.
+ * What the review shows (REQ-WEB-WORKTREE, REQ-WEB-BASE): the working tree and its branch, or the
+ * repository, the branch and its tip; and the base it is diffed against.
  */
-const BRANCH: Target = { kind: 'local', mode: 'mainline' };
-
-const sameTarget = (a: Target, b: Target): boolean => JSON.stringify(a) === JSON.stringify(b);
+const Place = (props: { readonly review: Review }) => {
+  const where = () => {
+    const { target } = props.review;
+    return target.kind === 'worktree'
+      ? {
+          label: 'Working tree',
+          path: target.worktree,
+          name: target.branch ?? 'detached HEAD',
+          commit: undefined,
+        }
+      : {
+          label: 'Branch',
+          path: target.repository,
+          name: target.branch,
+          commit: target.commit.slice(0, 7),
+        };
+  };
+  return (
+    <span class="place">
+      <span
+        class="worktree"
+        aria-label={where().label}
+        title={`${where().path} · ${where().name}${where().commit === undefined ? '' : ` @ ${where().commit}`}`}
+      >
+        <span class="path">
+          <span>{where().path}</span>
+        </span>
+        <span class="separator">{' · '}</span>
+        <span class="branch">{where().name}</span>
+        <Show when={where().commit}>
+          {(commit) => <span class="commit">{` @ ${commit()}`}</span>}
+        </Show>
+      </span>
+      <span
+        class="base"
+        aria-label="Base"
+        title={`Base: ${props.review.base.name} (${props.review.base.commit.slice(0, 7)})`}
+      >
+        {props.review.base.name}
+      </span>
+    </span>
+  );
+};
 
 /** How many of the files with change lines are reviewed (REQ-WEB-FOOTER). */
 const filesReviewed = (files: Review['files']): string => {
@@ -429,33 +468,26 @@ export const App = () => {
       setComposing({ file, first: row, last: row });
     }
   };
-  // The app server keeps the target it last opened; one with only the uncommitted changes, opened
-  // by a Web UI that still offered it, has no way back here, so the branch's changes are opened.
-  void run(
-    async (): Promise<Result<Review>> => {
-      const shown = await api.review.get();
-      return shown.data?.target.kind === 'local' && shown.data.target.mode === 'head'
-        ? api.review.open({ target: BRANCH })
-        : shown;
-    },
-    { reload: true },
-  );
+  // The target and base the app server was opened with (REQ-WEB-TARGET); the page has no way to
+  // switch them.
+  void run(() => api.review.get(), { reload: true });
 
-  // Reads the review again when the comments change apart from this page's own calls, e.g. when
-  // the agent replies (REQ-WEB-COMMENT-THREAD). A broken stream is opened again after a while.
+  // Reads the review again when it changes apart from this page's own calls: when the agent replies
+  // (REQ-WEB-COMMENT-THREAD), or when the target or base is opened anew, whose rows are then loaded
+  // again. A broken stream is opened again after a while.
   const following = new AbortController();
   onCleanup(() => following.abort());
   void (async () => {
     while (!following.signal.aborted) {
       try {
-        const { error, data: changes } = await api.comments.changes(undefined, {
+        const { error, data: changes } = await api.review.changes(undefined, {
           signal: following.signal,
         });
         if (error !== null) {
           throw error;
         }
-        for await (const _change of changes) {
-          await run(() => api.review.get());
+        for await (const change of changes) {
+          await run(() => api.review.get(), { reload: change.reopened });
         }
       } catch {
         // The server went away or the stream broke: try again below.
@@ -463,11 +495,6 @@ export const App = () => {
       await new Promise((resolve) => setTimeout(resolve, 2000));
     }
   })();
-
-  const isShown = (target: Target): boolean => {
-    const shown = review();
-    return shown !== undefined && sameTarget(shown.target, target);
-  };
 
   return (
     <div class="app">
@@ -513,10 +540,6 @@ export const App = () => {
         <Show when={review()}>
           {(shown) => <span class="files-reviewed">{filesReviewed(shown().files)}</span>}
         </Show>
-        {/* Spell out a target other than the branch's changes, such as a commit opened elsewhere. */}
-        <Show when={review() !== undefined && !isShown(BRANCH)}>
-          <span class="label">{review()?.label}</span>
-        </Show>
         <Show when={review()}>
           {(shown) => (
             <LineStat
@@ -525,21 +548,7 @@ export const App = () => {
             />
           )}
         </Show>
-        <Show when={review()}>
-          {(shown) => (
-            <span
-              class="worktree"
-              aria-label="Working tree"
-              title={`${shown().worktree} · ${shown().branch ?? 'detached HEAD'}`}
-            >
-              <span class="path">
-                <span>{shown().worktree}</span>
-              </span>
-              <span class="separator">{' · '}</span>
-              <span class="branch">{shown().branch ?? 'detached HEAD'}</span>
-            </span>
-          )}
-        </Show>
+        <Show when={review()}>{(shown) => <Place review={shown()} />}</Show>
       </header>
       <Show when={error()}>{(message) => <div class="error">{message()}</div>}</Show>
       <For each={review()?.errors ?? []}>{(message) => <div class="error">{message}</div>}</For>

@@ -41,7 +41,7 @@ git switch main && git pull && pnpm install
 気をつけること:
 
 - `/kaiko-dev attach` は**そのブランチのコードを実行する**。自分で書いているブランチでだけ使う。他の人の変更は、ワークツリーにチェックアウトして、インストールした `kaiko` の `/kaiko` で見る。
-- 比べる基準は mainline（`origin/HEAD`、または `git config kaiko.mainline`）。main ではないブランチから切ったブランチでは、元のブランチの変更も一緒に出る。元のブランチでレビュー済みにした行はチェックが付いて見える。
+- 比べる基準（base）は、`--base` を付けなければ mainline（`origin/HEAD`、または `git config kaiko.mainline`）。main ではないブランチから切ったブランチでは、元のブランチの変更も一緒に出る。元のブランチでレビュー済みにした行はチェックが付いて見える。
 
 ```sh
 pnpm install

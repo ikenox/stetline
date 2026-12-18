@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { importingLoader, reloadingLoader, runMcp } from '@kaiko/mcp';
 import { startServer } from '@kaiko/server';
+import { resolve } from 'node:path';
 
 import { openBrowser } from './browser';
 import { parseCommand, USAGE } from './command';
@@ -20,7 +21,11 @@ switch (command.kind) {
     });
     break;
   case 'start': {
-    const app = await startServer({ cwd: process.cwd(), serve: command.serve });
+    const app = await startServer({
+      cwd: resolve(command.dir),
+      serve: command.serve,
+      spec: command.spec,
+    });
     process.stdout.write(`Kaiko is running at ${app.url}\nPress Ctrl+C to stop.\n`);
     if (command.open) {
       openBrowser(app.url);
