@@ -47,6 +47,34 @@ export type LoadedTarget = {
   readonly generated: ReadonlySet<string>;
   readonly violations: readonly InvariantViolation[];
   readonly untrackableReason: string | undefined;
+  /**
+   * What the working tree was observed as, for a target of local changes: what `observeLocal`
+   * gives. Null for commits, which do not change.
+   */
+  readonly observed: string | null;
+};
+
+/**
+ * What a target of local changes is loaded from, as one string: the branch checked out, HEAD,
+ * the base of the branch on the mainline, and the contents of the working tree. When it is the
+ * same, loading the target again shows the same.
+ */
+const observation = (parts: {
+  readonly branch: string | null;
+  readonly head: string;
+  readonly base: string;
+  readonly tree: string;
+}): string => JSON.stringify([parts.branch, parts.head, parts.base, parts.tree]);
+
+/**
+ * Observes the working tree without recording it (REQ-APP-OBSERVE records only what is displayed),
+ * for telling whether a target of local changes is to be loaded again.
+ */
+export const observeLocal = async (local: LocalRepository): Promise<string> => {
+  const branch = await local.branch();
+  const head = await local.head();
+  const base = await local.mergeBase(await local.mainline(), head);
+  return observation({ branch, head, base, tree: await local.snapshot() });
 };
 
 /**
@@ -68,13 +96,11 @@ export const loadTarget = async (
 
   let target: Target;
   let label: string;
+  let observed: string | null = null;
   if (spec.kind === 'local') {
-    const snapshot = await recordSnapshot(
-      deps,
-      worktree,
-      { tree: await local.snapshot(), head },
-      now,
-    );
+    const tree = await local.snapshot();
+    observed = observation({ branch, head, base, tree });
+    const snapshot = await recordSnapshot(deps, worktree, { tree, head }, now);
     target = { kind: 'working-tree', against: spec.mode, snapshot };
     label =
       spec.mode === 'head'
@@ -119,6 +145,7 @@ export const loadTarget = async (
   });
   return {
     ...loaded,
+    observed,
     generated: await local.generated(
       newTree,
       loaded.files.map((file) => file.path),
@@ -157,7 +184,7 @@ const finish = (params: {
   readonly revisions: { readonly old: string; readonly new: string };
   readonly display: readonly FileDiff[];
   readonly graph: Graph;
-}): Omit<LoadedTarget, 'generated'> => {
+}): Omit<LoadedTarget, 'generated' | 'observed'> => {
   const untrackableReason =
     params.graph.kind === 'precondition-failed' ? params.graph.reason : undefined;
   const resolver = new BirthResolver(params.graph.kind === 'ok' ? params.graph.nodes : []);

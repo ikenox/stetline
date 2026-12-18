@@ -21,6 +21,8 @@ import type { DisplayedFile, DisplayedHunk } from '@kaiko/lineage';
 import { InvalidRangeError, RowOutOfRangeError } from '@kaiko/review';
 import { EventPublisher, implement } from '@orpc/server';
 
+import type { Watcher } from './working-tree-watcher';
+
 const DEFAULT_TARGET: Target = { kind: 'local', mode: 'mainline' };
 
 /**
@@ -129,22 +131,79 @@ const toReview = (session: ReviewSession): Review => ({
   errors: session.errors,
 });
 
+export type ReviewApiOptions = {
+  /**
+   * Watches what a review of local changes is loaded from, calling `onChange` after a change
+   * (REQ-SERVER-WATCH). Without it, a review is loaded again only when asked.
+   */
+  readonly watch?: (onChange: () => void) => Watcher;
+};
+
 /**
  * The API of one app server: one review at a time, of the repository the server was started in;
  * and the agent's way to reply to its comments.
  */
-export const createReviewApi = (deps: Dependencies) => {
+export const createReviewApi = (deps: Dependencies, options: ReviewApiOptions = {}) => {
   let current: ReviewSession | undefined;
-  /** Tells open Web UIs that the comments changed apart from their own calls. */
-  const changes = new EventPublisher<{ comments: Record<string, never> }>();
+  /** Tells open Web UIs that the review changed apart from their own calls. */
+  const changes = new EventPublisher<{ changes: { readonly kind: 'comments' | 'target' } }>();
+  /** Watches the working tree while the review shows local changes. */
+  let watcher: Watcher | undefined;
 
   const os = implement(contract);
 
-  /** The session, opening the default target when none is open yet. */
-  const loaded = async (): Promise<ReviewSession> => {
-    current ??= await ReviewSession.open(deps, DEFAULT_TARGET);
-    return current;
+  /**
+   * Loads the review again when what it is loaded from moved, and tells open Web UIs
+   * (REQ-SERVER-WATCH). A failure (e.g. the mainline is gone, or git holds a lock) is left for the
+   * next change, or for a refresh to show.
+   */
+  const follow = async (): Promise<void> => {
+    const reviewing = current;
+    if (reviewing === undefined) {
+      return;
+    }
+    try {
+      if (await reviewing.moved()) {
+        await reviewing.refresh();
+        changes.publish('changes', { kind: 'target' });
+      }
+    } catch {
+      // Tried again on the next change.
+    }
   };
+  /** The follow under way, and whether a change came while it was. One runs at a time. */
+  let following: Promise<void> | undefined;
+  let changedMeanwhile = false;
+  const onWorkingTreeChange = (): void => {
+    if (following !== undefined) {
+      changedMeanwhile = true;
+      return;
+    }
+    following = (async () => {
+      do {
+        changedMeanwhile = false;
+        await follow();
+      } while (changedMeanwhile);
+    })().finally(() => {
+      following = undefined;
+    });
+  };
+
+  /** Makes a session the review shown, watching its working tree while it shows local changes. */
+  const show = (session: ReviewSession): ReviewSession => {
+    current = session;
+    if (session.spec.kind === 'local') {
+      watcher ??= options.watch?.(onWorkingTreeChange);
+    } else {
+      watcher?.close();
+      watcher = undefined;
+    }
+    return session;
+  };
+
+  /** The session, opening the default target when none is open yet. */
+  const loaded = async (): Promise<ReviewSession> =>
+    current ?? show(await ReviewSession.open(deps, DEFAULT_TARGET));
 
   /**
    * Runs a call that loads the target, raising a target that cannot be shown as the contract's
@@ -247,7 +306,7 @@ export const createReviewApi = (deps: Dependencies) => {
       }
       throw error;
     }
-    changes.publish('comments', {});
+    changes.publish('changes', { kind: 'comments' });
     return true;
   };
 
@@ -255,8 +314,7 @@ export const createReviewApi = (deps: Dependencies) => {
     review: {
       get: os.review.get.handler(async ({ errors }) => toReview(await loading(errors, loaded))),
       open: os.review.open.handler(async ({ input, errors }) => {
-        current = await loading(errors, () => ReviewSession.open(deps, input.target));
-        return toReview(current);
+        return toReview(show(await loading(errors, () => ReviewSession.open(deps, input.target))));
       }),
       refresh: os.review.refresh.handler(async ({ errors }) => {
         const reviewing = await loading(errors, loaded);
@@ -276,6 +334,11 @@ export const createReviewApi = (deps: Dependencies) => {
           reviewing.mark(input.file, input.first, input.last, input.reviewed),
         ),
       ),
+      changes: os.review.changes.handler(async function* ({ signal }) {
+        for await (const change of changes.subscribe('changes', { signal })) {
+          yield change;
+        }
+      }),
       reset: os.review.reset.handler(async ({ errors }) => {
         const reviewing = await loading(errors, loaded);
         await reviewing.reset();
@@ -299,11 +362,6 @@ export const createReviewApi = (deps: Dependencies) => {
       delete: os.comments.delete.handler(async ({ input, errors }) =>
         onComment(errors, (reviewing) => reviewing.deleteComment(input.id)),
       ),
-      changes: os.comments.changes.handler(async function* ({ signal }) {
-        for await (const _change of changes.subscribe('comments', { signal })) {
-          yield {};
-        }
-      }),
     },
     source: {
       read: os.source.read.handler(({ input }) =>
@@ -312,5 +370,13 @@ export const createReviewApi = (deps: Dependencies) => {
     },
   });
 
-  return { router, reply };
+  return {
+    router,
+    reply,
+    /** Stops watching the working tree. */
+    close: (): void => {
+      watcher?.close();
+      watcher = undefined;
+    },
+  };
 };

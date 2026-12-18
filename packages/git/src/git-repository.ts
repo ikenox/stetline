@@ -71,6 +71,30 @@ export class GitRepository implements LocalRepository {
     return result.exitCode === 0 ? result.stdout.trim() : null;
   }
 
+  /**
+   * The directories of the working tree: its root, its own git directory (which has its HEAD),
+   * and the git directory every working tree of the repository shares (which has the refs). The
+   * two git directories are one but in a linked working tree (`git worktree`).
+   */
+  async directories(): Promise<{
+    readonly worktree: string;
+    readonly gitDir: string;
+    readonly commonDir: string;
+  }> {
+    const [worktree = '', gitDir = '', commonDir = ''] = (
+      await this.#git([
+        'rev-parse',
+        '--path-format=absolute',
+        '--show-toplevel',
+        '--git-dir',
+        '--git-common-dir',
+      ])
+    )
+      .trim()
+      .split('\n');
+    return { worktree, gitDir, commonDir };
+  }
+
   /** The directory for Kaiko's data, shared by every working tree of the repository. */
   async dataDirectory(): Promise<string> {
     const common = await this.#git(['rev-parse', '--path-format=absolute', '--git-common-dir']);

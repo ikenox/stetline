@@ -9,7 +9,7 @@ import type { DiffCache } from './diff-cache';
 import type { Clock, FeedbackSink, LocalRepository, ReviewStore } from './ports';
 import { prune } from './retention';
 import type { LoadedTarget, TargetSpec } from './target';
-import { loadTarget } from './target';
+import { loadTarget, observeLocal } from './target';
 
 export type Dependencies = {
   readonly store: ReviewStore;
@@ -209,6 +209,18 @@ export class ReviewSession {
   async deleteComment(id: string): Promise<void> {
     this.#comments = this.#comments.filter((comment) => comment.id !== id);
     await this.#deps.store.deleteComment(this.#loaded.worktree, id);
+  }
+
+  /**
+   * Whether loading the target again would show something else: for local changes, whether the
+   * working tree, the branch checked out, HEAD or the mainline's base moved since it was loaded.
+   * Commits never move. Records nothing (REQ-APP-OBSERVE).
+   */
+  async moved(): Promise<boolean> {
+    if (this.#loaded.observed === null) {
+      return false;
+    }
+    return (await observeLocal(this.#deps.local)) !== this.#loaded.observed;
   }
 
   /** Reloads the target, taking a new snapshot for local changes. */

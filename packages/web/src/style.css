@@ -156,6 +156,8 @@ button {
   color: var(--fg);
 }
 .error {
+  /* A comment not sent is shown in it as written (REQ-WEB-LIVE). */
+  white-space: pre-wrap;
   background: var(--error-bg);
   padding: 6px 12px;
   border-bottom: 1px solid var(--error-border);

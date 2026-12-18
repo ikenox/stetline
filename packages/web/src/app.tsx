@@ -417,6 +417,33 @@ export const App = () => {
     }
   };
 
+  /**
+   * Sends a comment. When the target was loaded again while it was written, its rows may be other
+   * rows now, so it is not sent: its body is shown, to be written again on the rows as they are.
+   */
+  const addComment = async (
+    revisions: Review['revisions'],
+    range: { readonly file: number } & CommentRange,
+    body: string,
+  ) => {
+    setComposing(undefined);
+    const result = await api.comments.add({
+      revisions,
+      file: range.file,
+      first: range.first,
+      last: range.last,
+      body,
+    });
+    if (!result.isSuccess && result.isDefined && result.error.code === 'STALE') {
+      await run(() => api.review.get(), { reload: true });
+      setError(
+        `The diff changed while the comment was written, so it was not sent. Write it again on the rows as they are now:\n\n${body}`,
+      );
+      return;
+    }
+    await run(() => Promise.resolve(result));
+  };
+
   const startOrExtendComment = (file: number, row: number, shift: boolean) => {
     const started = composing();
     if (shift && started !== undefined && started.file === file) {
@@ -441,21 +468,50 @@ export const App = () => {
     { reload: true },
   );
 
-  // Reads the review again when the comments change apart from this page's own calls, e.g. when
-  // the agent replies (REQ-WEB-COMMENT-THREAD). A broken stream is opened again after a while.
+  /**
+   * Whether the target was loaded again while a comment was being written: the rows are loaded
+   * again once it is sent or cancelled, so that the composer is not taken away (REQ-WEB-LIVE).
+   */
+  const [heldReload, setHeldReload] = createSignal(false);
+  const reloadTarget = () => {
+    if (composing() !== undefined) {
+      setHeldReload(true);
+      return;
+    }
+    setHeldReload(false);
+    void run(() => api.review.get(), { reload: true });
+  };
+  createEffect(
+    on(composing, (range) => {
+      if (range === undefined && heldReload()) {
+        reloadTarget();
+      }
+    }),
+  );
+
+  // Reads the review again when it changes apart from this page's own calls: when the agent
+  // replies (REQ-WEB-COMMENT-THREAD), or when the target was loaded again after its working tree
+  // moved (REQ-WEB-LIVE). A broken stream is opened again after a while.
   const following = new AbortController();
   onCleanup(() => following.abort());
   void (async () => {
     while (!following.signal.aborted) {
       try {
-        const { error, data: changes } = await api.comments.changes(undefined, {
+        const { error, data: changes } = await api.review.changes(undefined, {
           signal: following.signal,
         });
         if (error !== null) {
           throw error;
         }
-        for await (const _change of changes) {
-          await run(() => api.review.get());
+        for await (const change of changes) {
+          switch (change.kind) {
+            case 'comments':
+              await run(() => api.review.get());
+              break;
+            case 'target':
+              reloadTarget();
+              break;
+          }
         }
       } catch {
         // The server went away or the stream broke: try again below.
@@ -634,16 +690,7 @@ export const App = () => {
                         const range = composing();
                         const revisions = review()?.revisions;
                         if (range !== undefined && revisions !== undefined) {
-                          setComposing(undefined);
-                          void run(() =>
-                            api.comments.add({
-                              revisions,
-                              file: range.file,
-                              first: range.first,
-                              last: range.last,
-                              body,
-                            }),
-                          );
+                          void addComment(revisions, range, body);
                         }
                       }}
                       {...threadActions}

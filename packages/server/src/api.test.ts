@@ -129,10 +129,10 @@ describe('review API', () => {
     const added = await api.comments.add({ revisions, file: 0, first: 1, last: 2, body: 'Why?' });
     const id = added.comments[0]?.id ?? '';
     const controller = new AbortController();
-    const changes = await api.comments.changes(undefined, { signal: controller.signal });
+    const changes = await api.review.changes(undefined, { signal: controller.signal });
     const next = changes.next();
     expect(await server.reply(id, 'Fixed.')).toBe(true);
-    expect((await next).done).toBe(false);
+    expect(await next).toEqual({ done: false, value: { kind: 'comments' } });
     controller.abort();
     expect((await api.review.get()).comments[0]?.replies).toMatchObject([
       { author: 'agent', body: 'Fixed.' },

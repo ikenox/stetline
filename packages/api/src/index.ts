@@ -186,6 +186,13 @@ export const contract = {
       )
       .output(change),
     reset: onReview.output(review),
+    /**
+     * An event each time the review changes apart from the Web UI's own calls; the review is then
+     * to be read again. `comments`: the comments changed, e.g. the agent replied. `target`: the
+     * target was loaded again, its working tree or branch having moved (REQ-SERVER-WATCH), so its
+     * files and rows may have changed.
+     */
+    changes: oc.output(eventIterator(z.object({ kind: z.enum(['comments', 'target']) }))),
   },
   comments: {
     add: onRows
@@ -197,11 +204,6 @@ export const contract = {
     reply: onComment.input(z.object({ id: z.string(), body: z.string().min(1) })).output(review),
     resolve: onComment.input(z.object({ id: z.string(), resolved: z.boolean() })).output(review),
     delete: onComment.input(z.object({ id: z.string() })).output(review),
-    /**
-     * An event each time the comments change apart from the Web UI's own calls, e.g. when the agent
-     * replies; the review is then to be read again.
-     */
-    changes: oc.output(eventIterator(z.object({}))),
   },
   source: {
     /**

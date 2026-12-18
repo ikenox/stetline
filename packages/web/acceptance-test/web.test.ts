@@ -399,6 +399,31 @@ describe('Web UI', { timeout: 30_000 }, () => {
     await row('add', 'c1').waitFor();
   });
 
+  test('REQ-WEB-LIVE: shows edits to the working tree without reloading', async () => {
+    await row('add', 'A2').waitFor();
+    repo.write({ 'c.ts': ['c1'] });
+    await row('add', 'c1').waitFor({ timeout: 10_000 });
+  });
+
+  test('REQ-WEB-LIVE: holds an edit while a comment is written, and does not send a comment whose rows may have moved', async () => {
+    await row('del', 'a2').hover();
+    await commentOn(row('del', 'a2')).click();
+    const composer = page.getByLabel('Comment', { exact: true });
+    await composer.fill('Why rename a2?');
+    repo.write({ 'c.ts': ['c1'] });
+    // The server tells the edit in a moment; the composer stays, and the rows are not reloaded.
+    await page.waitForTimeout(2_000);
+    await expect(composer.inputValue()).resolves.toBe('Why rename a2?');
+    await expect(row('add', 'c1').count()).resolves.toBe(0);
+
+    await page.getByRole('button', { name: 'Comment', exact: true }).click();
+    const notice = page.locator('.error');
+    await notice.waitFor();
+    await expect(notice.textContent()).resolves.toContain('Why rename a2?');
+    await row('add', 'c1').waitFor();
+    expect(server.feedback.take()).toEqual([]);
+  });
+
   test('REQ-WEB-FOOTER: shows how many files are reviewed and leads to the first one left', async () => {
     const footer = page.locator('footer.diffs-footer');
     await expect(footer.textContent()).resolves.toContain('0 / 2 files reviewed');

@@ -12,6 +12,7 @@ import { nodeCommandRunner } from './node-command-runner';
 import { createReviewApi } from './review-api';
 import { ensureBuilt, serveBuilt } from './web-built';
 import type { WebUi } from './web-dev';
+import { watchWorkingTree } from './working-tree-watcher';
 
 export { FeedbackQueue } from './feedback-queue';
 export type { Feedback } from './feedback-queue';
@@ -92,13 +93,17 @@ export const startServer = async (options: ServerOptions): Promise<KaikoServer> 
   const local = new GitRepository(nodeCommandRunner, options.cwd);
   const store = SqliteReviewStore.open(join(await local.dataDirectory(), 'kaiko.db'));
   const feedback = options.feedback ?? new FeedbackQueue();
-  const api = createReviewApi({
-    local,
-    store,
-    feedback,
-    clock: { now: () => Promise.resolve(Date.now()) },
-    diffCache: new DiffCache(),
-  });
+  const directories = await local.directories();
+  const api = createReviewApi(
+    {
+      local,
+      store,
+      feedback,
+      clock: { now: () => Promise.resolve(Date.now()) },
+      diffCache: new DiffCache(),
+    },
+    { watch: (onChange) => watchWorkingTree(directories, onChange) },
+  );
   const rpc = new RPCHandler(api.router);
   const rpcPrefix: `/${string}` = `/${token}/rpc`;
 
@@ -149,6 +154,7 @@ export const startServer = async (options: ServerOptions): Promise<KaikoServer> 
       webUi.resolve(web);
     } catch (error) {
       webUi.reject(error);
+      api.close();
       await server.close(true);
       store.close();
       throw error;
@@ -159,6 +165,7 @@ export const startServer = async (options: ServerOptions): Promise<KaikoServer> 
     feedback,
     reply: api.reply,
     close: async () => {
+      api.close();
       await web?.close();
       await server.close(true);
       store.close();

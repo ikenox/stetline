@@ -184,4 +184,45 @@ describe('server', () => {
       api.review.mark({ revisions, file: 0, first: 2, last: 1, reviewed: true }),
     ).rejects.toMatchObject({ code: 'BAD_REQUEST', defined: false });
   });
+
+  test('REQ-SERVER-WATCH: loads the review again and tells open Web UIs when the working tree or the branch moves', async () => {
+    const base = repo.commit('base', { 'a.ts': lines('a', 3), '.gitignore': ['*.log'] });
+    repo.setMainline(base);
+    repo.git('checkout', '--quiet', '-b', 'feature');
+    repo.commit('change', { 'a.ts': ['a1', 'A2', 'a3'] });
+    const api: ApiClient = createORPCClient(new RPCLink({ url: `${server.url}rpc` }));
+    const shown = await api.review.get();
+    const controller = new AbortController();
+    const changes = await api.review.changes(undefined, { signal: controller.signal });
+    /** The next change, asked once: a change not told within a while is still waited for. */
+    let told: Promise<unknown> | undefined;
+    /** The next change told within `ms`, or undefined. */
+    const next = async (ms: number): Promise<unknown> => {
+      told ??= changes.next().then((result) => result.value);
+      const timeout = new Promise<undefined>((resolve) => setTimeout(() => resolve(undefined), ms));
+      const change = await Promise.race([told, timeout]);
+      if (change !== undefined) {
+        told = undefined;
+      }
+      return change;
+    };
+    try {
+      // An edit, uncommitted.
+      repo.write({ 'b.ts': ['b1'] });
+      await expect(next(10_000)).resolves.toEqual({ kind: 'target' });
+      const edited = await api.review.get();
+      expect(edited.files.map((file) => file.path)).toEqual(['a.ts', 'b.ts']);
+      expect(edited.revisions).not.toEqual(shown.revisions);
+
+      // A file the repository ignores changes nothing shown.
+      repo.write({ 'debug.log': ['x'] });
+      await expect(next(2_000)).resolves.toBeUndefined();
+
+      // A commit of the edit moves HEAD, though the contents stay.
+      repo.commit('add b');
+      await expect(next(10_000)).resolves.toEqual({ kind: 'target' });
+    } finally {
+      controller.abort();
+    }
+  }, 30_000);
 });
