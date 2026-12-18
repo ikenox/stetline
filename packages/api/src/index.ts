@@ -143,31 +143,58 @@ const index = z.number().int().nonnegative();
 /** A full object name, whose content never changes. */
 const objectName = z.string().regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/);
 
-const base = oc.errors({
+/**
+ * The revisions of the review a call's file and row numbers were read from: the same revisions
+ * always have the same files and rows (REQ-SERVER-STALE).
+ */
+const revisions = z.object({ old: objectName, new: objectName });
+
+/**
+ * The errors of the API's own, each declared on the calls that raise it, so that a client knows
+ * from its types which errors a call may answer. Other errors (a broken connection, input the
+ * contract refuses, a fault of the server) are not declared.
+ */
+const errors = {
   /** The target cannot be shown, e.g. the mainline is unknown or a branch does not exist. */
   TARGET_UNAVAILABLE: {},
-});
+  /**
+   * The review was loaded again and its diff is no longer the one the call's numbers were read
+   * from; the review is to be read again (REQ-SERVER-STALE).
+   */
+  STALE: {},
+  /** A file or rows the review's diff does not have. */
+  OUT_OF_RANGE: {},
+  /** No comment of the workspace has the ID, e.g. it was deleted. */
+  COMMENT_NOT_FOUND: {},
+} as const;
+
+/** A call on the review, which opens the default target when none is open yet. */
+const onReview = oc.errors({ TARGET_UNAVAILABLE: errors.TARGET_UNAVAILABLE });
+/** A call that names files and rows by number. */
+const onRows = onReview.errors({ STALE: errors.STALE, OUT_OF_RANGE: errors.OUT_OF_RANGE });
+/** A call on a comment by its ID. */
+const onComment = onReview.errors({ COMMENT_NOT_FOUND: errors.COMMENT_NOT_FOUND });
 
 /**
  * The API between the app server and the Web UI. Calls return the review as it is after the
  * call, without rows; marks return only the rows they changed, so a call stays small however
- * large the diff is.
+ * large the diff is. Calls that name files and rows by number name the review's `revisions` too.
  */
 export const contract = {
   review: {
-    get: base.output(review),
-    refresh: base.output(review),
+    get: onReview.output(review),
+    refresh: onReview.output(review),
     /** The rows of one file of the review. */
-    file: base.input(z.object({ file: index })).output(fileDiff),
+    file: onRows.input(z.object({ revisions, file: index })).output(fileDiff),
     /** Marks the change lines among rows `first ..= last` of a file as reviewed, or clears them. */
-    mark: base
+    mark: onRows
       .input(
         z
-          .object({ file: index, first: index, last: index, reviewed: z.boolean() })
+          .object({ revisions, file: index, first: index, last: index, reviewed: z.boolean() })
           .refine((range) => range.first <= range.last, 'first must not be after last'),
       )
       .output(change),
-    reset: base.output(review),
+    reset: onReview.output(review),
     /**
      * An event each time the review changes apart from the Web UI's own calls, to read it again:
      * `reopened` when the target or the base was opened anew (its rows may have changed), else
@@ -176,13 +203,15 @@ export const contract = {
     changes: oc.output(eventIterator(z.object({ reopened: z.boolean() }))),
   },
   comments: {
-    add: base
-      .input(z.object({ file: index, first: index, last: index, body: z.string().min(1) }))
+    add: onRows
+      .input(
+        z.object({ revisions, file: index, first: index, last: index, body: z.string().min(1) }),
+      )
       .output(review),
     /** Adds a reply of the reviewer's, which is sent to the agent. */
-    reply: base.input(z.object({ id: z.string(), body: z.string().min(1) })).output(review),
-    resolve: base.input(z.object({ id: z.string(), resolved: z.boolean() })).output(review),
-    delete: base.input(z.object({ id: z.string() })).output(review),
+    reply: onComment.input(z.object({ id: z.string(), body: z.string().min(1) })).output(review),
+    resolve: onComment.input(z.object({ id: z.string(), resolved: z.boolean() })).output(review),
+    delete: onComment.input(z.object({ id: z.string() })).output(review),
   },
   source: {
     /**

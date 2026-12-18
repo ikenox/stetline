@@ -17,8 +17,17 @@ import {
 } from '@kaiko/application';
 import { MainlineUnknownError } from '@kaiko/git';
 import type { DisplayedFile, DisplayedHunk } from '@kaiko/lineage';
-import { RowOutOfRangeError } from '@kaiko/review';
-import { EventPublisher, implement, ORPCError } from '@orpc/server';
+import { InvalidRangeError, RowOutOfRangeError } from '@kaiko/review';
+import { EventPublisher, implement } from '@orpc/server';
+
+/** The target opened when none was asked for: the working tree against the mainline. */
+export const DEFAULT_SPEC: TargetSpec = { target: { kind: 'worktree' } };
+
+/**
+ * A handler's constructor of one of the errors its call declares (`errors.X`). Errors are raised
+ * only through these, so that each is one the contract declares for the call (REQ-SERVER-ERRORS).
+ */
+type Raise = (options: { readonly message: string }) => Error;
 
 const hunkHeader = (file: DisplayedFile, hunk: DisplayedHunk): string => {
   const rows = file.rows.slice(hunk.firstRow, hunk.firstRow + hunk.rowCount);
@@ -119,78 +128,98 @@ const toReview = (session: ReviewSession): Review => ({
   errors: session.errors,
 });
 
-/** The target opened when none was asked for: the working tree against the mainline. */
-export const DEFAULT_SPEC: TargetSpec = { target: { kind: 'worktree' } };
-
 /**
  * The API of one app server: one review at a time, of the repository the server was started in;
  * the way to open another target or base on it; and the agent's way to reply to its comments.
  */
 export const createReviewApi = (deps: Dependencies, initial: TargetSpec = DEFAULT_SPEC) => {
   let spec = initial;
-  let current: Promise<ReviewSession> | undefined;
+  let current: ReviewSession | undefined;
   /** Tells open Web UIs that the review changed apart from their own calls. */
   const changes = new EventPublisher<{ review: { reopened: boolean } }>();
 
   const os = implement(contract);
 
-  const load = async (): Promise<ReviewSession> => {
+  /** The session, opening the target when none is open yet. */
+  const loaded = async (): Promise<ReviewSession> => {
+    current ??= await ReviewSession.open(deps, spec);
+    return current;
+  };
+
+  /**
+   * Opens a target with its base in place of the current one (REQ-MCP-OPEN), and tells open Web
+   * UIs to read it. A target that cannot be shown is thrown, and the current one stays.
+   */
+  const open = async (next: TargetSpec): Promise<void> => {
+    current = await ReviewSession.open(deps, next);
+    spec = next;
+    changes.publish('review', { reopened: true });
+  };
+
+  /**
+   * Runs a call that loads the target, raising a target that cannot be shown as the contract's
+   * error. The constructors are the handler's own, made from the errors its call declares: a call
+   * that does not declare the error cannot pass them.
+   */
+  const loading = async <T>(
+    errors: { readonly TARGET_UNAVAILABLE: Raise },
+    call: () => Promise<T>,
+  ): Promise<T> => {
     try {
-      return await ReviewSession.open(deps, spec);
+      return await call();
     } catch (error) {
       if (error instanceof TargetUnavailableError || error instanceof MainlineUnknownError) {
-        throw new ORPCError('TARGET_UNAVAILABLE', { message: error.message });
-      }
-      throw error;
-    }
-  };
-  /** The session of the target, opened on first use; one that failed to open is tried again. */
-  const session = async (): Promise<ReviewSession> => {
-    const opening = current ?? load();
-    current = opening;
-    try {
-      return await opening;
-    } catch (error) {
-      if (current === opening) {
-        current = undefined;
+        throw errors.TARGET_UNAVAILABLE({ message: error.message });
       }
       throw error;
     }
   };
 
   /**
-   * Opens a target with its base in place of the current one (REQ-MCP-OPEN), and tells open Web
-   * UIs to read it. A target that cannot be shown is reported, and the current one stays.
+   * The session, provided its diff is the one a call's file and row numbers were read from
+   * (REQ-SERVER-STALE): after a refresh they may name other files and rows.
    */
-  const open = async (next: TargetSpec): Promise<void> => {
-    const previous = spec;
-    spec = next;
-    current = undefined;
-    try {
-      await session();
-    } catch (error) {
-      spec = previous;
-      current = undefined;
-      throw error instanceof ORPCError ? new Error(error.message) : error;
+  const sessionOf = async (
+    revisions: { readonly old: string; readonly new: string },
+    errors: { readonly TARGET_UNAVAILABLE: Raise; readonly STALE: Raise },
+  ): Promise<ReviewSession> => {
+    const reviewing = await loading(errors, loaded);
+    if (reviewing.revisions.old !== revisions.old || reviewing.revisions.new !== revisions.new) {
+      throw errors.STALE({
+        message: 'The review was loaded again since it was read; read it again.',
+      });
     }
-    changes.publish('review', { reopened: true });
+    return reviewing;
+  };
+
+  /** Runs a call on files and rows, raising ones the diff does not have as the contract's error. */
+  const inRange = async <T>(
+    errors: { readonly OUT_OF_RANGE: Raise },
+    call: () => Promise<T>,
+  ): Promise<T> => {
+    try {
+      return await call();
+    } catch (error) {
+      if (
+        error instanceof RowOutOfRangeError ||
+        error instanceof InvalidRangeError ||
+        error instanceof RangeError
+      ) {
+        throw errors.OUT_OF_RANGE({ message: error.message });
+      }
+      throw error;
+    }
   };
 
   /** Runs a mark on one file and returns the review with the rows of that file it changed. */
   const change = async (
     reviewing: ReviewSession,
     fileIndex: number,
+    errors: { readonly OUT_OF_RANGE: Raise },
     apply: (reviewing: ReviewSession) => Promise<void>,
   ): Promise<ReviewChange> => {
     const before = new Set(reviewing.reviewed);
-    try {
-      await apply(reviewing);
-    } catch (error) {
-      if (error instanceof RowOutOfRangeError || error instanceof RangeError) {
-        throw new ORPCError('BAD_REQUEST', { message: error.message });
-      }
-      throw error;
-    }
+    await inRange(errors, () => apply(reviewing));
     const file = reviewing.files[fileIndex];
     return {
       review: toReview(reviewing),
@@ -198,14 +227,17 @@ export const createReviewApi = (deps: Dependencies, initial: TargetSpec = DEFAUL
     };
   };
 
-  /** Runs a call on a comment, reporting an unknown comment as a bad request. */
-  const onComment = async (call: (reviewing: ReviewSession) => Promise<void>): Promise<Review> => {
-    const reviewing = await session();
+  /** Runs a call on a comment by its ID, raising an unknown ID as the contract's error. */
+  const onComment = async (
+    errors: { readonly TARGET_UNAVAILABLE: Raise; readonly COMMENT_NOT_FOUND: Raise },
+    call: (reviewing: ReviewSession) => Promise<void>,
+  ): Promise<Review> => {
+    const reviewing = await loading(errors, loaded);
     try {
       await call(reviewing);
     } catch (error) {
       if (error instanceof CommentNotFoundError) {
-        throw new ORPCError('NOT_FOUND', { message: error.message });
+        throw errors.COMMENT_NOT_FOUND({ message: error.message });
       }
       throw error;
     }
@@ -213,12 +245,12 @@ export const createReviewApi = (deps: Dependencies, initial: TargetSpec = DEFAUL
   };
 
   /**
-   * The agent's reply to a comment (REQ-MCP-REPLY). Returns false when the working tree has no
+   * The agent's reply to a comment (REQ-MCP-REPLY). Returns false when the workspace has no
    * comment with the ID.
    */
   const reply = async (id: string, body: string): Promise<boolean> => {
     try {
-      await (await session()).reply(id, 'agent', body);
+      await (await loaded()).reply(id, 'agent', body);
     } catch (error) {
       if (error instanceof CommentNotFoundError) {
         return false;
@@ -231,27 +263,27 @@ export const createReviewApi = (deps: Dependencies, initial: TargetSpec = DEFAUL
 
   const router = os.router({
     review: {
-      get: os.review.get.handler(async () => toReview(await session())),
-      refresh: os.review.refresh.handler(async () => {
-        const reviewing = await session();
-        await reviewing.refresh();
+      get: os.review.get.handler(async ({ errors }) => toReview(await loading(errors, loaded))),
+      refresh: os.review.refresh.handler(async ({ errors }) => {
+        const reviewing = await loading(errors, loaded);
+        await loading(errors, () => reviewing.refresh());
         return toReview(reviewing);
       }),
-      file: os.review.file.handler(async ({ input }) => {
-        const reviewing = await session();
+      file: os.review.file.handler(async ({ input, errors }) => {
+        const reviewing = await sessionOf(input.revisions, errors);
         const file = reviewing.files[input.file];
         if (file === undefined) {
-          throw new ORPCError('BAD_REQUEST', { message: `file ${input.file} is out of range` });
+          throw errors.OUT_OF_RANGE({ message: `file ${input.file} is out of range` });
         }
         return toFileDiff(reviewing, file);
       }),
-      mark: os.review.mark.handler(async ({ input }) =>
-        change(await session(), input.file, (reviewing) =>
+      mark: os.review.mark.handler(async ({ input, errors }) =>
+        change(await sessionOf(input.revisions, errors), input.file, errors, (reviewing) =>
           reviewing.mark(input.file, input.first, input.last, input.reviewed),
         ),
       ),
-      reset: os.review.reset.handler(async () => {
-        const reviewing = await session();
+      reset: os.review.reset.handler(async ({ errors }) => {
+        const reviewing = await loading(errors, loaded);
         await reviewing.reset();
         return toReview(reviewing);
       }),
@@ -262,19 +294,21 @@ export const createReviewApi = (deps: Dependencies, initial: TargetSpec = DEFAUL
       }),
     },
     comments: {
-      add: os.comments.add.handler(async ({ input }) => {
-        const reviewing = await session();
-        await reviewing.addComment(input.file, input.first, input.last, input.body);
+      add: os.comments.add.handler(async ({ input, errors }) => {
+        const reviewing = await sessionOf(input.revisions, errors);
+        await inRange(errors, () =>
+          reviewing.addComment(input.file, input.first, input.last, input.body),
+        );
         return toReview(reviewing);
       }),
-      reply: os.comments.reply.handler(async ({ input }) =>
-        onComment((reviewing) => reviewing.reply(input.id, 'user', input.body)),
+      reply: os.comments.reply.handler(async ({ input, errors }) =>
+        onComment(errors, (reviewing) => reviewing.reply(input.id, 'user', input.body)),
       ),
-      resolve: os.comments.resolve.handler(async ({ input }) =>
-        onComment((reviewing) => reviewing.resolve(input.id, input.resolved)),
+      resolve: os.comments.resolve.handler(async ({ input, errors }) =>
+        onComment(errors, (reviewing) => reviewing.resolve(input.id, input.resolved)),
       ),
-      delete: os.comments.delete.handler(async ({ input }) =>
-        onComment((reviewing) => reviewing.deleteComment(input.id)),
+      delete: os.comments.delete.handler(async ({ input, errors }) =>
+        onComment(errors, (reviewing) => reviewing.deleteComment(input.id)),
       ),
     },
     source: {
