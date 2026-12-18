@@ -176,9 +176,16 @@ describe('server', () => {
     await expect(api.comments.resolve({ id: 'missing', resolved: true })).rejects.toMatchObject(
       declared('COMMENT_NOT_FOUND'),
     );
-    await expect(
-      api.review.open({ target: { kind: 'commits', from: 'ffff', to: 'ffff' } }),
-    ).rejects.toMatchObject(declared('TARGET_UNAVAILABLE'));
+    const unavailable = await startServer({
+      cwd: repo.dir,
+      spec: { base: 'nothing', target: { kind: 'worktree' } },
+    });
+    try {
+      const other: ApiClient = createORPCClient(new RPCLink({ url: `${unavailable.url}rpc` }));
+      await expect(other.review.get()).rejects.toMatchObject(declared('TARGET_UNAVAILABLE'));
+    } finally {
+      await unavailable.close();
+    }
     // Input the contract refuses is not an error of the API's own.
     await expect(
       api.review.mark({ revisions, file: 0, first: 2, last: 1, reviewed: true }),

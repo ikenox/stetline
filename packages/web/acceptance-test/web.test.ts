@@ -478,10 +478,36 @@ describe('Web UI', { timeout: 30_000 }, () => {
     );
   });
 
+  test('REQ-WEB-TARGET: shows the base and target the app server was opened with, as they change', async () => {
+    repo.write({ 'c.ts': ['c1'] });
+    await server.open({ base: 'HEAD', target: { kind: 'worktree' } });
+    // Only the uncommitted change is left, read again without a refresh.
+    await row('add', 'c1').waitFor();
+    await expect(row('add', 'A2').count()).resolves.toBe(0);
+    await server.open({ target: { kind: 'branch', name: 'feature' } });
+    await row('add', 'A2').waitFor();
+    await expect(row('add', 'c1').count()).resolves.toBe(0);
+  });
+
   test('REQ-WEB-WORKTREE: shows the working tree and its branch', async () => {
     await expect(page.getByLabel('Working tree').textContent()).resolves.toBe(
       `${repo.git('rev-parse', '--show-toplevel')} · feature`,
     );
+  });
+
+  test('REQ-WEB-WORKTREE: shows the repository, the branch and its tip for a branch target', async () => {
+    await server.open({ target: { kind: 'branch', name: 'feature' } });
+    await expect
+      .poll(() => page.getByLabel('Branch').textContent())
+      .toBe(
+        `${repo.git('rev-parse', '--show-toplevel')} · feature @ ${repo.git('rev-parse', '--short=7', 'HEAD')}`,
+      );
+  });
+
+  test('REQ-WEB-BASE: shows the base, the mainline when none was given', async () => {
+    await expect(page.getByLabel('Base').textContent()).resolves.toBe('origin/main');
+    await server.open({ base: 'HEAD~1', target: { kind: 'worktree' } });
+    await expect.poll(() => page.getByLabel('Base').textContent()).toBe('HEAD~1');
   });
 
   test.todo('REQ-WEB-LAYOUT: switches between unified and split layouts');

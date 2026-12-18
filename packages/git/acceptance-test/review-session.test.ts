@@ -61,8 +61,18 @@ afterEach(() => {
   env.repo.dispose();
 });
 
-const open = (spec: TargetSpec = { kind: 'local', mode: 'mainline' }) =>
-  ReviewSession.open(env.deps, spec);
+/** The working tree against the mainline: what opens when nothing is asked for. */
+const WORKTREE: TargetSpec = { target: { kind: 'worktree' } };
+/** The working tree against HEAD: its uncommitted changes only. */
+const UNCOMMITTED: TargetSpec = { base: 'HEAD', target: { kind: 'worktree' } };
+
+const open = (spec: TargetSpec = WORKTREE) => ReviewSession.open(env.deps, spec);
+
+/** Commits `from ..= to` of the branch: a branch at `to` against the parent of `from`. */
+const commits = (from: string, to: string): TargetSpec => {
+  env.repo.git('branch', '--force', `at-${to.slice(0, 7)}`, to);
+  return { base: `${from}^`, target: { kind: 'branch', name: `at-${to.slice(0, 7)}` } };
+};
 
 const fileIndex = (session: ReviewSession, path: string): number => {
   const index = session.files.findIndex((file) => file.path === path);
@@ -155,7 +165,7 @@ describe('generated files', () => {
     const one = env.repo.commit('one', { 'gen.ts': ['g'] });
     env.repo.write({ '.gitattributes': ['gen.ts linguist-generated'] });
     // The commit has no attributes, whatever the working tree says.
-    expect(generated(await open({ kind: 'commits', from: one, to: one }))).toEqual([]);
+    expect(generated(await open(commits(one, one)))).toEqual([]);
     // The working tree's snapshot has them, uncommitted as they are.
     expect(generated(await open())).toEqual(['gen.ts']);
   });
@@ -176,42 +186,101 @@ describe('generated files', () => {
 });
 
 describe('review targets', () => {
-  test('REQ-APP-TARGET-COMMITS: shows the changes of a commit range of the branch', async () => {
+  test('REQ-APP-TARGET-WORKTREE: shows the branch changes and uncommitted changes against the mainline', async () => {
+    env.repo.commit('committed', { 'b.ts': ['b1'] });
+    env.repo.write({ 'a.ts': replace(lines('a', 10), 2, 'A3') });
+    const session = await open();
+    expect(session.files.map((file) => file.path)).toEqual(['a.ts', 'b.ts']);
+    expect(session.base).toEqual({ name: 'origin/main', commit: env.base });
+    expect(session.target).toEqual({
+      kind: 'worktree',
+      worktree: env.repo.git('rev-parse', '--show-toplevel'),
+      branch: 'feature',
+    });
+  });
+
+  test('REQ-APP-BASE: shows the changes against a base given by name, such as HEAD', async () => {
+    env.repo.commit('committed', { 'b.ts': ['b1'] });
+    env.repo.write({ 'a.ts': replace(lines('a', 10), 2, 'A3') });
+    const session = await open(UNCOMMITTED);
+    expect(session.files.map((file) => file.path)).toEqual(['a.ts']);
+    expect(changes(session, 'a.ts')).toEqual(['-a3', '+A3']);
+    expect(session.base.name).toBe('HEAD');
+  });
+
+  test('REQ-APP-BASE-UNKNOWN: a base that matches several refs is an error, not the first of them', async () => {
+    env.repo.commit('one', { 'b.ts': ['b1'] });
+    // A tag fetched from a remote, named like a branch, would come first in git's order.
+    env.repo.git('tag', 'feature', env.base);
+    await expect(open({ base: 'feature', target: { kind: 'worktree' } })).rejects.toThrow(
+      'the base feature matches several refs',
+    );
+    const named = await open({ base: 'tags/feature', target: { kind: 'worktree' } });
+    expect(named.files.map((file) => file.path)).toEqual(['b.ts']);
+  });
+
+  test('REQ-APP-BASE-UNKNOWN: a base that is not a commit, or shares no history, is an error', async () => {
+    await expect(open({ base: 'nothing', target: { kind: 'worktree' } })).rejects.toThrow(
+      'the base nothing is not a commit',
+    );
+    env.repo.git('checkout', '--quiet', '--orphan', 'unrelated');
+    env.repo.commit('unrelated', { 'u.ts': ['u'] });
+    env.repo.git('checkout', '--quiet', 'feature');
+    await expect(open({ base: 'unrelated', target: { kind: 'worktree' } })).rejects.toThrow(
+      'has no common ancestor',
+    );
+  });
+
+  test('REQ-APP-TARGET-BRANCH: shows a local or remote-tracking branch up to its tip, without the uncommitted changes', async () => {
+    const tip = env.repo.commit('committed', { 'b.ts': ['b1'] });
+    env.repo.write({ 'a.ts': replace(lines('a', 10), 2, 'A3') });
+    env.repo.git('update-ref', 'refs/remotes/origin/feature', tip);
+    for (const name of ['feature', 'origin/feature']) {
+      const session = await open({ target: { kind: 'branch', name } });
+      expect(session.files.map((file) => file.path)).toEqual(['b.ts']);
+      expect(session.target).toMatchObject({ kind: 'branch', branch: name, commit: tip });
+    }
+  });
+
+  test('REQ-APP-TARGET-BRANCH: a commit range of the branch is a branch at its end against the parent of its start', async () => {
     const one = env.repo.commit('one', { 'a.ts': replace(lines('a', 10), 0, 'A1') });
     const two = env.repo.commit('two', { 'b.ts': ['b1'] });
-    const single = await open({ kind: 'commits', from: two, to: two });
+    const single = await open(commits(two, two));
     expect(single.files.map((file) => file.path)).toEqual(['b.ts']);
-    expect(single.label).toBe(`commit ${two.slice(0, 7)}`);
-    const both = await open({ kind: 'commits', from: one.slice(0, 7), to: two.slice(0, 7) });
+    const both = await open(commits(one, two));
     expect(both.files.map((file) => file.path)).toEqual(['a.ts', 'b.ts']);
     expect(changes(both, 'a.ts')).toEqual(['-a1', '+A1']);
   });
 
-  test('REQ-APP-TARGET-COMMITS: only commits of the branch can be opened', async () => {
-    env.repo.commit('one', { 'b.ts': ['b1'] });
-    await expect(open({ kind: 'commits', from: env.base, to: env.base })).rejects.toThrow(
-      'not a commit of the current branch',
-    );
+  test('REQ-APP-TARGET-UNKNOWN: a branch name that is missing, ambiguous or not a branch is an error', async () => {
+    const tip = env.repo.commit('committed', { 'b.ts': ['b1'] });
+    env.repo.git('update-ref', 'refs/remotes/origin/feature', tip);
+    env.repo.git('branch', 'origin/feature', tip);
+    env.repo.git('tag', 'v1', tip);
+    const branch = (name: string) => open({ target: { kind: 'branch', name } });
+    await expect(branch('nothing')).rejects.toThrow('nothing is not a branch');
+    await expect(branch('origin/feature')).rejects.toThrow('is ambiguous');
+    await expect(branch(tip)).rejects.toThrow(`${tip} is not a branch`);
+    await expect(branch('v1')).rejects.toThrow('v1 is not a branch, but refs/tags/v1');
+    // Named in full, the ambiguous name is a branch again.
+    expect((await branch('remotes/origin/feature')).target).toMatchObject({
+      ref: 'refs/remotes/origin/feature',
+    });
   });
 
-  test('REQ-APP-TARGET-LOCAL-HEAD: shows uncommitted changes against HEAD', async () => {
-    env.repo.commit('committed', { 'b.ts': ['b1'] });
-    env.repo.write({ 'a.ts': replace(lines('a', 10), 2, 'A3') });
-    const session = await open({ kind: 'local', mode: 'head' });
-    expect(session.files.map((file) => file.path)).toEqual(['a.ts']);
-    expect(changes(session, 'a.ts')).toEqual(['-a3', '+A3']);
-  });
-
-  test('REQ-APP-TARGET-LOCAL-MAINLINE: shows the branch changes and uncommitted changes against the mainline', async () => {
-    env.repo.commit('committed', { 'b.ts': ['b1'] });
-    env.repo.write({ 'a.ts': replace(lines('a', 10), 2, 'A3') });
-    const session = await open({ kind: 'local', mode: 'mainline' });
-    expect(session.files.map((file) => file.path)).toEqual(['a.ts', 'b.ts']);
+  test('REQ-APP-REF-RELOAD: a base and a branch given by name follow their refs on refresh', async () => {
+    env.repo.git('branch', 'target', env.repo.commit('one', { 'b.ts': ['b1'] }));
+    const session = await open({ base: 'origin/main', target: { kind: 'branch', name: 'target' } });
+    expect(session.files.map((file) => file.path)).toEqual(['b.ts']);
+    env.repo.git('branch', '--force', 'target', env.repo.commit('two', { 'c.ts': ['c1'] }));
+    env.repo.git('update-ref', 'refs/remotes/origin/main', env.repo.git('rev-parse', 'HEAD~1'));
+    await session.refresh();
+    expect(session.files.map((file) => file.path)).toEqual(['c.ts']);
   });
 
   test('REQ-GIT-UNTRACKED: includes untracked files', async () => {
     env.repo.write({ 'new.ts': ['n1', 'n2'] });
-    const session = await open({ kind: 'local', mode: 'head' });
+    const session = await open(UNCOMMITTED);
     expect(changes(session, 'new.ts')).toEqual(['+n1', '+n2']);
   });
 });
@@ -404,7 +473,7 @@ describe('updates of the diff', () => {
 
   test('REQ-APP-UPDATE-LOCAL-TO-COMMIT: lines reviewed as uncommitted changes stay reviewed after commit', async () => {
     env.repo.write({ 'a.ts': replace(lines('a', 10), 3, 'A4'), 'new.ts': ['n1'] });
-    await reviewAll(await open({ kind: 'local', mode: 'head' }));
+    await reviewAll(await open(UNCOMMITTED));
     env.repo.commit('commit the reviewed changes');
     const session = await open();
     expect(isReviewedAt(session, 'a.ts', 'add', 'A4')).toBe(true);
@@ -414,7 +483,7 @@ describe('updates of the diff', () => {
 
   test('REQ-APP-UPDATE-LOCAL-TO-COMMIT: lines edited after the review become unreviewed', async () => {
     env.repo.write({ 'a.ts': replace(lines('a', 10), 3, 'A4'), 'new.ts': ['n1', 'n2'] });
-    await reviewAll(await open({ kind: 'local', mode: 'head' }));
+    await reviewAll(await open(UNCOMMITTED));
     env.repo.commit('commit with an extra edit', { 'new.ts': ['n1', 'N2'] });
     const session = await open();
     expect(isReviewedAt(session, 'new.ts', 'add', 'n1')).toBe(true);
@@ -431,7 +500,7 @@ describe('updates of the diff', () => {
 
   test('REQ-APP-UPDATE-UNCHANGED: uncommitted lines stay reviewed when other lines are edited', async () => {
     env.repo.write({ 'a.ts': ['x1', ...lines('a', 10), 'x2'] });
-    const first = await open({ kind: 'local', mode: 'head' });
+    const first = await open(UNCOMMITTED);
     await click(first, 'a.ts', 'add', 'x2');
     env.repo.write({ 'a.ts': ['X1', ...lines('a', 10), 'x2'] });
     await first.refresh();
@@ -441,14 +510,23 @@ describe('updates of the diff', () => {
 });
 
 describe('sharing review state', () => {
-  test('REQ-APP-SHARE-RANGE: a review in a commit range view is shared with the branch view', async () => {
+  test('REQ-APP-SHARE-RANGE: a review of a commit range is shared with the working tree', async () => {
     const one = env.repo.commit('one', { 'a.ts': replace(lines('a', 10), 1, 'A2') });
     env.repo.commit('two', { 'b.ts': ['b1'] });
-    await reviewAll(await open({ kind: 'commits', from: one, to: one }));
+    await reviewAll(await open(commits(one, one)));
     const all = await open();
     expect(isReviewedAt(all, 'a.ts', 'add', 'A2')).toBe(true);
     expect(isReviewedAt(all, 'a.ts', 'del', 'a2')).toBe(true);
     expect(isReviewedAt(all, 'b.ts', 'add', 'b1')).toBe(false);
+  });
+
+  test('REQ-APP-SHARE-RANGE: a review is shared between a remote-tracking branch, the local branch and its working tree', async () => {
+    const tip = env.repo.commit('one', { 'a.ts': replace(lines('a', 10), 1, 'A2') });
+    env.repo.git('update-ref', 'refs/remotes/origin/feature', tip);
+    await reviewAll(await open({ target: { kind: 'branch', name: 'origin/feature' } }));
+    const local = await open({ target: { kind: 'branch', name: 'feature' } });
+    expect(isReviewedAt(local, 'a.ts', 'add', 'A2')).toBe(true);
+    expect(isReviewedAt(await open(), 'a.ts', 'del', 'a2')).toBe(true);
   });
 });
 
@@ -484,12 +562,12 @@ describe('comments', () => {
 
   test('REQ-APP-COMMENT-FORMAT: the message names the comment, working tree, branch, file, lines, signs, excerpt, state and comment, and asks for a reply', async () => {
     const head = env.repo.git('rev-parse', 'HEAD');
-    const session = await open({ kind: 'commits', from: head, to: head });
+    const session = await open(commits(head, head));
     const id = await comment(session, 'Why rename these?');
     const message = env.deps.feedback.sent[0] ?? '';
     expect(message).toContain(`Review comment ${id} `);
     expect(message).toContain(
-      `in the working tree ${env.repo.git('rev-parse', '--show-toplevel')} (branch feature)`,
+      `in the repository ${env.repo.git('rev-parse', '--show-toplevel')} (branch at-${head.slice(0, 7)})`,
     );
     expect(message).toContain('a.ts (new L2-L3, old L2-L3)');
     expect(message).toContain(['```diff', '-a2', '-a3', '+A2', '+A3', '```'].join('\n'));
@@ -498,12 +576,15 @@ describe('comments', () => {
     expect(message).toContain(`kaiko_reply tool (comment_id "${id}")`);
   });
 
-  test('REQ-APP-COMMENT-FORMAT: comments on uncommitted changes name the working tree', async () => {
+  test('REQ-APP-COMMENT-FORMAT: comments on uncommitted changes name the working tree and its branch', async () => {
     env.repo.write({ 'a.ts': ['local', ...replace(replace(lines('a', 10), 1, 'A2'), 2, 'A3')] });
-    const session = await open({ kind: 'local', mode: 'head' });
+    const session = await open(UNCOMMITTED);
     const { file, row } = at(session, 'a.ts', 'add', 'local');
     await session.addComment(file, row, row, 'remove');
     expect(env.deps.feedback.sent[0]).toContain('the working tree (uncommitted changes)');
+    expect(env.deps.feedback.sent[0]).toContain(
+      `in the working tree ${env.repo.git('rev-parse', '--show-toplevel')} (branch feature)`,
+    );
   });
 
   test("REQ-APP-COMMENT-THREAD: the agent and the reviewer reply to a comment, and only the reviewer's replies are sent", async () => {
@@ -622,7 +703,7 @@ describe('comments', () => {
     expect((await open()).comments).toEqual([]);
   });
 
-  test('REQ-APP-COMMENT-BRANCH: comments belong to the branch they were written on', async () => {
+  test('REQ-APP-WORKSPACE, REQ-APP-COMMENT-WORKSPACE: comments belong to the branch they were written on', async () => {
     await comment(await open(), 'on feature');
     env.repo.git('checkout', '--quiet', '-b', 'other', env.base);
     expect((await open()).comments).toEqual([]);
@@ -630,7 +711,24 @@ describe('comments', () => {
     expect((await open()).comments.map((shown) => shown.body)).toEqual(['on feature']);
   });
 
-  test('REQ-APP-COMMENT-BRANCH: comments written on a detached HEAD show on a detached HEAD only', async () => {
+  test('REQ-APP-COMMENT-WORKSPACE: comments on a working tree show on its branch, and those on a branch in its working tree', async () => {
+    await comment(await open(), 'in the working tree');
+    const branch = await open({ target: { kind: 'branch', name: 'feature' } });
+    expect(branch.comments.map((shown) => shown.body)).toEqual(['in the working tree']);
+    const { file, row } = at(branch, 'a.ts', 'add', 'A2');
+    await branch.addComment(file, row, row, 'on the branch');
+    expect((await open()).comments.map((shown) => shown.body)).toEqual([
+      'in the working tree',
+      'on the branch',
+    ]);
+    // A remote-tracking branch is another workspace.
+    env.repo.git('update-ref', 'refs/remotes/origin/feature', 'HEAD');
+    expect((await open({ target: { kind: 'branch', name: 'origin/feature' } })).comments).toEqual(
+      [],
+    );
+  });
+
+  test("REQ-APP-WORKSPACE: comments written on a detached HEAD show on that working tree's detached HEAD only", async () => {
     env.repo.git('checkout', '--quiet', '--detach');
     await comment(await open(), 'detached');
     env.repo.git('checkout', '--quiet', 'feature');
@@ -652,14 +750,14 @@ describe('reset and retention', () => {
 
   test('REQ-APP-RETENTION: data unused for 90 days is deleted', async () => {
     env.repo.write({ 'a.ts': replace(lines('a', 10), 1, 'A2') });
-    const session = await open({ kind: 'local', mode: 'head' });
+    const session = await open(UNCOMMITTED);
     await reviewAll(session);
     await session.addComment(0, 0, 0, 'old');
     const refs = () => env.repo.git('for-each-ref', 'refs/kaiko/');
     expect(refs()).not.toBe('');
     env.deps.clock.advanceDays(91);
     env.repo.write({ 'a.ts': replace(lines('a', 10), 1, 'B2') });
-    const later = await open({ kind: 'local', mode: 'head' });
+    const later = await open(UNCOMMITTED);
     expect(later.comments).toEqual([]);
     expect(env.repo.git('for-each-ref', 'refs/kaiko/').split('\n')).toHaveLength(1);
     env.repo.write({ 'a.ts': replace(lines('a', 10), 1, 'A2') });
@@ -669,40 +767,36 @@ describe('reset and retention', () => {
 
   test('REQ-APP-RETENTION: data used within 90 days is kept', async () => {
     env.repo.write({ 'a.ts': replace(lines('a', 10), 1, 'A2') });
-    await reviewAll(await open({ kind: 'local', mode: 'head' }));
+    await reviewAll(await open(UNCOMMITTED));
     env.deps.clock.advanceDays(60);
-    await open({ kind: 'local', mode: 'head' });
+    await open(UNCOMMITTED);
     env.deps.clock.advanceDays(60);
-    expect(isReviewedAt(await open({ kind: 'local', mode: 'head' }), 'a.ts', 'add', 'A2')).toBe(
-      true,
-    );
+    expect(isReviewedAt(await open(UNCOMMITTED), 'a.ts', 'add', 'A2')).toBe(true);
   });
 
   test('REQ-APP-RETENTION: a comment on lines that stay displayed is kept', async () => {
     env.repo.write({ 'a.ts': replace(lines('a', 10), 1, 'A2') });
-    const first = await open({ kind: 'local', mode: 'head' });
+    const first = await open(UNCOMMITTED);
     const { file, row } = at(first, 'a.ts', 'add', 'A2');
     await first.addComment(file, row, row, 'keep me');
     for (let day = 0; day < 4; day++) {
       env.deps.clock.advanceDays(60);
-      await open({ kind: 'local', mode: 'head' });
+      await open(UNCOMMITTED);
     }
-    expect((await open({ kind: 'local', mode: 'head' })).comments.map((c) => c.body)).toEqual([
-      'keep me',
-    ]);
+    expect((await open(UNCOMMITTED)).comments.map((c) => c.body)).toEqual(['keep me']);
   });
 
   test('REQ-APP-RETENTION: an outdated comment is deleted 90 days after its lines were last displayed, even if the target is opened', async () => {
     env.repo.write({ 'a.ts': replace(lines('a', 10), 1, 'A2') });
-    const first = await open({ kind: 'local', mode: 'head' });
+    const first = await open(UNCOMMITTED);
     const { file, row } = at(first, 'a.ts', 'add', 'A2');
     await first.addComment(file, row, row, 'outdated soon');
     env.repo.write({ 'a.ts': replace(lines('a', 10), 1, 'B2') });
     for (let day = 0; day < 3; day++) {
       env.deps.clock.advanceDays(31);
-      await open({ kind: 'local', mode: 'head' });
+      await open(UNCOMMITTED);
     }
-    expect((await open({ kind: 'local', mode: 'head' })).comments).toEqual([]);
+    expect((await open(UNCOMMITTED)).comments).toEqual([]);
   });
 });
 
@@ -719,10 +813,10 @@ describe('snapshots of the working tree', () => {
 
   test('REQ-APP-OBSERVE: a snapshot is taken when local changes are displayed, and only then', async () => {
     const head = env.repo.commit('change', { 'b.ts': ['b1'] });
-    await open({ kind: 'commits', from: head, to: head });
+    await open(commits(head, head));
     expect(await snapshotCount()).toBe(0);
     env.repo.write({ 'a.ts': replace(lines('a', 10), 0, 'A1') });
-    const session = await open({ kind: 'local', mode: 'head' });
+    const session = await open(UNCOMMITTED);
     expect(await snapshotCount()).toBe(1);
     env.repo.write({ 'a.ts': replace(lines('a', 10), 0, 'B1') });
     expect(await snapshotCount()).toBe(1);
@@ -733,9 +827,9 @@ describe('snapshots of the working tree', () => {
 
   test('REQ-APP-OBSERVE: displaying unchanged contents again records no new snapshot', async () => {
     env.repo.write({ 'a.ts': replace(lines('a', 10), 0, 'A1') });
-    const session = await open({ kind: 'local', mode: 'head' });
+    const session = await open(UNCOMMITTED);
     await session.refresh();
-    await open({ kind: 'local', mode: 'mainline' });
+    await open(WORKTREE);
     expect(await snapshotCount()).toBe(1);
     expect(refCount()).toBe(1);
   });
@@ -743,10 +837,10 @@ describe('snapshots of the working tree', () => {
   test('REQ-APP-OBSERVE: local changes can be displayed from several places at once', async () => {
     env.repo.write({ 'a.ts': replace(lines('a', 10), 0, 'A1') });
     const sessions = await Promise.all([
-      open({ kind: 'local', mode: 'head' }),
-      open({ kind: 'local', mode: 'head' }),
-      open({ kind: 'local', mode: 'mainline' }),
-      open({ kind: 'local', mode: 'mainline' }),
+      open(UNCOMMITTED),
+      open(UNCOMMITTED),
+      open(WORKTREE),
+      open(WORKTREE),
     ]);
     expect(new Set(sessions.map((session) => session.files.length))).toEqual(new Set([1]));
     expect(await snapshotCount()).toBe(1);
