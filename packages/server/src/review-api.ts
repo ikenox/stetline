@@ -390,7 +390,10 @@ export const createReviewApi = (deps: Dependencies, options: ReviewApiOptions = 
   return {
     router,
     reply,
-    /** Stops watching the working tree. */
+    /**
+     * Releases what the API holds apart from the HTTP server, so that closing an app server
+     * leaves nothing behind (close.test.ts). Today that is the watcher of the working tree.
+     */
     close: (): void => {
       watcher?.close();
       watcher = undefined;
