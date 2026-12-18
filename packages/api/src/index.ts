@@ -121,6 +121,11 @@ export type Review = {
   readonly comments: readonly Comment[];
   /** Why lines cannot be tracked, and broken invariants. */
   readonly errors: readonly string[];
+  /**
+   * Whether the working tree or the branch moved since the review was loaded, so that loading it
+   * again would show something else (REQ-SERVER-WATCH). It is loaded again only when asked.
+   */
+  readonly outdated: boolean;
 };
 
 /** What a mark changed: the review after it, and the rows whose state changed. */
@@ -188,11 +193,11 @@ export const contract = {
     reset: onReview.output(review),
     /**
      * An event each time the review changes apart from the Web UI's own calls; the review is then
-     * to be read again. `comments`: the comments changed, e.g. the agent replied. `target`: the
-     * target was loaded again, its working tree or branch having moved (REQ-SERVER-WATCH), so its
-     * files and rows may have changed.
+     * to be read again. `comments`: the comments changed, e.g. the agent replied. `outdated`:
+     * whether the review is outdated changed (REQ-SERVER-WATCH); its files and rows stay as they
+     * are until it is loaded again.
      */
-    changes: oc.output(eventIterator(z.object({ kind: z.enum(['comments', 'target']) }))),
+    changes: oc.output(eventIterator(z.object({ kind: z.enum(['comments', 'outdated']) }))),
   },
   comments: {
     add: onRows

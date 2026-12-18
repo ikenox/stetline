@@ -185,13 +185,14 @@ describe('server', () => {
     ).rejects.toMatchObject({ code: 'BAD_REQUEST', defined: false });
   });
 
-  test('REQ-SERVER-WATCH: loads the review again and tells open Web UIs when the working tree or the branch moves', async () => {
+  test('REQ-SERVER-WATCH: tells open Web UIs when the working tree or the branch moves, and loads the review again only when asked', async () => {
     const base = repo.commit('base', { 'a.ts': lines('a', 3), '.gitignore': ['*.log'] });
     repo.setMainline(base);
     repo.git('checkout', '--quiet', '-b', 'feature');
     repo.commit('change', { 'a.ts': ['a1', 'A2', 'a3'] });
     const api: ApiClient = createORPCClient(new RPCLink({ url: `${server.url}rpc` }));
     const shown = await api.review.get();
+    expect(shown.outdated).toBe(false);
     const controller = new AbortController();
     const changes = await api.review.changes(undefined, { signal: controller.signal });
     /** The next change, asked once: a change not told within a while is still waited for. */
@@ -206,38 +207,52 @@ describe('server', () => {
       }
       return change;
     };
+    const outdated = async () => (await api.review.get()).outdated;
+    const outdatedChanged = { kind: 'outdated' };
     try {
-      // An edit, uncommitted.
+      // An edit, uncommitted: the review is outdated, but stays as it was loaded.
       repo.write({ 'b.ts': ['b1'] });
-      await expect(next(10_000)).resolves.toEqual({ kind: 'target' });
+      await expect(next(10_000)).resolves.toEqual(outdatedChanged);
       const edited = await api.review.get();
-      expect(edited.files.map((file) => file.path)).toEqual(['a.ts', 'b.ts']);
-      expect(edited.revisions).not.toEqual(shown.revisions);
+      expect(edited.outdated).toBe(true);
+      expect(edited.files.map((file) => file.path)).toEqual(['a.ts']);
+      expect(edited.revisions).toEqual(shown.revisions);
+
+      // The edit undone: current again.
+      repo.write({ 'b.ts': null });
+      await expect(next(10_000)).resolves.toEqual(outdatedChanged);
+      await expect(outdated()).resolves.toBe(false);
 
       // A file the repository ignores changes nothing shown.
       repo.write({ 'debug.log': ['x'] });
       await expect(next(2_000)).resolves.toBeUndefined();
 
-      // A commit of the edit moves HEAD, though the contents stay.
-      repo.commit('add b');
-      await expect(next(10_000)).resolves.toEqual({ kind: 'target' });
-
-      // Edits that follow one another are loaded once, after they stop.
+      // Edits that follow one another are looked at once, after they stop.
       for (const name of ['c', 'd', 'e', 'f', 'g']) {
         repo.write({ [`${name}.ts`]: [name] });
         await new Promise((resolve) => setTimeout(resolve, 50));
       }
-      await expect(next(10_000)).resolves.toEqual({ kind: 'target' });
-      expect((await api.review.get()).files.map((file) => file.path)).toEqual([
+      await expect(next(10_000)).resolves.toEqual(outdatedChanged);
+      await expect(outdated()).resolves.toBe(true);
+      await expect(next(2_000)).resolves.toBeUndefined();
+
+      // Loaded again when asked: the edits are shown, and the review is current.
+      const refreshed = await api.review.refresh();
+      expect(refreshed.outdated).toBe(false);
+      expect(refreshed.files.map((file) => file.path)).toEqual([
         'a.ts',
-        'b.ts',
         'c.ts',
         'd.ts',
         'e.ts',
         'f.ts',
         'g.ts',
       ]);
-      await expect(next(2_000)).resolves.toBeUndefined();
+      await expect(next(10_000)).resolves.toEqual(outdatedChanged);
+
+      // A commit of the edits moves HEAD, though the contents stay.
+      repo.commit('add c to g');
+      await expect(next(10_000)).resolves.toEqual(outdatedChanged);
+      await expect(outdated()).resolves.toBe(true);
     } finally {
       controller.abort();
     }

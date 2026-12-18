@@ -417,32 +417,8 @@ export const App = () => {
     }
   };
 
-  /**
-   * Sends a comment. When the target was loaded again while it was written, its rows may be other
-   * rows now, so it is not sent: its body is shown, to be written again on the rows as they are.
-   */
-  const addComment = async (
-    revisions: Review['revisions'],
-    range: { readonly file: number } & CommentRange,
-    body: string,
-  ) => {
-    setComposing(undefined);
-    const result = await api.comments.add({
-      revisions,
-      file: range.file,
-      first: range.first,
-      last: range.last,
-      body,
-    });
-    if (!result.isSuccess && result.isDefined && result.error.code === 'STALE') {
-      await run(() => api.review.get(), { reload: true });
-      setError(
-        `The diff changed while the comment was written, so it was not sent. Write it again on the rows as they are now:\n\n${body}`,
-      );
-      return;
-    }
-    await run(() => Promise.resolve(result));
-  };
+  /** Loads the target again (REQ-WEB-REFRESH). */
+  const refresh = () => void run(() => api.review.refresh(), { reload: true });
 
   const startOrExtendComment = (file: number, row: number, shift: boolean) => {
     const started = composing();
@@ -468,30 +444,9 @@ export const App = () => {
     { reload: true },
   );
 
-  /**
-   * Whether the target was loaded again while a comment was being written: the rows are loaded
-   * again once it is sent or cancelled, so that the composer is not taken away (REQ-WEB-LIVE).
-   */
-  const [heldReload, setHeldReload] = createSignal(false);
-  const reloadTarget = () => {
-    if (composing() !== undefined) {
-      setHeldReload(true);
-      return;
-    }
-    setHeldReload(false);
-    void run(() => api.review.get(), { reload: true });
-  };
-  createEffect(
-    on(composing, (range) => {
-      if (range === undefined && heldReload()) {
-        reloadTarget();
-      }
-    }),
-  );
-
   // Reads the review again when it changes apart from this page's own calls: when the agent
-  // replies (REQ-WEB-COMMENT-THREAD), or when the target was loaded again after its working tree
-  // moved (REQ-WEB-LIVE). A broken stream is opened again after a while.
+  // replies (REQ-WEB-COMMENT-THREAD), or when it became outdated or current again
+  // (REQ-WEB-OUTDATED). Its rows stay as they are. A broken stream is opened again after a while.
   const following = new AbortController();
   onCleanup(() => following.abort());
   void (async () => {
@@ -503,15 +458,8 @@ export const App = () => {
         if (error !== null) {
           throw error;
         }
-        for await (const change of changes) {
-          switch (change.kind) {
-            case 'comments':
-              await run(() => api.review.get());
-              break;
-            case 'target':
-              reloadTarget();
-              break;
-          }
+        for await (const _change of changes) {
+          await run(() => api.review.get());
         }
       } catch {
         // The server went away or the stream broke: try again below.
@@ -562,10 +510,22 @@ export const App = () => {
           class="refresh"
           aria-label="Refresh"
           title="Refresh"
-          onClick={() => void run(() => api.review.refresh(), { reload: true })}
+          onClick={refresh}
         >
           ↻
         </button>
+        {/* The working tree moved since the diff was loaded: say so, and leave when to reload to
+            the reviewer, so that what they are reading does not move under them (REQ-WEB-OUTDATED). */}
+        <Show when={review()?.outdated === true}>
+          <button
+            type="button"
+            class="outdated"
+            title="The working tree or the branch changed since this diff was loaded"
+            onClick={refresh}
+          >
+            Changed · Reload
+          </button>
+        </Show>
         <Show when={review()}>
           {(shown) => <span class="files-reviewed">{filesReviewed(shown().files)}</span>}
         </Show>
@@ -690,7 +650,16 @@ export const App = () => {
                         const range = composing();
                         const revisions = review()?.revisions;
                         if (range !== undefined && revisions !== undefined) {
-                          void addComment(revisions, range, body);
+                          setComposing(undefined);
+                          void run(() =>
+                            api.comments.add({
+                              revisions,
+                              file: range.file,
+                              first: range.first,
+                              last: range.last,
+                              body,
+                            }),
+                          );
                         }
                       }}
                       {...threadActions}

@@ -120,7 +120,7 @@ const toComment = (comment: CommentView, files: readonly DisplayedFile[]): Comme
   };
 };
 
-const toReview = (session: ReviewSession): Review => ({
+const toReview = (session: ReviewSession, outdated: boolean): Review => ({
   target: session.spec,
   label: session.label,
   worktree: session.worktree,
@@ -129,6 +129,7 @@ const toReview = (session: ReviewSession): Review => ({
   files: session.files.map((file, index) => toSummary(session, file, index)),
   comments: session.comments.map((comment) => toComment(comment, session.files)),
   errors: session.errors,
+  outdated,
 });
 
 export type ReviewApiOptions = {
@@ -146,16 +147,30 @@ export type ReviewApiOptions = {
 export const createReviewApi = (deps: Dependencies, options: ReviewApiOptions = {}) => {
   let current: ReviewSession | undefined;
   /** Tells open Web UIs that the review changed apart from their own calls. */
-  const changes = new EventPublisher<{ changes: { readonly kind: 'comments' | 'target' } }>();
+  const changes = new EventPublisher<{ changes: { readonly kind: 'comments' | 'outdated' } }>();
   /** Watches the working tree while the review shows local changes. */
   let watcher: Watcher | undefined;
 
   const os = implement(contract);
 
   /**
-   * Loads the review again when what it is loaded from moved, and tells open Web UIs
-   * (REQ-SERVER-WATCH). A failure (e.g. the mainline is gone, or git holds a lock) is left for the
-   * next change, or for a refresh to show.
+   * Whether the working tree or the branch moved since the review shown was loaded. The review is
+   * not loaded again on its own (REQ-SERVER-WATCH): the reviewer does, when they choose.
+   */
+  let outdated = false;
+  const setOutdated = (next: boolean): void => {
+    if (next !== outdated) {
+      outdated = next;
+      changes.publish('changes', { kind: 'outdated' });
+    }
+  };
+  /** The review as the API answers it. */
+  const view = (session: ReviewSession): Review => toReview(session, outdated);
+
+  /**
+   * Tells whether the review shown is outdated after a change, and tells open Web UIs when that
+   * changes (REQ-SERVER-WATCH). An edit undone makes it current again. A failure (e.g. the mainline
+   * is gone, or git holds a lock) is left for the next change, or for a refresh to show.
    */
   const follow = async (): Promise<void> => {
     const reviewing = current;
@@ -163,9 +178,9 @@ export const createReviewApi = (deps: Dependencies, options: ReviewApiOptions = 
       return;
     }
     try {
-      if (await reviewing.moved()) {
-        await reviewing.refresh();
-        changes.publish('changes', { kind: 'target' });
+      const moved = await reviewing.moved();
+      if (reviewing === current) {
+        setOutdated(moved);
       }
     } catch {
       // Tried again on the next change.
@@ -192,6 +207,7 @@ export const createReviewApi = (deps: Dependencies, options: ReviewApiOptions = 
   /** Makes a session the review shown, watching its working tree while it shows local changes. */
   const show = (session: ReviewSession): ReviewSession => {
     current = session;
+    setOutdated(false);
     if (session.spec.kind === 'local') {
       watcher ??= options.watch?.(onWorkingTreeChange);
     } else {
@@ -271,7 +287,7 @@ export const createReviewApi = (deps: Dependencies, options: ReviewApiOptions = 
     await inRange(errors, () => apply(reviewing));
     const file = reviewing.files[fileIndex];
     return {
-      review: toReview(reviewing),
+      review: view(reviewing),
       changes: file === undefined ? [] : rowChanges(file, fileIndex, before, reviewing.reviewed),
     };
   };
@@ -290,7 +306,7 @@ export const createReviewApi = (deps: Dependencies, options: ReviewApiOptions = 
       }
       throw error;
     }
-    return toReview(reviewing);
+    return view(reviewing);
   };
 
   /**
@@ -312,14 +328,15 @@ export const createReviewApi = (deps: Dependencies, options: ReviewApiOptions = 
 
   const router = os.router({
     review: {
-      get: os.review.get.handler(async ({ errors }) => toReview(await loading(errors, loaded))),
+      get: os.review.get.handler(async ({ errors }) => view(await loading(errors, loaded))),
       open: os.review.open.handler(async ({ input, errors }) => {
-        return toReview(show(await loading(errors, () => ReviewSession.open(deps, input.target))));
+        return view(show(await loading(errors, () => ReviewSession.open(deps, input.target))));
       }),
       refresh: os.review.refresh.handler(async ({ errors }) => {
         const reviewing = await loading(errors, loaded);
         await loading(errors, () => reviewing.refresh());
-        return toReview(reviewing);
+        setOutdated(false);
+        return view(reviewing);
       }),
       file: os.review.file.handler(async ({ input, errors }) => {
         const reviewing = await sessionOf(input.revisions, errors);
@@ -342,7 +359,7 @@ export const createReviewApi = (deps: Dependencies, options: ReviewApiOptions = 
       reset: os.review.reset.handler(async ({ errors }) => {
         const reviewing = await loading(errors, loaded);
         await reviewing.reset();
-        return toReview(reviewing);
+        return view(reviewing);
       }),
     },
     comments: {
@@ -351,7 +368,7 @@ export const createReviewApi = (deps: Dependencies, options: ReviewApiOptions = 
         await inRange(errors, () =>
           reviewing.addComment(input.file, input.first, input.last, input.body),
         );
-        return toReview(reviewing);
+        return view(reviewing);
       }),
       reply: os.comments.reply.handler(async ({ input, errors }) =>
         onComment(errors, (reviewing) => reviewing.reply(input.id, 'user', input.body)),
