@@ -272,6 +272,7 @@ export const DiffView = (props: Props) => {
     onReply: (id, body) => props.onReply(id, body),
     onResolve: (id, resolved) => props.onResolve(id, resolved),
     onDelete: (id) => props.onDelete(id),
+    watchRead: (element, comment) => props.watchRead(element, comment),
   };
   /** The hunk header or the row under the pointer. */
   const [hovered, setHovered] = createSignal<{ readonly hunk: Hunk; readonly row?: number }>();

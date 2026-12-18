@@ -2,14 +2,26 @@ import { eventIterator, oc, type } from '@orpc/contract';
 import type { ContractRouterClient } from '@orpc/contract';
 import { z } from 'zod';
 
-/** What to review. */
-export const targetSchema = z.discriminatedUnion('kind', [
-  /** The working tree against HEAD, or the branch and the working tree against the mainline. */
-  z.object({ kind: z.literal('local'), mode: z.enum(['head', 'mainline']) }),
-  /** Commits `from ..= to` of the current branch, by SHA or SHA prefix. */
-  z.object({ kind: z.literal('commits'), from: z.string().min(1), to: z.string().min(1) }),
-]);
-export type Target = z.infer<typeof targetSchema>;
+/** What is reviewed: a working tree, or a branch of the repository. */
+export type Target =
+  | {
+      readonly kind: 'worktree';
+      /** The root of the working tree. */
+      readonly worktree: string;
+      /** The branch checked out in the working tree, or null when HEAD is detached. */
+      readonly branch: string | null;
+    }
+  | {
+      readonly kind: 'branch';
+      /** The root of the working tree the repository was opened from. */
+      readonly repository: string;
+      /** The branch's name without the prefix of its kind, e.g. `origin/feature`. */
+      readonly branch: string;
+      /** The full name of the ref, e.g. `refs/remotes/origin/feature`. */
+      readonly ref: string;
+      /** The tip of the branch. */
+      readonly commit: string;
+    };
 
 export type Row = {
   readonly kind: 'context' | 'add' | 'del';
@@ -73,6 +85,8 @@ export type Comment = {
   readonly body: string;
   readonly resolved: boolean;
   readonly replies: readonly Reply[];
+  /** Whether the agent replied after what the reviewer has read (REQ-APP-COMMENT-READ). */
+  readonly unread: boolean;
   /**
    * Where the commented rows are now, or `outdated` when they were rewritten, with the file of the
    * path it was written on if that file is in the diff.
@@ -107,11 +121,9 @@ export type Source =
  */
 export type Review = {
   readonly target: Target;
+  /** The base: its name as given, or the mainline's, and the commit it stands for. */
+  readonly base: { readonly name: string; readonly commit: string };
   readonly label: string;
-  /** The root of the working tree under review. */
-  readonly worktree: string;
-  /** The branch checked out in the working tree, or null when HEAD is detached. */
-  readonly branch: string | null;
   /**
    * The commits or trees the diff is between, by full object name: a file's old side is
    * `oldPath` of `old`, its new side `newPath` of `new`.
@@ -122,7 +134,7 @@ export type Review = {
   /** Why lines cannot be tracked, and broken invariants. */
   readonly errors: readonly string[];
   /**
-   * Whether the working tree or the branch moved since the review was loaded, so that loading it
+   * Whether the working tree or a branch moved since the review was loaded, so that loading it
    * again would show something else (REQ-SERVER-WATCH). It is loaded again only when asked.
    */
   readonly outdated: boolean;
@@ -150,7 +162,7 @@ const revisions = z.object({ old: objectName, new: objectName });
  * contract refuses, a fault of the server) are not declared.
  */
 const errors = {
-  /** The target cannot be shown, e.g. the mainline is unknown or a commit is not on the branch. */
+  /** The target cannot be shown, e.g. the mainline is unknown or a branch does not exist. */
   TARGET_UNAVAILABLE: {},
   /**
    * The review was loaded again and its diff is no longer the one the call's numbers were read
@@ -159,7 +171,7 @@ const errors = {
   STALE: {},
   /** A file or rows the review's diff does not have. */
   OUT_OF_RANGE: {},
-  /** No comment of the working tree has the ID, e.g. it was deleted. */
+  /** No comment of the workspace has the ID, e.g. it was deleted. */
   COMMENT_NOT_FOUND: {},
 } as const;
 
@@ -167,6 +179,14 @@ const errors = {
 const onReview = oc.errors({ TARGET_UNAVAILABLE: errors.TARGET_UNAVAILABLE });
 /** A call that names files and rows by number. */
 const onRows = onReview.errors({ STALE: errors.STALE, OUT_OF_RANGE: errors.OUT_OF_RANGE });
+/**
+ * The time of the last of the agent's replies to a comment that the Web UI showed, up to which the
+ * reviewer has read them (REQ-APP-COMMENT-READ).
+ */
+const readUpTo = z.number().int().nonnegative();
+/** The most comments one call reads. */
+const MAX_READS = 1000;
+
 /** A call on a comment by its ID. */
 const onComment = onReview.errors({ COMMENT_NOT_FOUND: errors.COMMENT_NOT_FOUND });
 
@@ -178,7 +198,6 @@ const onComment = onReview.errors({ COMMENT_NOT_FOUND: errors.COMMENT_NOT_FOUND 
 export const contract = {
   review: {
     get: onReview.output(review),
-    open: onReview.input(z.object({ target: targetSchema })).output(review),
     refresh: onReview.output(review),
     /** The rows of one file of the review. */
     file: onRows.input(z.object({ revisions, file: index })).output(fileDiff),
@@ -192,12 +211,15 @@ export const contract = {
       .output(change),
     reset: onReview.output(review),
     /**
-     * An event each time the review changes apart from the Web UI's own calls; the review is then
-     * to be read again. `comments`: the comments changed, e.g. the agent replied. `outdated`:
-     * whether the review is outdated changed (REQ-SERVER-WATCH); its files and rows stay as they
-     * are until it is loaded again.
+     * An event each time the review changes apart from the Web UI's own calls, to read it again.
+     * `reopened`: the target or the base was opened anew (its rows may have changed). `comments`:
+     * only the comments changed, e.g. the agent replied. `outdated`: whether the review is
+     * outdated changed (REQ-SERVER-WATCH); its files and rows stay as they are until it is loaded
+     * again.
      */
-    changes: oc.output(eventIterator(z.object({ kind: z.enum(['comments', 'outdated']) }))),
+    changes: oc.output(
+      eventIterator(z.object({ kind: z.enum(['reopened', 'comments', 'outdated']) })),
+    ),
   },
   comments: {
     add: onRows
@@ -205,10 +227,30 @@ export const contract = {
         z.object({ revisions, file: index, first: index, last: index, body: z.string().min(1) }),
       )
       .output(review),
-    /** Adds a reply of the reviewer's, which is sent to the agent. */
-    reply: onComment.input(z.object({ id: z.string(), body: z.string().min(1) })).output(review),
-    resolve: onComment.input(z.object({ id: z.string(), resolved: z.boolean() })).output(review),
+    /**
+     * Adds a reply of the reviewer's, which is sent to the agent, and reads the agent's replies up to
+     * `readUpTo`.
+     */
+    reply: onComment
+      .input(z.object({ id: z.string(), body: z.string().min(1), readUpTo }))
+      .output(review),
+    /** Resolves a comment or opens it again; resolving it reads the agent's replies up to `readUpTo`. */
+    resolve: onComment
+      .input(z.object({ id: z.string(), resolved: z.boolean(), readUpTo }))
+      .output(review),
     delete: onComment.input(z.object({ id: z.string() })).output(review),
+    /**
+     * Records that the reviewer has read each comment's replies written up to `upTo`: the time of
+     * the last of the agent's replies the Web UI showed (REQ-APP-COMMENT-READ), no further than the
+     * agent's last reply. A comment deleted meanwhile is left out.
+     */
+    read: onReview
+      .input(
+        z.object({
+          reads: z.array(z.object({ id: z.string().max(100), upTo: readUpTo })).max(MAX_READS),
+        }),
+      )
+      .output(review),
   },
   source: {
     /**

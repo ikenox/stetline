@@ -4,7 +4,6 @@ import type { SnapshotRecord } from './graph';
 import { snapshotId } from './graph';
 import { displayedDiff, observeWorkingTree } from './target';
 
-const branch = { head: 'H', base: 'B' };
 const snapshot = { tree: 'W', head: 'H' };
 
 const record = (tree: string, head: string, seq: number): SnapshotRecord => ({
@@ -15,40 +14,20 @@ const record = (tree: string, head: string, seq: number): SnapshotRecord => ({
 });
 
 describe('displayedDiff', () => {
-  test('shows the working tree against HEAD from HEAD to the snapshot', () => {
-    expect(displayedDiff({ kind: 'working-tree', against: 'head', snapshot }, branch)).toEqual({
-      kind: 'ok',
-      diff: { old: 'H', newTree: 'W', newState: snapshotId(snapshot) },
+  test('shows the working tree from the base to the snapshot', () => {
+    expect(displayedDiff({ kind: 'working-tree', snapshot }, 'B')).toEqual({
+      old: 'B',
+      newTree: 'W',
+      newState: snapshotId(snapshot),
     });
   });
 
-  test('shows the working tree against the mainline from the merge-base to the snapshot', () => {
-    expect(displayedDiff({ kind: 'working-tree', against: 'mainline', snapshot }, branch)).toEqual({
-      kind: 'ok',
-      diff: { old: 'B', newTree: 'W', newState: snapshotId(snapshot) },
+  test('shows a commit from the base to the commit', () => {
+    expect(displayedDiff({ kind: 'commit', sha: 'C3' }, 'B')).toEqual({
+      old: 'B',
+      newTree: 'C3',
+      newState: 'C3',
     });
-  });
-
-  test('shows commits from the first parent of the first commit to the last commit', () => {
-    expect(
-      displayedDiff(
-        {
-          kind: 'commits',
-          from: { sha: 'C1', parents: ['P1', 'P2'] },
-          to: { sha: 'C3', parents: ['C2'] },
-        },
-        branch,
-      ),
-    ).toEqual({ kind: 'ok', diff: { old: 'P1', newTree: 'C3', newState: 'C3' } });
-  });
-
-  test('cannot show commits from a root commit', () => {
-    expect(
-      displayedDiff(
-        { kind: 'commits', from: { sha: 'R', parents: [] }, to: { sha: 'R', parents: [] } },
-        branch,
-      ),
-    ).toEqual({ kind: 'unavailable', reason: 'commit R has no parent' });
   });
 });
 

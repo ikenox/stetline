@@ -1,4 +1,5 @@
 import { DiffCache } from '@kaiko/application';
+import type { TargetSpec } from '@kaiko/application';
 import { GitRepository } from '@kaiko/git';
 import { SqliteReviewStore } from '@kaiko/sqlite';
 import { RPCHandler } from '@orpc/server/fetch';
@@ -16,6 +17,7 @@ import { watchWorkingTree } from './working-tree-watcher';
 
 export { FeedbackQueue } from './feedback-queue';
 export type { Feedback } from './feedback-queue';
+export type { TargetSpec } from '@kaiko/application';
 
 export type KaikoServer = {
   /** The Web UI's URL, including the per-launch token. */
@@ -23,10 +25,15 @@ export type KaikoServer = {
   /** Feedback sent from the Web UI, waiting for an adapter or an agent. */
   readonly feedback: FeedbackQueue;
   /**
-   * Adds the agent's reply to a comment of the working tree, and shows it in open Web UIs
+   * Adds the agent's reply to a comment of the target's workspace, and shows it in open Web UIs
    * (REQ-MCP-REPLY). Returns false when there is no comment with the ID.
    */
   reply(commentId: string, body: string): Promise<boolean>;
+  /**
+   * Opens a target with its base in place of the shown one, and has open Web UIs show it. Throws
+   * when it cannot be shown; the shown one then stays.
+   */
+  open(spec: TargetSpec): Promise<void>;
   close(): Promise<void>;
 };
 
@@ -46,8 +53,13 @@ export type ServeOptions = {
 };
 
 export type ServerOptions = {
-  /** A directory inside the git repository to review. */
+  /**
+   * A directory inside the git repository to review: the working tree of a working tree target,
+   * and where a branch target's repository is opened from.
+   */
   readonly cwd: string;
+  /** What to show first; by default the working tree against the mainline. */
+  readonly spec?: TargetSpec;
   /**
    * Where feedback sent from the Web UI goes. Servers that report to the same agent session share
    * one. Defaults to a queue of the server's own.
@@ -108,6 +120,7 @@ export const startServer = async (options: ServerOptions): Promise<KaikoServer> 
       clock: { now: () => Promise.resolve(Date.now()) },
       diffCache: new DiffCache(),
     },
+    options.spec,
     {
       ...(directories === undefined
         ? {}
@@ -181,6 +194,7 @@ export const startServer = async (options: ServerOptions): Promise<KaikoServer> 
     url: `http://${host}/${token}/`,
     feedback,
     reply: api.reply,
+    open: api.open,
     close: async () => {
       api.close();
       await web?.close();

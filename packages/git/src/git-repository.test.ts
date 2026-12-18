@@ -46,6 +46,62 @@ describe('GitRepository', () => {
     expect(await git.branch()).toBeNull();
   });
 
+  test('branch keeps the full name of a branch whose short name would be ambiguous', async () => {
+    const sha = repo.commit('one', { 'a.ts': ['a'] });
+    repo.git('checkout', '--quiet', '-b', 'feature');
+    repo.git('tag', 'feature', sha);
+    expect(await git.branch()).toBe('feature');
+  });
+
+  test('commit resolves a name as git rev-parse does, or gives null', async () => {
+    const one = repo.commit('one', { 'a.ts': ['a'] });
+    const two = repo.commit('two', { 'a.ts': ['b'] });
+    repo.git('tag', 'v1', one);
+    const commit = (sha: string) => ({ kind: 'commit', sha });
+    expect(await git.commit('HEAD')).toEqual(commit(two));
+    expect(await git.commit('HEAD^')).toEqual(commit(one));
+    expect(await git.commit('v1')).toEqual(commit(one));
+    expect(await git.commit(one.slice(0, 7))).toEqual(commit(one));
+    expect(await git.commit('nothing')).toEqual({ kind: 'missing' });
+    expect(await git.commit('--all')).toEqual({ kind: 'missing' });
+    // A name that matches several refs is reported, not taken as the first of them, even when
+    // the user's configuration turns git's warning off; named in full, it is a commit again.
+    repo.git('branch', 'v1', two);
+    repo.git('config', 'core.warnAmbiguousRefs', 'false');
+    expect(await git.commit('v1')).toEqual({ kind: 'ambiguous' });
+    expect(await git.commit('heads/v1')).toEqual(commit(two));
+    expect(await git.commit('tags/v1')).toEqual(commit(one));
+  });
+
+  test('ref resolves a name to the full name of a ref, as git rev-parse --symbolic-full-name does', async () => {
+    const one = repo.commit('one', { 'a.ts': ['a'] });
+    repo.git('update-ref', 'refs/remotes/origin/feature', one);
+    expect(await git.ref('origin/feature')).toEqual({
+      kind: 'ref',
+      ref: 'refs/remotes/origin/feature',
+    });
+    repo.git('branch', 'origin/feature', one);
+    expect(await git.ref('origin/feature')).toEqual({ kind: 'ambiguous' });
+    expect(await git.ref('heads/origin/feature')).toEqual({
+      kind: 'ref',
+      ref: 'refs/heads/origin/feature',
+    });
+    expect(await git.ref(one)).toEqual({ kind: 'not-a-ref' });
+    expect(await git.ref('nothing')).toEqual({ kind: 'missing' });
+    expect(await git.ref('main..origin/feature')).toEqual({ kind: 'missing' });
+    expect(await git.ref('--all')).toEqual({ kind: 'missing' });
+  });
+
+  test('mergeBase gives the best common ancestor, or null when there is none', async () => {
+    const base = repo.commit('base', { 'a.ts': ['a'] });
+    const one = repo.commit('one', { 'a.ts': ['b'] });
+    expect(await git.mergeBase(base, one)).toBe(base);
+    repo.git('checkout', '--quiet', '--orphan', 'unrelated');
+    const unrelated = repo.commit('unrelated', { 'u.ts': ['u'] });
+    expect(await git.mergeBase(one, unrelated)).toBeNull();
+    await expect(git.mergeBase(one, 'nothing')).rejects.toThrow(GitCommandError);
+  });
+
   test('commits lists commits with their parents from the oldest', async () => {
     const base = repo.commit('base', { 'a.ts': ['a'] });
     const one = repo.commit('one', { 'a.ts': ['b'] });

@@ -7,9 +7,12 @@
 | ハンク                | `@@ -a,b +c,d @@` で始まる diff の単位                                                                                                              |
 | 表示 diff             | ペインに表示中の diff。古い側の状態 O と新しい側の状態 T の差分                                                                                     |
 | 状態                  | コミット、または作業ツリーのスナップショット。追跡グラフの頂点                                                                                      |
-| mainline              | ブランチの分岐元になるブランチ。git の設定 `kaiko.mainline`、なければ `refs/remotes/origin/HEAD`                                                    |
-| 対象のコミット        | 現在のブランチのコミットのうち、mainline から分かれた後のもの（`merge-base(mainline, HEAD)..HEAD`）                                                 |
-| base 側ノード         | 対象のコミット（mainline から分かれた後の、現在のブランチのコミット）の親のうちそれらに含まれないもの、および O。mainline から辿れる                |
+| base                  | 表示 diff の基準になるコミット。開くときに名前で指定し、省略時は mainline                                                                           |
+| target                | レビューするもの。作業ツリー（未コミットの変更を含む）か、ブランチ（ローカルかリモート追跡。先端のコミットまで）。省略時はカレントの作業ツリー      |
+| 作業スペース          | 対象の付属物（コメントなど）を分ける単位。ブランチ（ref の完全な名前）。detached HEAD の作業ツリーなら、その作業ツリー                              |
+| mainline              | base の既定値。git の設定 `kaiko.mainline`、なければ `refs/remotes/origin/HEAD`                                                                     |
+| 対象のコミット        | target のコミットのうち、base から分かれた後のもの（`merge-base(base, H)..H`。H は、作業ツリーなら HEAD、ブランチなら先端）                         |
+| base 側ノード         | 対象のコミットの親のうちそれらに含まれないもの、および O。base から辿れる                                                                           |
 | スナップショット      | 作業ツリーのある時点の内容を git の tree オブジェクトにしたもの（[line-identity.md](../packages/lineage/docs/line-identity.md) のスナップショット） |
 | 追跡グラフ            | 状態を頂点、「親 → 子」の diff を辺とするグラフ（[line-identity.md](../packages/lineage/docs/line-identity.md) の追跡グラフ）                       |
 | 行の誕生              | ある行が追跡グラフ上で最初に現れた状態と、そこでのパス・行番号。行の同一性そのもの                                                                  |

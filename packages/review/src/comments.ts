@@ -18,11 +18,6 @@ export type CommentOrigin = {
   readonly excerpt: readonly { readonly kind: Row['kind']; readonly text: string }[];
   /** The displayed new-side state, e.g. a commit SHA or a working tree snapshot. */
   readonly state: string;
-  /**
-   * The branch checked out in the working tree, or null on a detached HEAD. A comment without it
-   * belongs to every branch of its working tree.
-   */
-  readonly branch?: string | null;
 };
 
 /** A comment and the replies to it: a thread, which only the reviewer resolves. */
@@ -38,6 +33,11 @@ export type Comment = {
   readonly resolved: boolean;
   /** In the order they were written. */
   readonly replies: readonly Reply[];
+  /**
+   * When the last of the agent's replies the reviewer has read was written, or 0 when none was
+   * read (REQ-APP-COMMENT-READ).
+   */
+  readonly readUpTo: number;
 };
 
 export type CommentLocation =
@@ -61,7 +61,6 @@ export const createComment = (params: {
   readonly last: number;
   readonly body: string;
   readonly state: string;
-  readonly branch: string | null;
 }): Comment => {
   const { file, first, last } = params;
   if (first > last || first < 0 || last >= file.rows.length) {
@@ -74,23 +73,27 @@ export const createComment = (params: {
     body: params.body,
     resolved: false,
     replies: [],
+    readUpTo: 0,
     origin: {
       path: file.path,
       oldLines: lineSpan(rows.map((row) => row.oldLine)),
       newLines: lineSpan(rows.map((row) => row.newLine)),
       excerpt: rows.map((row) => ({ kind: row.kind, text: row.text })),
       state: params.state,
-      branch: params.branch,
     },
   };
 };
 
-/**
- * Whether a comment belongs to the branch checked out in its working tree (null: a detached HEAD),
- * so that comments on other branches of the same working tree are not shown (REQ-APP-COMMENT-BRANCH).
- */
-export const isOnBranch = (comment: Comment, branch: string | null): boolean =>
-  comment.origin.branch === undefined || comment.origin.branch === branch;
+/** When the last of the agent's replies to a comment was written, or 0 when it has none. */
+export const lastAgentReplyAt = (comment: Pick<Comment, 'replies'>): number =>
+  Math.max(
+    0,
+    ...comment.replies.filter((reply) => reply.author === 'agent').map((reply) => reply.at),
+  );
+
+/** Whether the agent replied to a comment after what the reviewer has read (REQ-APP-COMMENT-READ). */
+export const isUnread = (comment: Pick<Comment, 'replies' | 'readUpTo'>): boolean =>
+  comment.replies.some((reply) => reply.author === 'agent' && reply.at > comment.readUpTo);
 
 const lineSpan = (lines: readonly (number | null)[]): readonly [number, number] | null => {
   const present = lines.filter((line): line is number => line !== null);

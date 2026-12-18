@@ -173,12 +173,19 @@ describe('server', () => {
     await expect(
       api.comments.add({ revisions, file: 0, first: 0, last: 99, body: 'Why?' }),
     ).rejects.toMatchObject(declared('OUT_OF_RANGE'));
-    await expect(api.comments.resolve({ id: 'missing', resolved: true })).rejects.toMatchObject(
-      declared('COMMENT_NOT_FOUND'),
-    );
     await expect(
-      api.review.open({ target: { kind: 'commits', from: 'ffff', to: 'ffff' } }),
-    ).rejects.toMatchObject(declared('TARGET_UNAVAILABLE'));
+      api.comments.resolve({ id: 'missing', resolved: true, readUpTo: 0 }),
+    ).rejects.toMatchObject(declared('COMMENT_NOT_FOUND'));
+    const unavailable = await startServer({
+      cwd: repo.dir,
+      spec: { base: 'nothing', target: { kind: 'worktree' } },
+    });
+    try {
+      const other: ApiClient = createORPCClient(new RPCLink({ url: `${unavailable.url}rpc` }));
+      await expect(other.review.get()).rejects.toMatchObject(declared('TARGET_UNAVAILABLE'));
+    } finally {
+      await unavailable.close();
+    }
     // Input the contract refuses is not an error of the API's own.
     await expect(
       api.review.mark({ revisions, file: 0, first: 2, last: 1, reviewed: true }),
@@ -275,6 +282,39 @@ describe('server', () => {
       await expect(outdated()).resolves.toBe(true);
     } finally {
       controller.abort();
+    }
+  }, 30_000);
+
+  test('REQ-SERVER-WATCH: tells when the branch under review moves, though the working tree does not', async () => {
+    const base = repo.commit('base', { 'a.ts': lines('a', 3) });
+    repo.setMainline(base);
+    repo.git('branch', 'topic');
+    repo.git('checkout', '--quiet', 'topic');
+    repo.commit('on topic', { 'a.ts': ['a1', 'T2', 'a3'] });
+    repo.git('checkout', '--quiet', '-');
+    const branchServer = await startServer({
+      cwd: repo.dir,
+      spec: { target: { kind: 'branch', name: 'topic' } },
+    });
+    try {
+      const api: ApiClient = createORPCClient(new RPCLink({ url: `${branchServer.url}rpc` }));
+      await expect(api.review.get()).resolves.toMatchObject({ outdated: false });
+      const controller = new AbortController();
+      const changes = await api.review.changes(undefined, { signal: controller.signal });
+      try {
+        const next = changes.next();
+        // Another commit on topic, made from elsewhere: the working tree stays as it is.
+        const tip = repo.git('rev-parse', 'topic').trim();
+        const tree = repo.git('rev-parse', `${tip}^{tree}`).trim();
+        const commit = repo.git('commit-tree', tree, '-p', tip, '-m', 'more').trim();
+        repo.git('update-ref', 'refs/heads/topic', commit);
+        await expect(next).resolves.toEqual({ done: false, value: { kind: 'outdated' } });
+        await expect(api.review.get()).resolves.toMatchObject({ outdated: true });
+      } finally {
+        controller.abort();
+      }
+    } finally {
+      await branchServer.close();
     }
   }, 30_000);
 });

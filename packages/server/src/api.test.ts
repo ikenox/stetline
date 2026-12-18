@@ -32,7 +32,15 @@ afterEach(async () => {
 describe('review API', () => {
   test('shows the branch changes by default; rows come per file, with full hunk headers', async () => {
     const review = await api.review.get();
-    expect(review.target).toEqual({ kind: 'local', mode: 'mainline' });
+    expect(review.target).toEqual({
+      kind: 'worktree',
+      worktree: repo.git('rev-parse', '--show-toplevel'),
+      branch: 'feature',
+    });
+    expect(review.base).toEqual({
+      name: 'origin/main',
+      commit: repo.git('rev-parse', 'origin/main'),
+    });
     expect(review.files).toEqual([
       expect.objectContaining({
         path: 'a.ts',
@@ -109,19 +117,21 @@ describe('review API', () => {
     expect(server.feedback.take()).toEqual([
       { mode: 'submit', text: expect.stringContaining('Why?') as unknown },
     ]);
-    await api.comments.reply({ id, body: 'Not that' });
+    await api.comments.reply({ id, body: 'Not that', readUpTo: 0 });
     expect(server.feedback.take()).toEqual([
       { mode: 'submit', text: expect.stringContaining('Not that') as unknown },
     ]);
-    await expect(api.comments.reply({ id: 'missing', body: 'x' })).rejects.toMatchObject({
-      code: 'COMMENT_NOT_FOUND',
-    });
+    await expect(
+      api.comments.reply({ id: 'missing', body: 'x', readUpTo: 0 }),
+    ).rejects.toMatchObject({ code: 'COMMENT_NOT_FOUND' });
   });
 
   test('resolves and deletes comments', async () => {
     const added = await api.comments.add({ revisions, file: 0, first: 1, last: 2, body: 'Why?' });
     const id = added.comments[0]?.id ?? '';
-    expect((await api.comments.resolve({ id, resolved: true })).comments[0]?.resolved).toBe(true);
+    expect(
+      (await api.comments.resolve({ id, resolved: true, readUpTo: 0 })).comments[0]?.resolved,
+    ).toBe(true);
     expect((await api.comments.delete({ id })).comments).toEqual([]);
   });
 
@@ -172,10 +182,30 @@ describe('review API', () => {
     await expect(read(revisions.new, 0)).rejects.toMatchObject({ code: 'BAD_REQUEST' });
   });
 
-  test('reports a target that cannot be shown', async () => {
-    await expect(
-      api.review.open({ target: { kind: 'commits', from: 'ffff', to: 'ffff' } }),
-    ).rejects.toMatchObject({ code: 'TARGET_UNAVAILABLE' });
+  test('opens another base or target and tells open Web UIs to read it again', async () => {
+    const controller = new AbortController();
+    const changes = await api.review.changes(undefined, { signal: controller.signal });
+    const next = changes.next();
+    await server.open({ base: 'HEAD', target: { kind: 'worktree' } });
+    expect(await next).toEqual({ done: false, value: { kind: 'reopened' } });
+    controller.abort();
+    const review = await api.review.get();
+    expect(review.base.name).toBe('HEAD');
+    expect(review.files).toEqual([]);
+  });
+
+  test('reports a target that cannot be shown, and keeps the one shown', async () => {
+    await expect(server.open({ target: { kind: 'branch', name: 'nothing' } })).rejects.toThrow(
+      'nothing is not a branch',
+    );
+    expect((await api.review.get()).target.kind).toBe('worktree');
+    await server.close();
+    server = await startServer({
+      cwd: repo.dir,
+      spec: { base: 'nothing', target: { kind: 'worktree' } },
+    });
+    api = createORPCClient(new RPCLink({ url: `${server.url}rpc` }));
+    await expect(api.review.get()).rejects.toMatchObject({ code: 'TARGET_UNAVAILABLE' });
   });
 
   test('rejects invalid input', async () => {

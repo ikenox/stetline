@@ -9,6 +9,7 @@ const comment = (overrides: Partial<Comment['origin']>, body = 'Fix this'): Comm
   body,
   resolved: false,
   replies: [],
+  readUpTo: 0,
   origin: {
     path: 'src/a.ts',
     oldLines: [2, 3],
@@ -25,8 +26,7 @@ const comment = (overrides: Partial<Comment['origin']>, body = 'Fix this'): Comm
 
 const target = (label: string, branch: string | null = 'feature') => ({
   label,
-  worktree: '/repo',
-  branch,
+  place: { kind: 'worktree' as const, worktree: '/repo', branch },
 });
 
 describe('formatComment', () => {
@@ -50,6 +50,15 @@ describe('formatComment', () => {
         'When you have addressed it, or to answer it, reply with the kaiko_reply tool (comment_id "c1"). Only the reviewer resolves it.',
       ].join('\n'),
     );
+  });
+
+  test('REQ-APP-COMMENT-FORMAT: names the repository and the branch of a branch target', () => {
+    const text = formatComment(
+      { label: 'x', place: { kind: 'branch', repository: '/repo', branch: 'origin/feature' } },
+      comment({}),
+    );
+    expect(text).toContain('in the repository /repo (branch origin/feature)');
+    expect(text).toContain('Reviewed state: commit abc123');
   });
 
   test('REQ-APP-COMMENT-FORMAT: omits a side the range does not touch and names the working tree', () => {

@@ -135,18 +135,21 @@ button {
   font-size: 13px;
   font-variant-numeric: tabular-nums;
 }
-.toolbar .label {
-  color: var(--muted);
-}
-.toolbar .worktree {
+.toolbar .place {
   display: flex;
   justify-content: flex-end;
+  align-items: baseline;
+  gap: 10px;
   flex: 1;
   min-width: 0;
   margin-left: auto;
   color: var(--muted);
   font-family: var(--code-font);
   font-size: 12px;
+}
+.toolbar .worktree {
+  display: flex;
+  min-width: 0;
 }
 /* A long path loses its start rather than its end, which names the working tree. */
 .toolbar .worktree .path {
@@ -164,6 +167,19 @@ button {
 .toolbar .worktree .branch {
   flex-shrink: 0;
   color: var(--fg);
+}
+.toolbar .worktree .commit {
+  flex-shrink: 0;
+  white-space: pre;
+}
+/* The base the target is diffed against, after it: `base origin/main`. */
+.toolbar .base {
+  flex-shrink: 0;
+  color: var(--fg);
+}
+.toolbar .base::before {
+  content: 'base ';
+  color: var(--muted);
 }
 .error {
   background: var(--error-bg);
@@ -232,6 +248,21 @@ button {
 }
 .toolbar .sidebar-toggles .unresolved {
   color: inherit;
+}
+/* How many threads are unread (REQ-WEB-COMMENT-UNREAD), as a pill after the unresolved count. */
+.toolbar .sidebar-toggles .unread {
+  min-width: 16px;
+  height: 16px;
+  margin-left: 5px;
+  padding: 0 4px;
+  border-radius: 8px;
+  background: var(--accent);
+  color: var(--bg);
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 16px;
+  text-align: center;
 }
 .toolbar .files-toggle svg {
   width: 15px;
@@ -518,7 +549,8 @@ tr.comment td {
 }
 /*
  * A thread just jumped to from the comment list, and its rows, flash and fade back, so that the eye
- * finds them even when nothing scrolls. The flash lies over the rows' own colors.
+ * finds them even when nothing scrolls; so does a reply of the agent's as it arrives. The flash
+ * lies over the rows' own colors.
  */
 @keyframes flash {
   from {
@@ -529,7 +561,8 @@ tr.comment td {
   }
 }
 .thread.flashing,
-tr.flashing td {
+tr.flashing td,
+.thread .message.flashing {
   animation: flash 1.5s ease-out;
 }
 .thread-head {
@@ -697,14 +730,39 @@ tr.flashing td {
   flex-shrink: 0;
   gap: 6px;
   align-items: center;
+  justify-content: space-between;
   padding: 8px 12px;
   border-bottom: 1px solid var(--border);
   color: var(--muted);
   font-size: 12px;
+}
+.comments-panel .filters label {
+  display: flex;
+  gap: 6px;
+  align-items: center;
   cursor: pointer;
 }
 .comments-panel .filters input {
   margin: 0;
+}
+.comments-panel .read-all {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--accent);
+  font-size: 12px;
+}
+.comments-panel .read-all:hover {
+  text-decoration: underline;
+}
+/* An unread thread (REQ-WEB-COMMENT-UNREAD): a dot before where it was written. */
+.unread-mark {
+  flex-shrink: 0;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+  align-self: center;
 }
 .comments-panel .empty {
   margin: 0;
@@ -920,4 +978,95 @@ tr.flashing td {
 .file-header .progress:hover .pie {
   border-radius: 50%;
   box-shadow: 0 0 0 2px var(--accent-hover);
+}
+
+/* The notifications of the agent's replies (REQ-WEB-COMMENT-NOTIFY), stacked in the bottom right
+   corner above the page. */
+.toasts {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(360px, calc(100vw - 32px));
+  pointer-events: none;
+}
+.toast {
+  display: flex;
+  align-items: flex-start;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
+  border-radius: 6px;
+  background: var(--bg);
+  box-shadow: 0 4px 12px rgb(0 0 0 / 15%);
+  pointer-events: auto;
+  animation: toast-in 150ms ease-out;
+}
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+.toast-open {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: 10px 12px;
+  border: none;
+  background: none;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.toast-open:hover {
+  background: var(--accent-tint);
+}
+.toast-head {
+  display: flex;
+  gap: 6px;
+  align-items: baseline;
+  min-width: 0;
+}
+.toast-title {
+  flex-shrink: 0;
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 600;
+}
+.toast .place {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-family: var(--code-font);
+  font-size: 12px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  direction: rtl;
+}
+.toast .place > span {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+.toast-body {
+  overflow: hidden;
+  /* The agent's text keeps its own direction, so that it cannot reorder what is around it. */
+  unicode-bidi: plaintext;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.toast-close {
+  padding: 6px 10px;
+  border: none;
+  background: none;
+  color: var(--muted);
+  font-size: 16px;
+  line-height: 1;
+}
+.toast-close:hover {
+  color: var(--fg);
 }

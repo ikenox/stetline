@@ -6,10 +6,9 @@ import type {
   Review,
   ReviewChange,
   RowChange,
-  Target,
 } from '@kaiko/api';
 import { contract } from '@kaiko/api';
-import type { CommentView, Dependencies } from '@kaiko/application';
+import type { CommentView, Dependencies, TargetSpec } from '@kaiko/application';
 import {
   CommentNotFoundError,
   readSource,
@@ -23,7 +22,8 @@ import { EventPublisher, implement } from '@orpc/server';
 
 import type { Watcher } from './working-tree-watcher';
 
-const DEFAULT_TARGET: Target = { kind: 'local', mode: 'mainline' };
+/** The target opened when none was asked for: the working tree against the mainline. */
+export const DEFAULT_SPEC: TargetSpec = { target: { kind: 'worktree' } };
 
 /**
  * A handler's constructor of one of the errors its call declares (`errors.X`). Errors are raised
@@ -107,6 +107,7 @@ const toComment = (comment: CommentView, files: readonly DisplayedFile[]): Comme
     body: comment.body,
     resolved: comment.resolved,
     replies: comment.replies,
+    unread: comment.unread,
     location:
       location.kind === 'current' && current !== -1
         ? { kind: 'current', file: current, firstRow: location.firstRow, lastRow: location.lastRow }
@@ -121,10 +122,9 @@ const toComment = (comment: CommentView, files: readonly DisplayedFile[]): Comme
 };
 
 const toReview = (session: ReviewSession, outdated: boolean): Review => ({
-  target: session.spec,
+  target: session.target,
+  base: session.base,
   label: session.label,
-  worktree: session.worktree,
-  branch: session.branch,
   revisions: session.revisions,
   files: session.files.map((file, index) => toSummary(session, file, index)),
   comments: session.comments.map((comment) => toComment(comment, session.files)),
@@ -134,8 +134,8 @@ const toReview = (session: ReviewSession, outdated: boolean): Review => ({
 
 export type ReviewApiOptions = {
   /**
-   * Watches what a review of local changes is loaded from, calling `onChange` after a change
-   * (REQ-SERVER-WATCH). Without it, a review is loaded again only when asked.
+   * Watches what a review is loaded from, calling `onChange` after a change (REQ-SERVER-WATCH).
+   * Without it, a review is loaded again only when asked.
    */
   readonly watch?: (onChange: () => Promise<void>) => Watcher;
   /** Where a failure apart from a call is told, e.g. one while following a change. */
@@ -144,13 +144,20 @@ export type ReviewApiOptions = {
 
 /**
  * The API of one app server: one review at a time, of the repository the server was started in;
- * and the agent's way to reply to its comments.
+ * the way to open another target or base on it; and the agent's way to reply to its comments.
  */
-export const createReviewApi = (deps: Dependencies, options: ReviewApiOptions = {}) => {
+export const createReviewApi = (
+  deps: Dependencies,
+  initial: TargetSpec = DEFAULT_SPEC,
+  options: ReviewApiOptions = {},
+) => {
+  let spec = initial;
   let current: ReviewSession | undefined;
   /** Tells open Web UIs that the review changed apart from their own calls. */
-  const changes = new EventPublisher<{ changes: { readonly kind: 'comments' | 'outdated' } }>();
-  /** Watches the working tree while the review shows local changes. */
+  const changes = new EventPublisher<{
+    review: { readonly kind: 'comments' | 'reopened' | 'outdated' };
+  }>();
+  /** Watches what the review is loaded from, once one is. */
   let watcher: Watcher | undefined;
   /** Whether the API was closed: a review loaded after does not start watching. */
   let closed = false;
@@ -160,14 +167,14 @@ export const createReviewApi = (deps: Dependencies, options: ReviewApiOptions = 
   const os = implement(contract);
 
   /**
-   * Whether the working tree or the branch moved since the review shown was loaded. The review is
+   * Whether the working tree or a branch moved since the review shown was loaded. The review is
    * not loaded again on its own (REQ-SERVER-WATCH): the reviewer does, when they choose.
    */
   let outdated = false;
   const setOutdated = (next: boolean): void => {
     if (next !== outdated) {
       outdated = next;
-      changes.publish('changes', { kind: 'outdated' });
+      changes.publish('review', { kind: 'outdated' });
     }
   };
   /** Notes that the review shown was loaded (again): it is current. */
@@ -180,8 +187,8 @@ export const createReviewApi = (deps: Dependencies, options: ReviewApiOptions = 
 
   /**
    * Tells whether the review shown is outdated after a change, and tells open Web UIs when that
-   * changes (REQ-SERVER-WATCH). An edit undone makes it current again. A failure (e.g. the mainline
-   * is gone, or git holds a lock) is left for the next change, or for a refresh to show.
+   * changes (REQ-SERVER-WATCH). An edit undone makes it current again. A failure (e.g. git holds
+   * a lock) is logged and left for the next change, or for a refresh to show.
    */
   const follow = async (): Promise<void> => {
     try {
@@ -200,28 +207,34 @@ export const createReviewApi = (deps: Dependencies, options: ReviewApiOptions = 
         }
       }
     } catch (error) {
-      // Tried again on the next change; a refresh shows it to the reviewer.
       const message = error instanceof Error ? error.message : String(error);
       options.log?.(`could not tell whether the review is outdated: ${message}`);
     }
   };
 
-  /** Makes a session the review shown, watching its working tree while it shows local changes. */
+  /** Makes a session the review shown, and watches what it is loaded from. */
   const show = (session: ReviewSession): ReviewSession => {
     current = session;
     reloaded();
-    if (session.spec.kind === 'local' && !closed) {
+    if (!closed) {
       watcher ??= options.watch?.(follow);
-    } else {
-      watcher?.close();
-      watcher = undefined;
     }
     return session;
   };
 
-  /** The session, opening the default target when none is open yet. */
+  /** The session, opening the target when none is open yet. */
   const loaded = async (): Promise<ReviewSession> =>
-    current ?? show(await ReviewSession.open(deps, DEFAULT_TARGET));
+    current ?? show(await ReviewSession.open(deps, spec));
+
+  /**
+   * Opens a target with its base in place of the current one (REQ-MCP-OPEN), and tells open Web
+   * UIs to read it. A target that cannot be shown is thrown, and the current one stays.
+   */
+  const open = async (next: TargetSpec): Promise<void> => {
+    show(await ReviewSession.open(deps, next));
+    spec = next;
+    changes.publish('review', { kind: 'reopened' });
+  };
 
   /**
    * Runs a call that loads the target, raising a target that cannot be shown as the contract's
@@ -312,7 +325,7 @@ export const createReviewApi = (deps: Dependencies, options: ReviewApiOptions = 
   };
 
   /**
-   * The agent's reply to a comment (REQ-MCP-REPLY). Returns false when the working tree has no
+   * The agent's reply to a comment (REQ-MCP-REPLY). Returns false when the workspace has no
    * comment with the ID.
    */
   const reply = async (id: string, body: string): Promise<boolean> => {
@@ -324,16 +337,13 @@ export const createReviewApi = (deps: Dependencies, options: ReviewApiOptions = 
       }
       throw error;
     }
-    changes.publish('changes', { kind: 'comments' });
+    changes.publish('review', { kind: 'comments' });
     return true;
   };
 
   const router = os.router({
     review: {
       get: os.review.get.handler(async ({ errors }) => view(await loading(errors, loaded))),
-      open: os.review.open.handler(async ({ input, errors }) => {
-        return view(show(await loading(errors, () => ReviewSession.open(deps, input.target))));
-      }),
       refresh: os.review.refresh.handler(async ({ errors }) => {
         const reviewing = await loading(errors, loaded);
         await loading(errors, () => reviewing.refresh());
@@ -353,15 +363,15 @@ export const createReviewApi = (deps: Dependencies, options: ReviewApiOptions = 
           reviewing.mark(input.file, input.first, input.last, input.reviewed),
         ),
       ),
-      changes: os.review.changes.handler(async function* ({ signal }) {
-        for await (const change of changes.subscribe('changes', { signal })) {
-          yield change;
-        }
-      }),
       reset: os.review.reset.handler(async ({ errors }) => {
         const reviewing = await loading(errors, loaded);
         await reviewing.reset();
         return view(reviewing);
+      }),
+      changes: os.review.changes.handler(async function* ({ signal }) {
+        for await (const change of changes.subscribe('review', { signal })) {
+          yield change;
+        }
       }),
     },
     comments: {
@@ -373,14 +383,23 @@ export const createReviewApi = (deps: Dependencies, options: ReviewApiOptions = 
         return view(reviewing);
       }),
       reply: os.comments.reply.handler(async ({ input, errors }) =>
-        onComment(errors, (reviewing) => reviewing.reply(input.id, 'user', input.body)),
+        onComment(errors, (reviewing) =>
+          reviewing.reply(input.id, 'user', input.body, input.readUpTo),
+        ),
       ),
       resolve: os.comments.resolve.handler(async ({ input, errors }) =>
-        onComment(errors, (reviewing) => reviewing.resolve(input.id, input.resolved)),
+        onComment(errors, (reviewing) =>
+          reviewing.resolve(input.id, input.resolved, input.readUpTo),
+        ),
       ),
       delete: os.comments.delete.handler(async ({ input, errors }) =>
         onComment(errors, (reviewing) => reviewing.deleteComment(input.id)),
       ),
+      read: os.comments.read.handler(async ({ input, errors }) => {
+        const reviewing = await loading(errors, loaded);
+        await reviewing.markRead(input.reads);
+        return view(reviewing);
+      }),
     },
     source: {
       read: os.source.read.handler(({ input }) =>
@@ -392,6 +411,7 @@ export const createReviewApi = (deps: Dependencies, options: ReviewApiOptions = 
   return {
     router,
     reply,
+    open,
     /**
      * Releases what the API holds apart from the HTTP server, so that closing an app server
      * leaves nothing behind (close.test.ts). Today that is the watcher of the working tree.

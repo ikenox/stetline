@@ -7,6 +7,8 @@ export type ThreadActions = {
   readonly onReply: (id: string, body: string) => void;
   readonly onResolve: (id: string, resolved: boolean) => void;
   readonly onDelete: (id: string) => void;
+  /** Reads the thread once it has been seen (REQ-WEB-COMMENT-UNREAD). */
+  readonly watchRead: (element: Element, comment: () => Comment) => void;
 };
 
 const SIGNS = { context: ' ', add: '+', del: '-' } as const;
@@ -24,6 +26,24 @@ export const jumpToThread = (id: string): void => {
 const [flashing, setFlashing] = createSignal<string>();
 export const flashingThread = flashing;
 const FLASH_MS = 1500;
+
+/**
+ * The agent's replies that just arrived, by thread and time, flashed for a moment as they are
+ * shown so that a reply arriving in view is noticed (REQ-WEB-COMMENT-NOTIFY).
+ */
+const [arrivedReplies, setArrivedReplies] = createSignal<ReadonlySet<string>>(new Set());
+const replyKey = (id: string, at: number): string => `${id}@${at}`;
+export const flashReplies = (replies: readonly { readonly id: string; readonly at: number }[]) => {
+  const keys = replies.map(({ id, at }) => replyKey(id, at));
+  if (keys.length === 0) {
+    return;
+  }
+  setArrivedReplies((now) => new Set([...now, ...keys]));
+  setTimeout(
+    () => setArrivedReplies((now) => new Set([...now].filter((key) => !keys.includes(key)))),
+    FLASH_MS,
+  );
+};
 
 /** Where a comment was written, e.g. `src/a.ts:3-5`, by its new lines or else its old ones. */
 export const placeOf = (comment: Comment): string => {
@@ -124,6 +144,7 @@ export const Thread = (
     <div
       ref={(div) => {
         element = div;
+        props.watchRead(div, () => props.comment);
       }}
       classList={{
         thread: true,
@@ -159,7 +180,13 @@ export const Thread = (
       </div>
       <For each={props.comment.replies}>
         {(reply) => (
-          <div classList={{ message: true, [reply.author]: true }}>
+          <div
+            classList={{
+              message: true,
+              [reply.author]: true,
+              flashing: arrivedReplies().has(replyKey(props.comment.id, reply.at)),
+            }}
+          >
             <span class="author">{reply.author === 'agent' ? 'Agent' : 'You'}</span>
             <Body text={reply.body} />
           </div>
