@@ -25,7 +25,13 @@ export type WatchOptions = {
    * only to ignored files are not told. Without it, every change is told.
    */
   readonly ignored?: (paths: readonly string[]) => Promise<ReadonlySet<string>>;
+  /** Where a failure is told, which the watcher does not stop for. */
+  readonly log?: (message: string) => void;
 };
+
+/** An error's message, for a log line. */
+const messageOf = (error: unknown): string =>
+  error instanceof Error ? error.message : String(error);
 
 export type Watcher = { close(): void };
 
@@ -75,12 +81,18 @@ export const watchWorkingTree = (
         if (changed.every((path) => ignored.has(path))) {
           return;
         }
-      } catch {
+      } catch (error) {
         // Whether they are ignored is unknown: told, for `onChange` to tell.
+        options.log?.(`could not tell whether the files changed are ignored: ${messageOf(error)}`);
       }
     }
     if (!closed) {
-      await onChange().catch(() => undefined);
+      try {
+        await onChange();
+      } catch (error) {
+        // The next change is told all the same.
+        options.log?.(`a change of the working tree was not followed: ${messageOf(error)}`);
+      }
     }
   };
   /** Whether a call of `onChange` runs, and whether changes were gathered meanwhile. */

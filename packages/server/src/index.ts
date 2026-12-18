@@ -94,6 +94,8 @@ export const startServer = async (options: ServerOptions): Promise<KaikoServer> 
   const store = SqliteReviewStore.open(join(await local.dataDirectory(), 'kaiko.db'));
   const feedback = options.feedback ?? new FeedbackQueue();
   const directories = await local.directories();
+  // The MCP server speaks on stdout: the app server logs on stderr.
+  const log = (message: string) => process.stderr.write(`kaiko: ${message}\n`);
   const api = createReviewApi(
     {
       local,
@@ -104,7 +106,8 @@ export const startServer = async (options: ServerOptions): Promise<KaikoServer> 
     },
     {
       watch: (onChange) =>
-        watchWorkingTree(directories, onChange, { ignored: (paths) => local.ignored(paths) }),
+        watchWorkingTree(directories, onChange, { ignored: (paths) => local.ignored(paths), log }),
+      log,
     },
   );
   const rpc = new RPCHandler(api.router);

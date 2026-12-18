@@ -138,6 +138,8 @@ export type ReviewApiOptions = {
    * (REQ-SERVER-WATCH). Without it, a review is loaded again only when asked.
    */
   readonly watch?: (onChange: () => Promise<void>) => Watcher;
+  /** Where a failure apart from a call is told, e.g. one while following a change. */
+  readonly log?: (message: string) => void;
 };
 
 /**
@@ -182,8 +184,10 @@ export const createReviewApi = (deps: Dependencies, options: ReviewApiOptions = 
       if (reviewing === current) {
         setOutdated(moved);
       }
-    } catch {
-      // Tried again on the next change.
+    } catch (error) {
+      // Tried again on the next change; a refresh shows it to the reviewer.
+      const message = error instanceof Error ? error.message : String(error);
+      options.log?.(`could not tell whether the review is outdated: ${message}`);
     }
   };
 
