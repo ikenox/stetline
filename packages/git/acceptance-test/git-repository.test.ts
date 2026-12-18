@@ -31,6 +31,16 @@ describe('GitRepository', () => {
     expect(await git.mainline()).toEqual({ name: 'trunk', commit: first });
   });
 
+  test('REQ-GIT-MAINLINE: a configured mainline that matches several refs is never guessed', async () => {
+    const first = repo.commit('one', { 'a.ts': ['a'] });
+    repo.git('branch', 'trunk', first);
+    repo.git('tag', 'trunk', first);
+    repo.git('config', 'kaiko.mainline', 'trunk');
+    await expect(git.mainline()).rejects.toThrow('matches several refs');
+    repo.git('config', 'kaiko.mainline', 'refs/heads/trunk');
+    expect(await git.mainline()).toEqual({ name: 'trunk', commit: first });
+  });
+
   test('REQ-GIT-MAINLINE: mainline is never guessed when unknown', async () => {
     repo.commit('one', { 'a.ts': ['a'] });
     await expect(git.mainline()).rejects.toThrow(MainlineUnknownError);

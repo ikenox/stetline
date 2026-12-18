@@ -118,6 +118,13 @@ describe('SqliteReviewStore', () => {
     legacy
       .prepare("INSERT INTO comment_replies (worktree, comment_id, reply) VALUES ('/w', '1', ?)")
       .run(JSON.stringify({ author: 'agent', body: 'done', at: 2 }));
+    // Damaged rows are left behind rather than keeping the database from opening.
+    insert.run('/w', 'broken', 'not json');
+    legacy
+      .prepare(
+        "INSERT INTO comment_replies (worktree, comment_id, reply) VALUES ('/w', 'broken', 'x'), ('/w', '1', 'not json')",
+      )
+      .run();
     legacy.close();
 
     const store = SqliteReviewStore.open(path);

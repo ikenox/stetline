@@ -62,13 +62,20 @@ const LEGACY_WORKSPACE = `CASE WHEN json_type(c.comment, '$.origin.branch') = 't
   THEN 'refs/heads/' || json_extract(c.comment, '$.origin.branch')
   ELSE 'worktree:' || c.worktree END`;
 
-/** Copies the comments kept by working tree into their workspaces, once per database. */
+/**
+ * Copies the comments kept by working tree into their workspaces, once per database. A comment
+ * or a reply that is not JSON (a damaged row) is left behind, with the replies to such a comment,
+ * so that it cannot keep the database from opening.
+ */
 const MIGRATE_TO_WORKSPACES = `
 INSERT OR IGNORE INTO workspace_comments (workspace, id, comment, last_used)
-  SELECT ${LEGACY_WORKSPACE}, c.id, c.comment, c.last_used FROM comments c ORDER BY c.rowid;
+  SELECT ${LEGACY_WORKSPACE}, c.id, c.comment, c.last_used FROM comments c
+  WHERE json_valid(c.comment)
+  ORDER BY c.rowid;
 INSERT INTO workspace_comment_replies (workspace, comment_id, reply)
   SELECT ${LEGACY_WORKSPACE}, r.comment_id, r.reply
   FROM comment_replies r JOIN comments c ON c.worktree = r.worktree AND c.id = r.comment_id
+  WHERE json_valid(c.comment) AND json_valid(r.reply)
   ORDER BY r.seq;
 `;
 

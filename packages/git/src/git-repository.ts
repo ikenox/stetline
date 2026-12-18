@@ -4,6 +4,7 @@ import type {
   CommandRunner,
   FileContent,
   LocalRepository,
+  CommitLookup,
   Mainline,
   RefLookup,
 } from '@kaiko/application';
@@ -54,6 +55,12 @@ export const snapshotRef = (snapshot: SnapshotRef): string =>
   `${SNAPSHOT_REF_PREFIX}/${snapshot.head}/${snapshot.tree}`;
 
 const LOCAL_BRANCH = 'refs/heads/';
+
+/** Messages in English, so that git's warnings can be read whatever the user's language. */
+const ENGLISH = { LC_ALL: 'C' } as const;
+
+/** Whether git warned that a name matches several refs. */
+const isAmbiguous = (stderr: string): boolean => /refname '.*' is ambiguous/.test(stderr);
 
 /** A ref's name without the prefix of its kind, e.g. `origin/main` for `refs/remotes/origin/main`. */
 const shortName = (ref: string): string => ref.replace(/^refs\/(?:heads|remotes|tags)\//, '');
@@ -107,19 +114,35 @@ export class GitRepository implements LocalRepository {
         'The mainline is unknown. Run `git remote set-head origin --auto`, or set it with `git config kaiko.mainline <ref>`.',
       );
     }
-    return { name: shortName(ref), commit: await this.#resolve(ref) };
+    const commit = await this.commit(ref);
+    if (commit.kind !== 'commit') {
+      throw new MainlineUnknownError(
+        commit.kind === 'ambiguous'
+          ? `The mainline ${ref} matches several refs. Name it in full in \`git config kaiko.mainline\`, e.g. refs/heads/${ref} or refs/remotes/${ref}.`
+          : `The mainline ${ref} is not a commit.`,
+      );
+    }
+    return { name: shortName(ref), commit: commit.sha };
   }
 
   /**
-   * The commit a name stands for, as `git rev-parse` resolves it (an ambiguous name is the first
-   * ref in git's order), or null when it stands for none.
+   * The commit a name stands for, as `git rev-parse` resolves it; a name that git warns matches
+   * several refs is reported as ambiguous rather than taken as the first of them.
    */
-  async commit(name: string): Promise<string | null> {
+  async commit(name: string): Promise<CommitLookup> {
     if (name.startsWith('-')) {
-      return null;
+      return { kind: 'missing' };
     }
-    const result = await this.#run(['rev-parse', '--verify', '--quiet', `${name}^{commit}`]);
-    return result.exitCode === 0 ? result.stdout.trim() : null;
+    const result = await this.#run(
+      ['-c', 'core.warnAmbiguousRefs=true', 'rev-parse', '--verify', `${name}^{commit}`],
+      { env: ENGLISH },
+    );
+    if (result.exitCode !== 0) {
+      return { kind: 'missing' };
+    }
+    return isAmbiguous(result.stderr)
+      ? { kind: 'ambiguous' }
+      : { kind: 'commit', sha: result.stdout.trim() };
   }
 
   /** The ref a name stands for, as `git rev-parse --symbolic-full-name` resolves it. */
@@ -127,7 +150,10 @@ export class GitRepository implements LocalRepository {
     if (name.startsWith('-')) {
       return { kind: 'missing' };
     }
-    const result = await this.#run(['rev-parse', '--verify', '--symbolic-full-name', name]);
+    const result = await this.#run(
+      ['-c', 'core.warnAmbiguousRefs=true', 'rev-parse', '--verify', '--symbolic-full-name', name],
+      { env: ENGLISH },
+    );
     const ref = result.stdout.trim();
     if (result.exitCode !== 0) {
       return { kind: 'missing' };
@@ -135,7 +161,7 @@ export class GitRepository implements LocalRepository {
     if (ref !== '') {
       return { kind: 'ref', ref };
     }
-    return result.stderr.includes('ambiguous') ? { kind: 'ambiguous' } : { kind: 'not-a-ref' };
+    return isAmbiguous(result.stderr) ? { kind: 'ambiguous' } : { kind: 'not-a-ref' };
   }
 
   async mergeBase(a: string, b: string): Promise<string | null> {

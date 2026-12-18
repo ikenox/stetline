@@ -47,13 +47,28 @@ const git = async (cwd: string, ...args: string[]): Promise<string> =>
 const worktreeRoot = (cwd: string): Promise<string> => git(cwd, 'rev-parse', '--show-toplevel');
 
 /**
- * Which app server shows a target: one per working tree, and one per branch of a repository, as
- * it was named.
+ * The full name of the ref a branch name stands for, so that one branch is one app server however
+ * it is named (`main`, `heads/main`, `refs/heads/main`); the name itself when it stands for no one
+ * ref, which the app server then reports as it opens.
  */
-const appKey = async (root: string, spec: TargetSpec): Promise<string> =>
-  spec.target.kind === 'worktree'
-    ? `worktree:${root}`
-    : `branch:${await git(root, 'rev-parse', '--path-format=absolute', '--git-common-dir')}:${spec.target.name}`;
+const branchRef = async (root: string, name: string): Promise<string> => {
+  if (name.startsWith('-')) {
+    return name;
+  }
+  const ref = await git(root, 'rev-parse', '--verify', '--symbolic-full-name', name).catch(
+    () => '',
+  );
+  return ref === '' ? name : ref;
+};
+
+/** Which app server shows a target: one per working tree, and one per branch of a repository. */
+const appKey = async (root: string, spec: TargetSpec): Promise<string> => {
+  if (spec.target.kind === 'worktree') {
+    return `worktree:${root}`;
+  }
+  const common = await git(root, 'rev-parse', '--path-format=absolute', '--git-common-dir');
+  return `branch:${common}:${await branchRef(root, spec.target.name)}`;
+};
 
 /**
  * Serves Kaiko's tools over MCP on `transport`, with one app server per target (a working tree,

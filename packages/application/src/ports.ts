@@ -98,6 +98,13 @@ export type Mainline = {
   readonly commit: string;
 };
 
+/** What a name stands for as a commit (`git rev-parse <name>^{commit}`). */
+export type CommitLookup =
+  | { readonly kind: 'commit'; readonly sha: string }
+  /** The name matches several refs, which git would take the first of. */
+  | { readonly kind: 'ambiguous' }
+  | { readonly kind: 'missing' };
+
 /** What a name stands for as a ref (`git rev-parse --symbolic-full-name`). */
 export type RefLookup =
   /** The full name of the ref, e.g. `refs/remotes/origin/feature`. */
@@ -117,8 +124,8 @@ export interface LocalRepository {
   head(): Promise<string>;
   /** The mainline (the remote's default branch, unless configured). */
   mainline(): Promise<Mainline>;
-  /** The commit a name stands for, as git resolves it, or null. */
-  commit(name: string): Promise<string | null>;
+  /** The commit a name stands for, as git resolves it. */
+  commit(name: string): Promise<CommitLookup>;
   /** The ref a name stands for, as git resolves it. */
   ref(name: string): Promise<RefLookup>;
   /** The best common ancestor of two commits, or null when they have none. */

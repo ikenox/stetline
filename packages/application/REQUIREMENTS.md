@@ -13,7 +13,7 @@
 
 - **REQ-APP-TARGET-UNKNOWN**: target のパスが作業ツリーの中にないとき、target のブランチ名が git の規則で1つの ref に決まらないとき（どの ref にも当たらない、または複数の ref に当たる）、決まった ref がブランチ（ローカルかリモート追跡）でないときは、推測せずにエラーにする。
 - **REQ-APP-BASE**: base は、開くときにブランチ（ローカル、リモート追跡）・タグ・コミットのどれかで指定する。名前は git と同じ規則で commit にする。省略したら mainline（REQ-GIT-MAINLINE）にする。
-- **REQ-APP-BASE-UNKNOWN**: base を解決できないか、target と共通の祖先がなければ、推測せずにエラーにする。
+- **REQ-APP-BASE-UNKNOWN**: base を解決できないとき、名前が複数の ref に当たるとき（git が曖昧だと警告する名前。`heads/main`・`tags/main` のように種類を付ければ指せる）、target と共通の祖先がないときは、推測せずにエラーにする。同じ名前のタグなどに base がすり替わり、見るべき変更が diff から消えることを起こさないため。
 - **REQ-APP-REF-RELOAD**: ref で指定した base とブランチの target は、読み直すたびに、その時点で ref が指すコミットにする。リモート追跡ブランチは、利用者が fetch した時点の内容になる。
 - **REQ-APP-DISPLAY-DIFF**: どの行が追加・削除かは、取得元が返す diff のとおりにする。
 - **REQ-APP-GENERATED**: 表示 diff の T の `.gitattributes` で `linguist-generated`（`linguist-generated=true`）が付いたファイルを、生成されたファイルとする。GitHub と同じ指定で、レビューを省いてよいファイルを示せるようにするため。属性の付いていないファイルを、パスや内容から推測して生成されたファイルとすることはしない。生成されたファイルも、変更行のチェックはほかのファイルと変わらない。

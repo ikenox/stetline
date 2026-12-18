@@ -99,6 +99,9 @@ describe("Kaiko's MCP server", () => {
   test("REQ-MCP-OPEN: shows a branch of cwd's repository given by branch", async () => {
     const url = await openUrl({ cwd: other, branch: 'feature' });
     expect(url).not.toBe(await openUrl({ cwd: other }));
+    // One branch is one app server, however it is named.
+    expect(await openUrl({ cwd: repo.dir, branch: 'refs/heads/feature' })).toBe(url);
+    expect(await openUrl({ cwd: repo.dir, branch: 'heads/feature' })).toBe(url);
     const api: ApiClient = createORPCClient(new RPCLink({ url: `${url}rpc` }));
     const review = await api.review.get();
     expect(review.target).toMatchObject({ kind: 'branch', branch: 'feature' });

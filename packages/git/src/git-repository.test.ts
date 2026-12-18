@@ -56,15 +56,20 @@ describe('GitRepository', () => {
     const one = repo.commit('one', { 'a.ts': ['a'] });
     const two = repo.commit('two', { 'a.ts': ['b'] });
     repo.git('tag', 'v1', one);
-    expect(await git.commit('HEAD')).toBe(two);
-    expect(await git.commit('HEAD^')).toBe(one);
-    expect(await git.commit('v1')).toBe(one);
-    expect(await git.commit(one.slice(0, 7))).toBe(one);
-    expect(await git.commit('nothing')).toBeNull();
-    expect(await git.commit('--all')).toBeNull();
-    // An ambiguous name is the first ref in git's order: a tag before a branch.
+    const commit = (sha: string) => ({ kind: 'commit', sha });
+    expect(await git.commit('HEAD')).toEqual(commit(two));
+    expect(await git.commit('HEAD^')).toEqual(commit(one));
+    expect(await git.commit('v1')).toEqual(commit(one));
+    expect(await git.commit(one.slice(0, 7))).toEqual(commit(one));
+    expect(await git.commit('nothing')).toEqual({ kind: 'missing' });
+    expect(await git.commit('--all')).toEqual({ kind: 'missing' });
+    // A name that matches several refs is reported, not taken as the first of them, even when
+    // the user's configuration turns git's warning off; named in full, it is a commit again.
     repo.git('branch', 'v1', two);
-    expect(await git.commit('v1')).toBe(one);
+    repo.git('config', 'core.warnAmbiguousRefs', 'false');
+    expect(await git.commit('v1')).toEqual({ kind: 'ambiguous' });
+    expect(await git.commit('heads/v1')).toEqual(commit(two));
+    expect(await git.commit('tags/v1')).toEqual(commit(one));
   });
 
   test('ref resolves a name to the full name of a ref, as git rev-parse --symbolic-full-name does', async () => {

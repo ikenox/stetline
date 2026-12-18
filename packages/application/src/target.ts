@@ -105,10 +105,15 @@ const resolveBase = async (
     return local.mainline();
   }
   const commit = await local.commit(name);
-  if (commit === null) {
+  if (commit.kind === 'ambiguous') {
+    throw new TargetUnavailableError(
+      `the base ${name} matches several refs; name it in full, e.g. heads/${name}, tags/${name} or remotes/${name}`,
+    );
+  }
+  if (commit.kind === 'missing') {
     throw new TargetUnavailableError(`the base ${name} is not a commit`);
   }
-  return { name, commit };
+  return { name, commit: commit.sha };
 };
 
 /** The branch named by `name`, as git names refs (REQ-APP-TARGET-UNKNOWN). */
@@ -129,10 +134,10 @@ const resolveBranch = async (
   const { ref } = lookup;
   const prefix = [LOCAL_BRANCH, REMOTE_BRANCH].find((kind) => ref.startsWith(kind));
   const commit = await local.commit(ref);
-  if (prefix === undefined || commit === null) {
+  if (prefix === undefined || commit.kind !== 'commit') {
     throw new TargetUnavailableError(`${name} is not a branch, but ${ref}`);
   }
-  return { kind: 'branch', repository, branch: ref.slice(prefix.length), ref, commit };
+  return { kind: 'branch', repository, branch: ref.slice(prefix.length), ref, commit: commit.sha };
 };
 
 /**

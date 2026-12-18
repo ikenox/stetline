@@ -44,7 +44,7 @@ const setup = (
     readonly history?: readonly string[];
     /** The paths the new side's attributes mark as generated. */
     readonly generated?: readonly string[];
-    /** Commits by name, as git resolves names to commits. */
+    /** Commits by name, as git resolves names to commits; `ambiguous` for several refs. */
     readonly names?: Readonly<Record<string, string>>;
     /** Refs by name, as git resolves names to refs. */
     readonly refs?: Readonly<Record<string, RefLookup>>;
@@ -68,7 +68,16 @@ const setup = (
     branch: () => Promise.resolve(options.branch === undefined ? 'feature' : options.branch),
     head: () => Promise.resolve(head),
     mainline: () => Promise.resolve({ name: 'origin/main', commit: MAINLINE }),
-    commit: (name) => Promise.resolve(options.names?.[name] ?? null),
+    commit: (name) => {
+      const sha = options.names?.[name];
+      return Promise.resolve(
+        sha === undefined
+          ? { kind: 'missing' }
+          : sha === 'ambiguous'
+            ? { kind: 'ambiguous' }
+            : { kind: 'commit', sha },
+      );
+    },
     ref: (name) => Promise.resolve(options.refs?.[name] ?? { kind: 'missing' }),
     mergeBase: (a, b) => {
       const known = options.mergeBases?.[`${a}..${b}`];
@@ -167,6 +176,16 @@ describe('loadTarget', () => {
       loadTarget(deps, { base: 'other', target: { kind: 'worktree' } }, 10),
     ).rejects.toThrow(
       new TargetUnavailableError('the base other has no common ancestor with the target'),
+    );
+  });
+  test('REQ-APP-BASE-UNKNOWN: rejects a base that matches several refs, naming how to write it in full', async () => {
+    const { deps } = setup({ names: { main: 'ambiguous' } });
+    await expect(
+      loadTarget(deps, { base: 'main', target: { kind: 'worktree' } }, 10),
+    ).rejects.toThrow(
+      new TargetUnavailableError(
+        'the base main matches several refs; name it in full, e.g. heads/main, tags/main or remotes/main',
+      ),
     );
   });
 

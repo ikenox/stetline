@@ -208,14 +208,15 @@ describe('review targets', () => {
     expect(session.base.name).toBe('HEAD');
   });
 
-  test("REQ-APP-BASE: an ambiguous name is the first ref in git's order", async () => {
-    const one = env.repo.commit('one', { 'b.ts': ['b1'] });
+  test('REQ-APP-BASE-UNKNOWN: a base that matches several refs is an error, not the first of them', async () => {
+    env.repo.commit('one', { 'b.ts': ['b1'] });
+    // A tag fetched from a remote, named like a branch, would come first in git's order.
     env.repo.git('tag', 'feature', env.base);
-    // git takes the tag before the branch of the same name.
-    const session = await open({ base: 'feature', target: { kind: 'worktree' } });
-    expect(session.base.commit).toBe(env.base);
-    expect(session.files.map((file) => file.path)).toEqual(['b.ts']);
-    expect(one).not.toBe(env.base);
+    await expect(open({ base: 'feature', target: { kind: 'worktree' } })).rejects.toThrow(
+      'the base feature matches several refs',
+    );
+    const named = await open({ base: 'tags/feature', target: { kind: 'worktree' } });
+    expect(named.files.map((file) => file.path)).toEqual(['b.ts']);
   });
 
   test('REQ-APP-BASE-UNKNOWN: a base that is not a commit, or shares no history, is an error', async () => {
