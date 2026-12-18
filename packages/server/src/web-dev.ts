@@ -15,12 +15,19 @@ export type WebUi = {
  *
  * The page lives under `base` (`/<token>/`); Vite's HMR WebSocket shares `server`'s port, under the
  * same path, and checks its own token.
+ *
+ * Vite keeps the dependencies it has optimized in `webRoot/node_modules/.vite`, and optimizes them
+ * again there when it finds one more (syntax highlighting imports its themes and engine lazily).
+ * Two servers on the same checkout would each replace the other's, and the page of the first would
+ * fail to load them (`504 Outdated Optimize Dep`). The tests, which start servers of their own next
+ * to a Kaiko in use, name another directory in `KAIKO_VITE_CACHE_DIR`, one for each test.
  */
 export const startWebUi = async (
   webRoot: string,
   server: HttpServer,
   base: string,
 ): Promise<WebUi> => {
+  const cacheDir = process.env['KAIKO_VITE_CACHE_DIR'];
   const vite = await createServer({
     root: webRoot,
     configFile: `${webRoot}/vite.config.ts`,
@@ -30,6 +37,7 @@ export const startWebUi = async (
     // Always the development build, also where NODE_ENV says otherwise (under Vitest, the config
     // would leave out the Solid plugin).
     mode: 'development',
+    ...(cacheDir === undefined ? {} : { cacheDir }),
     base,
     appType: 'spa',
     // The MCP server speaks on stdout; Vite logs info there, warnings and errors on stderr.

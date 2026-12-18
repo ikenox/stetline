@@ -8,7 +8,7 @@ import { statSync, utimesSync } from 'node:fs';
 import { request } from 'node:http';
 import { createServer } from 'node:net';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 /** The Web UI's package in this checkout. */
 const WEB_ROOT = join(import.meta.dirname, '../../web');
@@ -24,7 +24,16 @@ beforeEach(async () => {
 afterEach(async () => {
   await server.close();
   repo.dispose();
+  vi.unstubAllEnvs();
 });
+
+/**
+ * Has Vite, in a server serving the Web UI from its source, optimize dependencies in a directory of
+ * the test's own, not in the one a Kaiko in use on this checkout serves them from
+ * (packages/server/src/web-dev.ts).
+ */
+const useViteCacheDir = (name: string) =>
+  vi.stubEnv('KAIKO_VITE_CACHE_DIR', join(WEB_ROOT, 'node_modules/.vite-test', name));
 
 /** Sends a GET request with an explicit Host header, which fetch does not allow to set. */
 const get = (url: URL, host: string): Promise<number> =>
@@ -87,6 +96,7 @@ describe('server', () => {
   }, 60_000);
 
   test('REQ-SERVER-WEB-DEV: in development, serves the Web UI from its source, with hot module replacement', async () => {
+    useViteCacheDir('server-web-dev');
     const dev = await startServer({ cwd: repo.dir, serve: { dev: true } });
     try {
       const url = new URL(dev.url);
@@ -121,6 +131,7 @@ describe('server', () => {
         await new Promise((resolve) => setTimeout(resolve, 5));
       }
     })();
+    useViteCacheDir('server-web-dev-wait');
     const dev = await startServer({ cwd: repo.dir, serve: { dev: true, port, token } });
     try {
       expect(await asking).toBe(200);
