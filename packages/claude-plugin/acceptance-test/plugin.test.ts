@@ -16,6 +16,8 @@ const engine = (
   options: {
     feedback?: readonly Feedback[];
     feedbackError?: string;
+    /** How many times connecting fails before it succeeds. */
+    connectFailures?: number;
     browserPane?: boolean;
     cwd?: string;
   },
@@ -26,11 +28,21 @@ const engine = (
   const opened: string[] = [];
   /** The plugin's status line after each change; undefined when it is cleared. */
   const statuses: (string | undefined)[] = [];
+  /** The lines the plugin wrote to the transcript. */
+  const logs: string[] = [];
+  const toasts: string[] = [];
+  let connectFailures = options.connectFailures ?? 0;
   let pending = [...(options.feedback ?? [])];
   on('session.start', (_, e) => ({ cwd: e.cwd }));
   on('session.cwd', () => ({ value: options.cwd ?? '/repo' }));
   on('command.register', (_, e) => ({ value: { command: e.name } }));
-  on('mcp.connect', () => ({ value: { isConnected: true, server: SERVER } }));
+  on('mcp.connect', () => {
+    if (connectFailures > 0) {
+      connectFailures--;
+      return { value: { isConnected: false, reason: 'failed', message: 'server failed to start' } };
+    }
+    return { value: { isConnected: true, server: SERVER } };
+  });
   on('mcp.call', (_, e) => {
     calls.push({ tool: e.tool, args: e.args });
     if (e.tool === 'kaiko_open') {
@@ -65,7 +77,17 @@ const engine = (
     statuses.push(e.text);
     return { value: undefined };
   });
-  return { calls, filled, submitted, opened, statuses };
+  on('ui.log', (_, e) => {
+    if (e.to === 'transcript') {
+      logs.push(e.text);
+    }
+    return { value: undefined };
+  });
+  on('ui.toast', (_, e) => {
+    toasts.push(e.text);
+    return { value: undefined };
+  });
+  return { calls, filled, submitted, opened, statuses, logs, toasts };
 };
 
 const start = ($: Engine) =>
@@ -163,6 +185,35 @@ test('REQ-PLUGIN-SUBMIT: each piece of feedback is sent to the session as a prom
   expect(seen.calls[0]).toEqual({ tool: 'kaiko_take_feedback', args: { wait_seconds: 20 } });
   expect(seen.submitted).toEqual(['a comment', 'a reply']);
   expect(seen.filled).toEqual([]);
+});
+
+test('REQ-PLUGIN-ERROR: a failure to take feedback is written to the transcript once while it repeats', async ($, on) => {
+  const clock = mock.clock(on);
+  const seen = engine(on, { feedbackError: 'server gone' });
+  await start($);
+  await clock.advance(1000);
+  await clock.advance(1000);
+  await clock.advance(1000);
+  expect(seen.logs.length).toBe(1);
+  expect(seen.logs[0]).toContain('server gone');
+});
+
+test('REQ-PLUGIN-ERROR: a server it cannot connect to is connected again, and the recovery is written', async ($, on) => {
+  const clock = mock.clock(on);
+  const seen = engine(on, {
+    connectFailures: 2,
+    feedback: [{ text: 'a comment', mode: 'submit' }],
+  });
+  await start($);
+  await clock.advance(1000);
+  await clock.advance(1000);
+  expect(seen.toasts).toEqual(['Kaiko is not connected: server failed to start']);
+  expect(seen.logs).toEqual(['Kaiko: not connected: server failed to start']);
+  expect(seen.statuses.at(-1)).toBe('Kaiko: not connected: server failed to start');
+  await clock.advance(1000);
+  expect(seen.submitted).toEqual(['a comment']);
+  expect(seen.logs.at(-1)).toBe('Kaiko: receiving feedback again');
+  expect(seen.statuses.at(-1)).toBeUndefined();
 });
 
 /** A comment's message, as `formatComment` (packages/review/src/feedback.ts) writes it. */
