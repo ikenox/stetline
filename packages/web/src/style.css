@@ -1044,6 +1044,8 @@ tr.flashing td,
 }
 .toast-body {
   overflow: hidden;
+  /* The agent's text keeps its own direction, so that it cannot reorder what is around it. */
+  unicode-bidi: plaintext;
   white-space: nowrap;
   text-overflow: ellipsis;
 }

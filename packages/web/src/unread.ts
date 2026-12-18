@@ -64,6 +64,8 @@ export type ReadTracker = {
    * `DWELL_MS` while the page is active, `read` is called with it.
    */
   readonly watch: (element: Element, comment: () => Comment) => void;
+  /** Starts the time on the screen again for the unread threads seen now, e.g. after a failed read. */
+  readonly recheck: () => void;
 };
 
 export const createReadTracker = (read: (comment: Comment) => void): ReadTracker => {
@@ -123,6 +125,11 @@ export const createReadTracker = (read: (comment: Comment) => void): ReadTracker
   });
 
   return {
+    recheck: () => {
+      for (const entry of watched.values()) {
+        arm(entry);
+      }
+    },
     watch: (element, comment) => {
       const entry: Watched = { comment, visible: false, timer: undefined };
       watched.set(element, entry);

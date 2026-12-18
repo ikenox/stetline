@@ -303,10 +303,14 @@ export const createReviewApi = (deps: Dependencies, initial: TargetSpec = DEFAUL
         return toReview(reviewing);
       }),
       reply: os.comments.reply.handler(async ({ input, errors }) =>
-        onComment(errors, (reviewing) => reviewing.reply(input.id, 'user', input.body)),
+        onComment(errors, (reviewing) =>
+          reviewing.reply(input.id, 'user', input.body, input.readUpTo),
+        ),
       ),
       resolve: os.comments.resolve.handler(async ({ input, errors }) =>
-        onComment(errors, (reviewing) => reviewing.resolve(input.id, input.resolved)),
+        onComment(errors, (reviewing) =>
+          reviewing.resolve(input.id, input.resolved, input.readUpTo),
+        ),
       ),
       delete: os.comments.delete.handler(async ({ input, errors }) =>
         onComment(errors, (reviewing) => reviewing.deleteComment(input.id)),

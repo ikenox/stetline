@@ -248,15 +248,23 @@ export class SqliteReviewStore implements ReviewStore {
     return Promise.resolve();
   }
 
-  markRead(workspace: string, id: string, upTo: number, now: number): Promise<void> {
-    this.#db
-      .prepare(
-        `UPDATE workspace_comments
-         SET comment = json_set(comment, '$.readUpTo', max(coalesce(json_extract(comment, '$.readUpTo'), 0), ?)),
-             last_used = ?
-         WHERE workspace = ? AND id = ?`,
-      )
-      .run(upTo, now, workspace, id);
+  markRead(
+    workspace: string,
+    reads: readonly { readonly id: string; readonly upTo: number }[],
+    now: number,
+  ): Promise<void> {
+    const read = this.#db.prepare(
+      `UPDATE workspace_comments
+       SET comment = json_set(comment, '$.readUpTo',
+             max(coalesce(json_extract(comment, '$.readUpTo'), 0), CAST(? AS INTEGER))),
+           last_used = ?
+       WHERE workspace = ? AND id = ?`,
+    );
+    this.#transaction(() => {
+      for (const { id, upTo } of reads) {
+        read.run(upTo, now, workspace, id);
+      }
+    });
     return Promise.resolve();
   }
 

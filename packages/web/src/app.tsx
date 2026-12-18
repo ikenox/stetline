@@ -63,6 +63,9 @@ const Place = (props: { readonly review: Review }) => {
   );
 };
 
+/** How long after a failed read the threads still seen are read again (REQ-WEB-COMMENT-UNREAD). */
+const READ_RETRY_MS = 5000;
+
 /** How many of the files with change lines are reviewed (REQ-WEB-FOOTER). */
 const filesReviewed = (files: Review['files']): string => {
   const withChanges = files.filter((file) => file.progress.total > 0);
@@ -203,16 +206,16 @@ export const App = () => {
   /**
    * Runs a call that returns the review. With `reload`, or when the review's revisions changed
    * (another target, a refresh, a reset), the target's rows may have changed, so loaded rows are
-   * dropped and loaded again.
+   * dropped and loaded again. Returns whether the call succeeded.
    */
   const run = async (
     call: () => Promise<Result<Review>>,
     options: { readonly reload?: boolean } = {},
-  ) => {
+  ): Promise<boolean> => {
     const result = await call();
     if (!result.isSuccess) {
       fail(result);
-      return;
+      return false;
     }
     const next = result.data;
     notifyArrivals(next.comments);
@@ -234,6 +237,7 @@ export const App = () => {
       }
     }
     setError(undefined);
+    return true;
   };
 
   /** Runs a mark and updates only the rows it changed. */
@@ -395,15 +399,28 @@ export const App = () => {
       setTimeout(() => {
         const reads = [...toRead].map(([id, upTo]) => ({ id, upTo }));
         toRead.clear();
-        void run(() => api.comments.read({ reads }));
+        void run(() => api.comments.read({ reads })).then((read) => {
+          // Threads still seen are read again a while after a failure.
+          if (!read) {
+            setTimeout(readTracker.recheck, READ_RETRY_MS);
+          }
+        });
       }, 50);
     }
   };
   const readTracker = createReadTracker((comment) => readThreads([comment]));
+  /** The time of the last of the agent's replies a thread shows. */
+  const shownUpTo = (id: string): number => {
+    const comment = review()?.comments.find((candidate) => candidate.id === id);
+    return comment === undefined ? 0 : lastAgentReplyAt(comment);
+  };
 
   const threadActions: ThreadActions = {
-    onReply: (id, body) => void run(() => api.comments.reply({ id, body })),
-    onResolve: (id, resolved) => void run(() => api.comments.resolve({ id, resolved })),
+    // Replying and resolving read the agent's replies the thread shows (REQ-APP-COMMENT-READ).
+    onReply: (id, body) =>
+      void run(() => api.comments.reply({ id, body, readUpTo: shownUpTo(id) })),
+    onResolve: (id, resolved) =>
+      void run(() => api.comments.resolve({ id, resolved, readUpTo: shownUpTo(id) })),
     onDelete: (id) => void run(() => api.comments.delete({ id })),
     watchRead: readTracker.watch,
   };

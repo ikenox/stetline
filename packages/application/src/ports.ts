@@ -49,11 +49,15 @@ export interface ReviewStore {
    */
   addReply(workspace: string, id: string, reply: Reply, now: number): Promise<void>;
   /**
-   * Records that the reviewer has read a comment's replies written up to `upTo`
-   * (REQ-APP-COMMENT-READ), and that the comment was used now. What was read before is kept when
-   * it is later. An unknown ID is ignored.
+   * Records, as one step, that the reviewer has read each comment's replies written up to its
+   * `upTo` (REQ-APP-COMMENT-READ), and that the comments were used now. What was read before is
+   * kept when it is later. An unknown ID is ignored.
    */
-  markRead(workspace: string, id: string, upTo: number, now: number): Promise<void>;
+  markRead(
+    workspace: string,
+    reads: readonly { readonly id: string; readonly upTo: number }[],
+    now: number,
+  ): Promise<void>;
   /** Deletes a comment and its replies. */
   deleteComment(workspace: string, id: string): Promise<void>;
   /** Records that comments were used (displayed on their lines) now. */
