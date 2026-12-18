@@ -117,8 +117,14 @@ export const serveMcp = async (transport: Transport, options: McpOptions): Promi
     }
   };
 
-  const appFor = async (dir: string, spec: TargetSpec): Promise<KaikoServer> => {
+  const appFor = async (dir: string, asked: TargetSpec): Promise<KaikoServer> => {
     const root = await worktreeRoot(dir);
+    // The session's working tree, by its root, as the target's place names it; none when the
+    // session's directory is in no working tree.
+    const { home: homeDir, ...rest } = asked;
+    const home =
+      homeDir === undefined ? undefined : await worktreeRoot(homeDir).catch(() => undefined);
+    const spec: TargetSpec = home === undefined ? rest : { ...rest, home };
     const key = await appKey(root, spec);
     const app = apps.get(key);
     if (app !== undefined) {

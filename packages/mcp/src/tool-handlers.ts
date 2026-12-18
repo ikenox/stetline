@@ -11,7 +11,7 @@ export type ToolSession = {
   /**
    * The app server of a target, showing `spec`: of the working tree that contains `dir`, or of a
    * branch of the repository that contains `dir`. Started on first use; one already started is
-   * made to show `spec`.
+   * made to show `spec`. `spec.home` may be any directory in the session's working tree.
    */
   appFor(dir: string, spec: TargetSpec): Promise<KaikoServer>;
   /** The app servers started so far. */
@@ -36,6 +36,8 @@ export const registerTools = (mcp: McpServer, session: ToolSession): RegisteredT
     const spec: TargetSpec = {
       ...(base === undefined ? {} : { base }),
       target: branch === undefined ? { kind: 'worktree' } : { kind: 'branch', name: branch },
+      // The session's own directory: appFor makes it the root of its working tree.
+      home: cwd,
     };
     const app = await session.appFor(resolve(cwd, worktree ?? '.'), spec);
     if (openInBrowser === true) {

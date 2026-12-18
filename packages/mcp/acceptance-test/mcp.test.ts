@@ -127,6 +127,31 @@ describe("Kaiko's MCP server", () => {
     expect(JSON.stringify(missing.content)).toContain('nothing is not a branch');
   });
 
+  test("REQ-MCP-OPEN: a comment on a working tree other than cwd's names it, and one on cwd's own does not", async () => {
+    const commentOn = async (args: OpenArgs) => {
+      const api: ApiClient = createORPCClient(new RPCLink({ url: `${await openUrl(args)}rpc` }));
+      const review = await api.review.get();
+      await api.comments.add({
+        revisions: review.revisions,
+        file: 0,
+        first: 0,
+        last: 0,
+        body: 'x',
+      });
+      const taken = await client.callTool({
+        name: 'kaiko_take_feedback',
+        arguments: { wait_seconds: 0 },
+      });
+      return { review, taken: JSON.stringify(taken.structuredContent) };
+    };
+    const away = await commentOn({ cwd: repo.dir, worktree: `../${other.split('/').at(-1)}` });
+    expect(away.review.target).toMatchObject({ kind: 'worktree' });
+    const tree = away.review.target.kind === 'worktree' ? away.review.target.worktree : '';
+    expect(away.taken).toContain(`in the working tree ${tree} on branch other:`);
+    const own = await commentOn({ cwd: other });
+    expect(own.taken).not.toContain('in the working tree');
+  });
+
   test('kaiko_take_feedback hands over feedback from every working tree opened', async () => {
     const api: ApiClient = createORPCClient(
       new RPCLink({ url: `${await openUrl({ cwd: other })}rpc` }),

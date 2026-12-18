@@ -53,6 +53,42 @@ describe('formatComment', () => {
   });
 });
 
+describe('where the target is', () => {
+  test('REQ-APP-COMMENT-FORMAT: names a working tree and its branch, or that HEAD is detached', () => {
+    expect(
+      formatComment(comment({}), { kind: 'worktree', worktree: '/w', branch: 'feature' }),
+    ).toContain(
+      'In `src/a.ts` at line 2 (Kaiko comment c1), in the working tree /w on branch feature:',
+    );
+    expect(
+      formatComment(comment({}), { kind: 'worktree', worktree: '/w', branch: null }),
+    ).toContain(
+      'In `src/a.ts` at line 2 (Kaiko comment c1), in the working tree /w at a detached HEAD:',
+    );
+  });
+
+  test('REQ-APP-COMMENT-FORMAT: names a branch, its tip and a repository other than the session’s', () => {
+    const tip = '0123456789abcdef0123';
+    expect(
+      formatReply(
+        comment({}),
+        { author: 'user', body: 'x', at: 0 },
+        { kind: 'branch', branch: 'origin/f', commit: tip, repository: null },
+      ),
+    ).toContain(
+      'Reply to Kaiko comment c1 in `src/a.ts` at line 2, on branch origin/f at 0123456789ab:',
+    );
+    expect(
+      formatComment(comment({}), {
+        kind: 'branch',
+        branch: 'origin/f',
+        commit: tip,
+        repository: '/r',
+      }),
+    ).toContain(', on branch origin/f at 0123456789ab of the repository /r:');
+  });
+});
+
 describe('formatReply', () => {
   test('REQ-APP-COMMENT-THREAD: names the comment it continues, quotes it and adds the reply', () => {
     expect(

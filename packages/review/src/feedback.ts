@@ -2,7 +2,39 @@ import type { Comment, Reply } from './comments';
 
 // The messages sent to the agent session for a comment and for the reviewer's reply to it
 // (REQ-APP-COMMENT-FORMAT): as little as Claude's own diff comments carry, the file, the lines,
-// the code and the words, with the comment's ID to reply by.
+// the code and the words, with the comment's ID to reply by; and where the target is, only when it
+// is not the working tree the session works in.
+
+/** Where the target is, when it is not the session's own working tree. */
+export type Elsewhere =
+  | {
+      readonly kind: 'worktree';
+      /** The root of the working tree. */
+      readonly worktree: string;
+      /** The branch checked out in it, or null when HEAD is detached. */
+      readonly branch: string | null;
+    }
+  | {
+      readonly kind: 'branch';
+      readonly branch: string;
+      /** The tip of the branch. */
+      readonly commit: string;
+      /** The root of the working tree the repository was opened from; null when it is the session's. */
+      readonly repository: string | null;
+    };
+
+/** `, in the working tree /w on branch b` or `, on branch b at abc1234`, or nothing. */
+const elsewhereOf = (place: Elsewhere | undefined): string => {
+  if (place === undefined) {
+    return '';
+  }
+  if (place.kind === 'worktree') {
+    const head = place.branch === null ? 'at a detached HEAD' : `on branch ${place.branch}`;
+    return `, in the working tree ${place.worktree} ${head}`;
+  }
+  const repository = place.repository === null ? '' : ` of the repository ${place.repository}`;
+  return `, on branch ${place.branch} at ${place.commit.slice(0, 12)}${repository}`;
+};
 
 const MARKERS = { context: ' ', add: '+', del: '-' } as const;
 
@@ -46,13 +78,14 @@ const marker = (kind: 'comment' | 'reply', comment: Comment, summary: string): s
 
 /**
  * Formats a review comment as the message sent for it (REQ-APP-COMMENT-SEND,
- * REQ-APP-COMMENT-FORMAT, REQ-APP-COMMENT-MARKER): the marker, then where it is with its ID, the
- * excerpt with the sign of each line, and the comment.
+ * REQ-APP-COMMENT-FORMAT, REQ-APP-COMMENT-MARKER): the marker, then where it is with its ID (and
+ * the target's `place` when it is not the session's working tree), the excerpt with the sign of
+ * each line, and the comment.
  */
-export const formatComment = (comment: Comment): string =>
+export const formatComment = (comment: Comment, place?: Elsewhere): string =>
   [
     marker('comment', comment, firstLine(comment.body)),
-    `In ${where(comment)} (Kaiko comment ${comment.id}):`,
+    `In ${where(comment)} (Kaiko comment ${comment.id})${elsewhereOf(place)}:`,
     '```diff',
     comment.origin.excerpt.map((line) => `${MARKERS[line.kind]}${line.text}`).join('\n'),
     '```',
@@ -64,10 +97,10 @@ export const formatComment = (comment: Comment): string =>
  * REQ-APP-COMMENT-MARKER): the marker, then which comment it continues and where that is, the
  * comment quoted, and the reply.
  */
-export const formatReply = (comment: Comment, reply: Reply): string =>
+export const formatReply = (comment: Comment, reply: Reply, place?: Elsewhere): string =>
   [
     marker('reply', comment, firstLine(reply.body)),
-    `Reply to Kaiko comment ${comment.id} in ${where(comment)}:`,
+    `Reply to Kaiko comment ${comment.id} in ${where(comment)}${elsewhereOf(place)}:`,
     comment.body
       .split('\n')
       .map((line) => `> ${line}`)

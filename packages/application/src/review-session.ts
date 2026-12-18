@@ -2,6 +2,7 @@ import type { DisplayedFile } from '@kaiko/lineage';
 import type { Comment, CommentLocation, Reply, ReplyAuthor } from '@kaiko/review';
 import { createComment, isUnread, lastAgentReplyAt, locateComment } from '@kaiko/review';
 import { formatComment, formatReply } from '@kaiko/review';
+import type { Elsewhere } from '@kaiko/review';
 import type { Progress, Reviewed } from '@kaiko/review';
 import { checkableKeys, markRows, fileProgress, setKeys } from '@kaiko/review';
 
@@ -170,7 +171,7 @@ export class ReviewSession {
     });
     this.#comments = [...this.#comments, comment];
     await this.#deps.store.saveComment(this.#loaded.workspace, comment, now);
-    await this.#deps.feedback.send(formatComment(comment));
+    await this.#deps.feedback.send(formatComment(comment, this.#elsewhere));
     return id;
   }
 
@@ -199,7 +200,7 @@ export class ReviewSession {
     }
     this.#comments = await commentsOf(this.#deps, this.#loaded);
     if (author === 'user') {
-      await this.#deps.feedback.send(formatReply(comment, reply));
+      await this.#deps.feedback.send(formatReply(comment, reply, this.#elsewhere));
     }
   }
 
@@ -264,6 +265,21 @@ export class ReviewSession {
     this.#reviewed = await this.#deps.store.reviewedKeys();
     this.#comments = await commentsOf(this.#deps, this.#loaded);
     await this.#touchDisplayed(now);
+  }
+
+  /**
+   * Where the target is, for a message to name, when it is not the working tree the agent session
+   * works in (REQ-APP-COMMENT-FORMAT): a branch is always named, as it is not a working tree; with
+   * no session's working tree known, so is any working tree.
+   */
+  get #elsewhere(): Elsewhere | undefined {
+    const { home } = this.#spec;
+    const { target } = this.#loaded;
+    if (target.kind === 'worktree') {
+      return target.worktree === home ? undefined : target;
+    }
+    const { branch, commit, repository } = target;
+    return { kind: 'branch', branch, commit, repository: repository === home ? null : repository };
   }
 
   #file(fileIndex: number): DisplayedFile {

@@ -21,6 +21,11 @@ export type TargetSpec = {
   /** A name git resolves to a commit; the mainline when absent. */
   readonly base?: string;
   readonly target: TargetChoice;
+  /**
+   * The root of the working tree the agent session works in, when known. A comment's message names
+   * where the target is only when it is not this working tree (REQ-APP-COMMENT-FORMAT).
+   */
+  readonly home?: string;
 };
 
 export type TargetChoice =

@@ -560,9 +560,9 @@ describe('comments', () => {
     expect(env.deps.feedback.sent[1]).not.toContain('first');
   });
 
-  test('REQ-APP-COMMENT-FORMAT: the message names the file, the lines and the ID, with the signed excerpt and the comment, and nothing of the target', async () => {
-    const head = env.repo.git('rev-parse', 'HEAD');
-    const session = await open(commits(head, head));
+  test("REQ-APP-COMMENT-FORMAT: on the session's own working tree, the message names the file, the lines and the ID, with the signed excerpt and the comment, and nothing of the target", async () => {
+    const root = env.repo.git('rev-parse', '--show-toplevel');
+    const session = await open({ ...WORKTREE, home: root });
     const id = await comment(session, 'Why rename these?');
     const message = env.deps.feedback.sent[0] ?? '';
     expect(message.split('\n').slice(1)).toEqual([
@@ -575,8 +575,38 @@ describe('comments', () => {
       '```',
       'Why rename these?',
     ]);
-    expect(message).not.toContain(env.repo.git('rev-parse', '--show-toplevel'));
-    expect(message).not.toContain(head);
+    expect(message).not.toContain(root);
+  });
+
+  test("REQ-APP-COMMENT-FORMAT: on a working tree that is not known to be the session's, the message names it and its branch", async () => {
+    const root = env.repo.git('rev-parse', '--show-toplevel');
+    for (const spec of [WORKTREE, { ...WORKTREE, home: '/elsewhere' }]) {
+      const session = await open(spec);
+      const id = await comment(session, 'Why rename these?');
+      expect(env.deps.feedback.sent.at(-1)?.split('\n')[1]).toBe(
+        `In \`a.ts\` at lines 2-3 (Kaiko comment ${id}), in the working tree ${root} on branch feature:`,
+      );
+    }
+  });
+
+  test('REQ-APP-COMMENT-FORMAT: on a branch, the message names the branch and its tip, and the repository when it is not the session’s', async () => {
+    const root = env.repo.git('rev-parse', '--show-toplevel');
+    const head = env.repo.git('rev-parse', 'HEAD');
+    const branch = `at-${head.slice(0, 7)}`;
+    const session = await open({ ...commits(head, head), home: root });
+    const id = await comment(session, 'Why rename these?');
+    expect(env.deps.feedback.sent[0]?.split('\n')[1]).toBe(
+      `In \`a.ts\` at lines 2-3 (Kaiko comment ${id}), on branch ${branch} at ${head.slice(0, 12)}:`,
+    );
+    await session.reply(id, 'user', 'Keep them.');
+    expect(env.deps.feedback.sent[1]?.split('\n')[1]).toBe(
+      `Reply to Kaiko comment ${id} in \`a.ts\` at lines 2-3, on branch ${branch} at ${head.slice(0, 12)}:`,
+    );
+    const elsewhere = await open(commits(head, head));
+    const other = await comment(elsewhere, 'And here?');
+    expect(env.deps.feedback.sent.at(-1)?.split('\n')[1]).toBe(
+      `In \`a.ts\` at lines 2-3 (Kaiko comment ${other}), on branch ${branch} at ${head.slice(0, 12)} of the repository ${root}:`,
+    );
   });
 
   test('REQ-APP-COMMENT-MARKER: a comment and a reply start with a marker, then a line naming them, then what the reviewer wrote', async () => {

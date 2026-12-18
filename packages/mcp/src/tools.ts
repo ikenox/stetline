@@ -14,7 +14,7 @@ export const OPEN = {
         .string()
         .optional()
         .describe(
-          'The caller’s directory, such as the session’s working directory: its working tree is the target when neither worktree nor branch is given, and its repository is where branch is looked up. Defaults to the directory the MCP server was started in.',
+          'The caller’s directory, such as the session’s working directory: its working tree is the target when neither worktree nor branch is given, and its repository is where branch is looked up. Comments on any other target name where it is. Defaults to the directory the MCP server was started in.',
         ),
       worktree: z
         .string()
