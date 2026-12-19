@@ -43,15 +43,22 @@ claude plugin install kaiko@kaiko
 ```sh
 /kaiko [--base <ref>] [--worktree <path> | --branch <name>]      # Claude Code のセッションで
 npx kaiko [--base <ref>] [--worktree <path> | --branch <name>]   # ターミナルで
-npx kaiko mcp                                                     # MCP クライアントの設定に追加する
 ```
-
-`npx kaiko mcp` は自分で実行するものではありません。MCP クライアントの設定に MCP サーバーとして追加しておくと、クライアントがそれを起動し、標準入出力でつなぎます。
 
 - `--base`: 比べる相手のブランチ・タグ・コミット。省くと mainline（main など）です。
 - `--worktree` / `--branch`: レビューする作業ツリーかブランチ。省くと、今いる作業ツリーです。
 
 `npx kaiko` だけで使うときは、エージェントにつながっていないので、コメントはどこにも送られません。
+
+### MCP サーバーとして使う
+
+`npx kaiko mcp` は、Kaiko の MCP サーバーを起動するコマンドです。自分で実行するのではなく、MCP クライアントの設定に追加しておくと、クライアントが起動します。Claude Code なら、次のコマンドで追加します。
+
+```sh
+claude mcp add kaiko -- npx kaiko mcp
+```
+
+どの作業ツリーやブランチを開くかは、エージェントが Kaiko を開くとき（`kaiko_open` ツール）に決めます。
 
 ## ドキュメント
 

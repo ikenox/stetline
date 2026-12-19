@@ -43,15 +43,22 @@ claude plugin install kaiko@kaiko
 ```sh
 /kaiko [--base <ref>] [--worktree <path> | --branch <name>]      # in a Claude Code session
 npx kaiko [--base <ref>] [--worktree <path> | --branch <name>]   # in your terminal
-npx kaiko mcp                                                     # add to your MCP client's configuration
 ```
-
-You do not run `npx kaiko mcp` yourself: add it to your MCP client's configuration as an MCP server, and the client starts it and talks to it over stdio.
 
 - `--base`: the branch, tag or commit to compare with. Defaults to your mainline (such as main).
 - `--worktree` / `--branch`: the working tree or branch to review. Defaults to the working tree you are in.
 
 With `npx kaiko` alone, no agent is connected, so comments are not sent anywhere.
+
+### As an MCP server
+
+`npx kaiko mcp` starts Kaiko's MCP server. You do not run it yourself: add it to your MCP client's configuration, and the client starts it. In Claude Code:
+
+```sh
+claude mcp add kaiko -- npx kaiko mcp
+```
+
+The agent decides which working tree or branch to open when it opens Kaiko (the `kaiko_open` tool).
 
 ## Documentation
 
