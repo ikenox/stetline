@@ -78,6 +78,30 @@ describe('GitRepository', () => {
     expect(repo.git('ls-tree', '--name-only', tree)).toBe('.gitignore');
   });
 
+  test('REQ-GIT-TRACKED-IGNORED: keeps the files HEAD has though .gitignore matches them', async () => {
+    repo.commit('one', { '.gitignore': ['dist/'] });
+    repo.write({ 'dist/evil.js': ['evil'] });
+    repo.git('add', '--force', 'dist/evil.js');
+    repo.commit('add an ignored file');
+    repo.write({ 'dist/other.js': ['other'] });
+    const tree = await git.snapshot();
+    expect(repo.git('ls-tree', '-r', '--name-only', tree).split('\n')).toEqual([
+      '.gitignore',
+      'dist/evil.js',
+    ]);
+    repo.write({ 'dist/evil.js': ['changed'] });
+    expect(await git.snapshotDiffers(tree)).toBe(true);
+    expect(repo.git('show', `${await git.snapshot()}:dist/evil.js`)).toBe('changed');
+    repo.write({ 'dist/evil.js': null });
+    expect(repo.git('ls-tree', '-r', '--name-only', await git.snapshot())).toBe('.gitignore');
+  });
+
+  test('REQ-GIT-UNTRACKED, REQ-GIT-TRACKED-IGNORED: snapshots a branch with no commit yet', async () => {
+    repo.write({ '.gitignore': ['ignored.ts'], 'a.ts': ['a'], 'ignored.ts': ['i'] });
+    const tree = await git.snapshot();
+    expect(repo.git('ls-tree', '--name-only', tree).split('\n')).toEqual(['.gitignore', 'a.ts']);
+  });
+
   test('REQ-GIT-READ-ONLY: retains and releases a snapshot with a ref outside branches and tags', async () => {
     const head = repo.commit('one', { 'a.ts': ['a'] });
     repo.write({ 'a.ts': ['x'] });

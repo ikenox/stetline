@@ -310,8 +310,11 @@ export class GitRepository implements LocalRepository {
 
   /**
    * Writes the working tree as a tree object through an index of its own, so the person's index,
-   * branches and files stay untouched. Snapshots are taken one at a time, since they share that
-   * index; when another process holds its lock, the snapshot waits for it a little.
+   * branches and files stay untouched. That index starts from HEAD, so that `git add --all` keeps
+   * the files HEAD has though `.gitignore` matches them, as git does, while leaving out the
+   * untracked files it matches; with no commit yet, it starts empty. Snapshots are taken one at a
+   * time, since they share that index; when another process holds its lock, the snapshot waits
+   * for it a little.
    */
   snapshot(): Promise<string> {
     const taken = this.#snapshotting.then(() => this.#snapshot());
@@ -321,6 +324,13 @@ export class GitRepository implements LocalRepository {
 
   async #snapshot(): Promise<string> {
     const options = await this.#kaikoIndex();
+    const head = await this.#run(['rev-parse', '--verify', '--quiet', 'HEAD^{commit}']);
+    // `--reset` keeps the stats of the files whose contents match HEAD's, so that `git add --all`
+    // reads only the files that differ, and replaces the others whatever the working tree holds.
+    await this.#gitWaitingForIndex(
+      head.exitCode === 0 ? ['read-tree', '--reset', head.stdout.trim()] : ['read-tree', '--empty'],
+      options,
+    );
     await this.#gitWaitingForIndex(['add', '--all', '--', '.'], options);
     return (await this.#gitWaitingForIndex(['write-tree'], options)).trim();
   }

@@ -326,6 +326,15 @@ describe('review targets', () => {
     const session = await open(UNCOMMITTED);
     expect(changes(session, 'new.ts')).toEqual(['+n1', '+n2']);
   });
+
+  test('REQ-GIT-TRACKED-IGNORED: shows a committed file that .gitignore matches among the changes', async () => {
+    env.repo.setMainline(env.repo.commit('ignore dist', { '.gitignore': ['dist/'] }));
+    env.repo.write({ 'dist/evil.js': ['evil'] });
+    env.repo.git('add', '--force', 'dist/evil.js');
+    env.repo.commit('add an ignored file');
+    expect(changes(await open(), 'dist/evil.js')).toEqual(['+evil']);
+    expect((await open(UNCOMMITTED)).files).toEqual([]);
+  });
 });
 
 describe('line review', () => {
