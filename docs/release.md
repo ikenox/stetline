@@ -30,7 +30,7 @@ The repository's own `plugin.json` has no version: Claude Code reads it only whe
 
    It tags `v<version>` (`scripts/release-tag.ts`), and refuses unless the commit is the tip of `origin/main`, nothing is left uncommitted, and the version has no tag yet.
 
-3. The pushed tag runs `.github/workflows/release.yaml`, which runs the checks and tests, builds the packages, and stages both on npm (`npm stage publish`). It uploads through trusted publishing (OIDC), so the repository holds no token.
+3. The pushed tag runs `.github/workflows/release.yml`, which runs the checks and tests, builds the packages, and stages both on npm (`npm stage publish`). It uploads through trusted publishing (OIDC), so the repository holds no token.
 4. Approve both staged versions, with 2FA: on npmjs.com, in each package's "Staged Packages" tab, or with `npm stage list` and `npm stage approve <stage-id>` (npm 11.15.0 or later). Only then do they become `latest`. The workflow cannot approve, so whoever takes over CI or GitHub still cannot publish a version on their own.
 
 Approve the CLI and the plugin together: they carry the same bundle and are meant to go out as one release.
@@ -47,7 +47,7 @@ pnpm build:packages
 
 Then, in the Settings of each package on npmjs.com:
 
-- Trusted Publisher: GitHub Actions, repository `ikenox/kaiko`, workflow `release.yaml`, environment `npm`. Allowed actions: `npm stage publish` only (direct `npm publish` and `npm dist-tag` off).
+- Trusted Publisher: GitHub Actions, repository `ikenox/kaiko`, workflow `release.yml`, environment `npm`. Allowed actions: `npm stage publish` only (direct `npm publish` and `npm dist-tag` off).
 - Publishing access: "Require two-factor authentication and disallow tokens", so that only trusted publishing can publish.
 
 A new trusted publisher expires unless it publishes within two days, and it cannot be edited, only deleted and made again. Set it up right before pushing a release tag.

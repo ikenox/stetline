@@ -1,5 +1,5 @@
 // Tags a release (docs/release.md): makes v<version of the root package.json> on the commit at
-// the tip of origin/main, and pushes it to origin, which runs .github/workflows/release.yaml.
+// the tip of origin/main, and pushes it to origin, which runs .github/workflows/release.yml.
 //
 //   pnpm release:tag
 
