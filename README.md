@@ -27,18 +27,18 @@ Some ways to use it:
 - **Choose the diff you want to see**: a working tree shows the whole branch's changes, committed and uncommitted together. You can also open a branch, remote-tracking ones included. The diff is against your mainline (such as main) by default, or any branch, tag or commit you name, such as the parent branch when you stack branches.
 - **Runs only on your machine**: it listens only on `127.0.0.1`, and does not change your index, branches or working tree.
 
-## Install and use
+## Usage
 
-Kaiko needs Node.js 22.4 or later and git.
+### Install
 
-Install the Claude Code plugin:
+Kaiko needs Node.js 22.4 or later and git. Install the Claude Code plugin with these commands; `npx kaiko` needs no install.
 
 ```sh
 claude plugin marketplace add ikenox/kaiko
 claude plugin install kaiko@kaiko
 ```
 
-Then:
+### Run
 
 ```sh
 /kaiko [--base <ref>] [--worktree <path> | --branch <name>]      # in a Claude Code session

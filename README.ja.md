@@ -27,18 +27,18 @@ Kaiko は、手元のマシンで動くレビューアプリです。diff を行
 - **見たい差分を選べる**: 作業ツリーは、未コミットの変更とコミット済みの変更を合わせた、ブランチ全体の差分で見られます。ブランチ（リモート追跡ブランチも）も開けます。比べる相手は既定では main などの mainline で、ブランチを重ねているときは元のブランチなど、任意のブランチ・タグ・コミットにできます。
 - **手元だけで動く**: `127.0.0.1` だけで待ち受け、リポジトリの index・ブランチ・作業ツリーは変更しません。
 
-## インストールと使い方
+## 使い方
 
-Node.js 22.4 以降と git が必要です。
+### インストール
 
-Claude Code のプラグインを入れる:
+Node.js 22.4 以降と git が必要です。Claude Code のプラグインは次のコマンドで入れます。`npx kaiko` は、インストールせずに使えます。
 
 ```sh
 claude plugin marketplace add ikenox/kaiko
 claude plugin install kaiko@kaiko
 ```
 
-使う:
+### 呼び出し
 
 ```sh
 /kaiko [--base <ref>] [--worktree <path> | --branch <name>]      # Claude Code のセッションで
