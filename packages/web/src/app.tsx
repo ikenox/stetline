@@ -11,7 +11,7 @@ import type { CommentRange } from './diff-view';
 import { DiffView, FilePath, Generated, isDone, LineStat, Progress } from './diff-view';
 import { createFileTreeLayout } from './file-tree-layout';
 import type { ThreadActions } from './thread';
-import { flashReplies, jumpToThread, Unresolved } from './thread';
+import { flashReplies, jumpToThread, pendingCount, Unresolved } from './thread';
 import { createNotifications, Toasts } from './toasts';
 import { arrivals, createReadTracker, lastAgentReplyAt } from './unread';
 
@@ -381,6 +381,9 @@ export const App = () => {
   const unresolvedIn = (file: number) => commentsOf(file).length;
   const unresolvedCount = () =>
     (review()?.comments ?? []).filter((comment) => !comment.resolved).length;
+  /** How many comments and replies are kept to send later (REQ-WEB-COMMENT-PENDING). */
+  const pending = () => pendingCount(review()?.comments ?? []);
+  const sendAll = () => void run(() => api.comments.send({}));
   /** The unresolved threads the agent replied to since they were read (REQ-WEB-COMMENT-UNREAD). */
   const unreadCount = () =>
     (review()?.comments ?? []).filter((comment) => comment.unread && !comment.resolved).length;
@@ -417,8 +420,9 @@ export const App = () => {
 
   const threadActions: ThreadActions = {
     // Replying and resolving read the agent's replies the thread shows (REQ-APP-COMMENT-READ).
-    onReply: (id, body) =>
-      void run(() => api.comments.reply({ id, body, readUpTo: shownUpTo(id) })),
+    onReply: (id, body, pending) =>
+      void run(() => api.comments.reply({ id, body, readUpTo: shownUpTo(id), pending })),
+    onSend: (id, at) => void run(() => api.comments.send({ id, at })),
     onResolve: (id, resolved) =>
       void run(() => api.comments.resolve({ id, resolved, readUpTo: shownUpTo(id) })),
     onDelete: (id) => void run(() => api.comments.delete({ id })),
@@ -629,6 +633,20 @@ export const App = () => {
             Changed · Reload
           </button>
         </Show>
+        {/* What is kept to send later, with the way to send it all, wherever the reviewer is
+            (REQ-WEB-COMMENT-PENDING). */}
+        <Show when={pending() > 0}>
+          <button
+            type="button"
+            class="send-pending"
+            aria-label={`Send ${pending()} pending`}
+            title="Send the pending comments and replies to the agent"
+            onClick={sendAll}
+          >
+            <span class="label">Send pending</span>
+            <span class="count">{pending()}</span>
+          </button>
+        </Show>
         <Show when={review()}>
           {(shown) => <span class="files-reviewed">{filesReviewed(shown().files)}</span>}
         </Show>
@@ -734,7 +752,7 @@ export const App = () => {
                       composing={composing()?.file === index() ? composing() : undefined}
                       onCommentClick={(row, shift) => startOrExtendComment(index(), row, shift)}
                       onCommentCancel={() => setComposing(undefined)}
-                      onCommentAdd={(body) => {
+                      onCommentAdd={(body, pending) => {
                         const range = composing();
                         const revisions = review()?.revisions;
                         if (range !== undefined && revisions !== undefined) {
@@ -746,6 +764,7 @@ export const App = () => {
                               first: range.first,
                               last: range.last,
                               body,
+                              pending,
                             }),
                           );
                         }

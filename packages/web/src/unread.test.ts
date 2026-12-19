@@ -7,6 +7,7 @@ const thread = (id: string, replies: readonly Reply[]): Comment => ({
   id,
   body: 'b',
   resolved: false,
+  pending: false,
   replies,
   unread: false,
   location: { kind: 'outdated', file: null },

@@ -45,7 +45,7 @@ type Props = ThreadActions & {
   readonly onRowClick: (row: number) => void;
   readonly onHunkToggle: (hunk: number) => void;
   readonly onCommentClick: (row: number, shift: boolean) => void;
-  readonly onCommentAdd: (body: string) => void;
+  readonly onCommentAdd: (body: string, pending: boolean) => void;
   readonly onCommentCancel: () => void;
 };
 
@@ -286,7 +286,8 @@ export const DiffView = (props: Props) => {
   const outdated = () => props.comments.filter((comment) => comment.location.kind === 'outdated');
   const unresolved = () => props.comments.filter((comment) => !comment.resolved).length;
   const actions: ThreadActions = {
-    onReply: (id, body) => props.onReply(id, body),
+    onReply: (id, body, pending) => props.onReply(id, body, pending),
+    onSend: (id, at) => props.onSend(id, at),
     onResolve: (id, resolved) => props.onResolve(id, resolved),
     onDelete: (id) => props.onDelete(id),
     onDeleteReply: (id, at) => props.onDeleteReply(id, at),

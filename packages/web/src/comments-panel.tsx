@@ -2,7 +2,7 @@ import type { Comment } from '@kaiko/api';
 import { createEffect, createSignal, For, Show } from 'solid-js';
 
 import type { ThreadActions } from './thread';
-import { jumpToThread, placeOf, Thread } from './thread';
+import { hasPending, jumpToThread, OutdatedTag, pendingCount, placeOf, Thread } from './thread';
 
 /**
  * Whether a thread is shown in the diff: an unresolved one whose file is in it. A resolved thread
@@ -93,6 +93,10 @@ export const CommentsPanel = (props: Props) => {
   });
   return (
     <section class="comments-panel" aria-label="Comments">
+      <Show when={pendingCount(props.comments) > 0}>
+        {/* Sent from the toolbar, which stays in view (REQ-WEB-COMMENT-PENDING). */}
+        <p class="pending-bar">{pendingCount(props.comments)} pending, not sent to the agent yet</p>
+      </Show>
       <div class="filters">
         <label>
           <input
@@ -135,8 +139,11 @@ export const CommentsPanel = (props: Props) => {
                       <span class="place" title={placeOf(comment)}>
                         <span>{placeOf(comment)}</span>
                       </span>
+                      <Show when={hasPending(comment)}>
+                        <span class="tag pending">Pending</span>
+                      </Show>
                       <Show when={comment.location.kind === 'outdated'}>
-                        <span class="tag outdated">Outdated</span>
+                        <OutdatedTag />
                       </Show>
                       <Show when={comment.resolved}>
                         <span class="tag resolved">Resolved</span>
@@ -152,6 +159,7 @@ export const CommentsPanel = (props: Props) => {
                       comment={comment}
                       standalone
                       onReply={props.onReply}
+                      onSend={props.onSend}
                       onResolve={props.onResolve}
                       onDelete={props.onDelete}
                       onDeleteReply={props.onDeleteReply}

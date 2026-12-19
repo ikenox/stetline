@@ -244,6 +244,41 @@ button {
   font-size: 13px;
   white-space: nowrap;
 }
+/* What is kept to send later, and the way to send it all (REQ-WEB-COMMENT-PENDING). */
+.toolbar .send-pending {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  box-sizing: border-box;
+  height: 26px;
+  padding: 0 4px 0 10px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: var(--primary);
+  color: var(--on-primary);
+  box-shadow: 0 1px 0 rgb(31 35 40 / 10%);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: background-color 0.12s;
+}
+.toolbar .send-pending:hover {
+  background: var(--primary-hover);
+}
+/* Centered by their capitals, as the text of headings (see .tag). */
+.toolbar .send-pending :is(.label, .count) {
+  text-box: trim-both cap alphabetic;
+}
+/* How many are pending, in a pill on the button. */
+.toolbar .send-pending .count {
+  min-width: 6px;
+  padding: 4px 6px;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 22%);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
 .toolbar .files-reviewed {
   color: var(--muted);
   font-size: 13px;
@@ -785,23 +820,62 @@ tr.flashing td,
 .thread-head {
   display: flex;
   gap: 10px;
-  align-items: baseline;
+  align-items: center;
   margin-bottom: 4px;
 }
 .thread .place {
   font-family: var(--code-font);
 }
+/*
+ * Text centered in a row of a heading, as a tag, a name or a place, is centered by its capitals:
+ * its box is trimmed to them and to its baseline, so that the row centers what is seen; a line's
+ * own leading and the room for descenders would set it low, and text of other sizes would not
+ * meet. A tag's equal padding centers its text in it the same way.
+ */
+.message-head > :is(.author, .send-now),
+.thread-head > .place,
+.comments-panel .item-head > .place {
+  text-box: trim-both cap alphabetic;
+}
+/* Room for descenders inside the clip of a long place, equal on both sides to keep it centered. */
+.comments-panel .item-head > .place {
+  padding-block: 3px;
+}
 .tag {
-  padding: 0 6px;
+  display: block;
+  flex-shrink: 0;
+  padding: 4px 6px;
   border: 1px solid currentColor;
   border-radius: 999px;
   background: none;
   font: inherit;
   font-size: 11px;
-  line-height: 16px;
+  white-space: nowrap;
+  text-box: trim-both cap alphabetic;
 }
+/* An icon in a tag, centered on the capitals of its text. */
+.tag svg {
+  width: 11px;
+  height: 11px;
+  margin-right: 3px;
+  vertical-align: calc(0.5cap - 5.5px);
+}
+/* In the warning color, as GitHub has it, with a clock: written on lines that have changed since. */
 .tag.outdated {
   color: var(--warning);
+}
+.tag.outdated svg {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+/* Kept to send later (REQ-WEB-COMMENT-PENDING): in the accent, as what the reviewer has yet to
+   act on, like the way to send it; dashed, as not sent yet. */
+.tag.pending {
+  color: var(--accent);
+  border-style: dashed;
 }
 .tag.resolved {
   color: var(--reviewed);
@@ -813,6 +887,10 @@ tr.flashing td,
   border-radius: 4px;
   background: var(--subtle);
   font-size: 12px;
+}
+/* An outdated thread's lines as they were, faded, as no longer what the diff shows. */
+.thread.outdated .excerpt {
+  opacity: 0.65;
 }
 .thread .excerpt code {
   display: block;
@@ -876,12 +954,20 @@ tr.flashing td,
   min-height: 24px;
 }
 .message .author {
-  /* Its capitals centered on the author's mark: the font sets them about a pixel below the middle
-     of their line. */
-  translate: 0 -1px;
   font-size: 14px;
   font-weight: 600;
   color: var(--fg);
+}
+/* The way to send a pending message now, as a link beside its mark. */
+.message .send-now {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--accent);
+  font-size: 12px;
+}
+.message .send-now:hover {
+  text-decoration: underline;
 }
 /* A message's delete (the thread's, on its first), at the right of its name while it is pointed
    at or the button has focus. */
@@ -1000,6 +1086,14 @@ tr.flashing td,
   flex-direction: column;
   min-height: 0;
 }
+.comments-panel .pending-bar {
+  flex-shrink: 0;
+  margin: 0;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--accent-tint);
+  font-size: 12px;
+}
 .comments-panel .filters {
   display: flex;
   flex-shrink: 0;
@@ -1073,7 +1167,7 @@ tr.flashing td,
 .comments-panel .item-head {
   display: flex;
   gap: 6px;
-  align-items: baseline;
+  align-items: center;
   min-width: 0;
 }
 .comments-panel .item-head .tag {
