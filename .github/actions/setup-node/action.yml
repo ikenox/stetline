@@ -9,9 +9,10 @@ runs:
       with:
         run_install: false
     - name: Install Node.js
-      uses: actions/setup-node@v4
+      uses: actions/setup-node@v7
       with:
-        node-version: 24.13.1
+        # devEngines.runtime in package.json, which pnpm uses too.
+        node-version-file: package.json
         cache: 'pnpm'
     - name: Install dependencies
       run: pnpm install
