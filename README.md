@@ -23,7 +23,8 @@ Some ways to use it:
 
 - **Line-by-line review**: click a changed line to mark it reviewed. You see each file's progress, and the state is saved.
 - **Only changed lines go back to unreviewed**: Kaiko tracks lines through git history, so after a commit or an edit you only look at the lines that changed. It never guesses: a line it cannot track cannot be marked.
-- **Comments reach the agent at once**: a comment on a range of lines arrives right away, even in the middle of the agent's turn. The agent replies in the thread, and only you resolve it.
+- **Comments reach the agent at once**: a comment on a range of lines arrives right away, even in the middle of the agent's turn.
+- **The agent replies in the thread**: the agent says what it changed or answers your question under your comment, as on a pull request. You can reply back, and only you resolve the thread.
 - **Working trees and branches**: review a working tree with its uncommitted changes, or a branch, against your mainline or a branch, tag or commit you name.
 - **Runs only on your machine**: it listens only on `127.0.0.1`, and does not change your index, branches or working tree.
 
