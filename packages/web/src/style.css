@@ -65,6 +65,10 @@
   --danger: #d1242f;
   --danger-tint: rgb(209 36 47 / 8%);
   --card-shadow: 0 1px 3px rgb(31 35 40 / 8%), 0 1px 0 rgb(31 35 40 / 4%);
+  /* What the agent wrote: its replies, their counts and notifications. Apart from the accent, which
+     marks what the reviewer acts on. */
+  --agent: #8250df;
+  --agent-tint: rgb(130 80 223 / 10%);
   color: var(--fg);
 }
 @media (prefers-color-scheme: dark) {
@@ -101,6 +105,8 @@
     --danger: #f85149;
     --danger-tint: rgb(248 81 73 / 12%);
     --card-shadow: 0 1px 3px rgb(1 4 9 / 50%);
+    --agent: #ab7df8;
+    --agent-tint: rgb(171 125 248 / 15%);
   }
 }
 body {
@@ -711,6 +717,11 @@ tr.composer .composer {
   align-items: center;
   margin-top: 10px;
 }
+/* Resolving, on a row of its own under the way to reply. */
+.thread-footer {
+  display: flex;
+  margin-top: 8px;
+}
 /* The way to reply, looking like the box it opens. */
 .reply-field {
   flex: 1;
@@ -817,14 +828,11 @@ tr.flashing td,
   display: grid;
   grid-template-columns: 24px minmax(0, 1fr);
   column-gap: 10px;
-  padding: 8px 0;
-  border-radius: 6px;
+  padding: 10px 0;
 }
-.message:first-child {
-  padding-top: 0;
-}
-.message:last-child {
-  padding-bottom: 0;
+/* Messages apart by a line fainter than the card's border. */
+.message + .message {
+  border-top: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
 }
 .message .avatar {
   grid-row: span 2;
@@ -847,12 +855,18 @@ tr.flashing td,
   stroke-linejoin: round;
 }
 .message .avatar.agent {
-  background: var(--accent-tint);
-  color: var(--accent);
+  background: var(--agent-tint);
+  color: var(--agent);
 }
 .message .avatar.agent svg {
   fill: currentColor;
   stroke: none;
+}
+.message:first-child {
+  padding-top: 0;
+}
+.message:last-child {
+  padding-bottom: 0;
 }
 .message-head {
   display: flex;
@@ -862,28 +876,30 @@ tr.flashing td,
   min-height: 24px;
 }
 .message .author {
+  /* Its capitals centered on the author's mark: the font sets them about a pixel below the middle
+     of their line. */
+  translate: 0 -1px;
   font-size: 14px;
   font-weight: 600;
   color: var(--fg);
 }
-/* A reply's delete, at the right of its name while it is pointed at or the button has focus. */
+/* A message's delete (the thread's, on its first), at the right of its name while it is pointed
+   at or the button has focus. */
 .message-tools {
   margin-left: auto;
   visibility: hidden;
+}
+/* As high as the author's mark, so that the name stays centered on it. */
+.message-tools .button {
+  width: 24px;
+  height: 24px;
 }
 .message:hover .message-tools,
 .message-tools:focus-within {
   visibility: visible;
 }
-/* Resolve and delete, at the right of the thread's first message's name. */
-.thread-tools {
-  display: flex;
-  gap: 2px;
-  align-items: center;
-  margin-left: auto;
-}
 .message.agent .author {
-  color: var(--accent);
+  color: var(--agent);
 }
 .message .markdown {
   min-width: 0;
@@ -1083,7 +1099,7 @@ tr.flashing td,
   font-variant-numeric: tabular-nums;
 }
 .comments-panel .replies.agent {
-  color: var(--accent);
+  color: var(--agent);
   font-weight: 600;
 }
 .comments-panel .replies svg {
@@ -1267,7 +1283,7 @@ tr.flashing td,
   display: flex;
   align-items: flex-start;
   border: 1px solid var(--border);
-  border-left: 3px solid var(--accent);
+  border-left: 3px solid var(--agent);
   border-radius: 6px;
   background: var(--bg);
   box-shadow: 0 4px 12px rgb(0 0 0 / 15%);
@@ -1304,7 +1320,7 @@ tr.flashing td,
 }
 .toast-title {
   flex-shrink: 0;
-  color: var(--accent);
+  color: var(--agent);
   font-size: 12px;
   font-weight: 600;
 }
