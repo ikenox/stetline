@@ -1,5 +1,7 @@
 # Kaiko
 
+English | [日本語](README.ja.md)
+
 Kaiko is a review app that runs on your machine. You work through a diff line by line, marking lines as reviewed as you go, and the comments you write on lines reach your coding agent's session (such as Claude Code) right away.
 
 It is built for reviewing changes an agent writes, while it is still writing them: review the uncommitted changes, comment on a few lines, let the agent fix them, and when the diff changes, only the lines that changed come back as unreviewed.
