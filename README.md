@@ -6,12 +6,12 @@ Kaiko is a review app that runs on your machine. You work through a diff line by
 
 ## Where you can use it
 
-| Where                        | How                   |
-| ---------------------------- | --------------------- |
-| Claude Code (terminal)       | The plugin's `/kaiko` |
-| Claude desktop (Code tab)    | The plugin's `/kaiko` |
-| Your terminal, with no agent | `npx kaiko`           |
-| Other agents and MCP clients | `npx kaiko mcp`       |
+| Where                          | How                   | The review opens in                            |
+| ------------------------------ | --------------------- | ---------------------------------------------- |
+| Claude Code (terminal)         | The plugin's `/kaiko` | Your default browser                           |
+| The Code tab of Claude desktop | The plugin's `/kaiko` | The app's built-in browser, beside the session |
+| Your terminal, with no agent   | `npx kaiko`           | Your default browser                           |
+| Other agents and MCP clients   | `npx kaiko mcp`       | Your default browser                           |
 
 Some ways to use it:
 
