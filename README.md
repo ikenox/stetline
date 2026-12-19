@@ -31,14 +31,14 @@ Some ways to use it:
 
 Kaiko needs Node.js 22.4 or later and git.
 
-> [!NOTE]
-> Kaiko is not on npm yet ([#13](https://github.com/ikenox/kaiko/issues/13)). Until it is, install the plugin from a clone of this repository:
->
-> ```sh
-> git clone https://github.com/ikenox/kaiko.git && cd kaiko && pnpm install
-> claude plugin marketplace add .
-> claude plugin install kaiko@kaiko
-> ```
+Install the Claude Code plugin:
+
+```sh
+claude plugin marketplace add ikenox/kaiko
+claude plugin install kaiko@kaiko
+```
+
+Then:
 
 ```sh
 /kaiko [--base <ref>] [--worktree <path> | --branch <name>]      # in a Claude Code session

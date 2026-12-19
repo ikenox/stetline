@@ -31,14 +31,14 @@ Kaiko は、手元のマシンで動くレビューアプリです。diff を行
 
 Node.js 22.4 以降と git が必要です。
 
-> [!NOTE]
-> Kaiko はまだ npm に公開していません（[#13](https://github.com/ikenox/kaiko/issues/13)）。それまでは、プラグインをこのリポジトリの clone から入れてください。
->
-> ```sh
-> git clone https://github.com/ikenox/kaiko.git && cd kaiko && pnpm install
-> claude plugin marketplace add .
-> claude plugin install kaiko@kaiko
-> ```
+Claude Code のプラグインを入れる:
+
+```sh
+claude plugin marketplace add ikenox/kaiko
+claude plugin install kaiko@kaiko
+```
+
+使う:
 
 ```sh
 /kaiko [--base <ref>] [--worktree <path> | --branch <name>]      # Claude Code のセッションで
