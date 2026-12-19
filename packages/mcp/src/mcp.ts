@@ -100,7 +100,12 @@ export const serveMcp = async (transport: Transport, options: McpOptions): Promi
     for (let attempt = 0; ; attempt++) {
       try {
         const { startServer } = await loader.load();
-        const server = await startServer({ cwd: root, feedback, serve });
+        const server = await startServer({
+          cwd: root,
+          feedback,
+          serve,
+          openBrowser: options.openBrowser,
+        });
         try {
           await server.open(spec);
         } catch (error) {

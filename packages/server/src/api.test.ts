@@ -19,7 +19,7 @@ beforeEach(async () => {
   repo.setMainline(base);
   repo.git('checkout', '--quiet', '-b', 'feature');
   repo.commit('change', { 'a.ts': ['a1', 'A2', 'a3'] });
-  server = await startServer({ cwd: repo.dir });
+  server = await startServer({ openBrowser: () => undefined, cwd: repo.dir });
   api = createORPCClient(new RPCLink({ url: `${server.url}rpc` }));
   ({ revisions } = await api.review.get());
 });
@@ -91,7 +91,7 @@ describe('review API', () => {
     await api.review.mark({ revisions, file: 0, first: row, last: row, reviewed: true });
 
     await server.close();
-    server = await startServer({ cwd: repo.dir });
+    server = await startServer({ openBrowser: () => undefined, cwd: repo.dir });
     api = createORPCClient(new RPCLink({ url: `${server.url}rpc` }));
     expect((await api.review.file({ revisions, file: 0 })).rows[row]?.reviewed).toBe(true);
   });
@@ -201,6 +201,7 @@ describe('review API', () => {
     expect((await api.review.get()).target.kind).toBe('worktree');
     await server.close();
     server = await startServer({
+      openBrowser: () => undefined,
       cwd: repo.dir,
       spec: { base: 'nothing', target: { kind: 'worktree' } },
     });

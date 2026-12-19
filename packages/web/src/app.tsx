@@ -13,7 +13,7 @@ import {
 import { createStore, reconcile } from 'solid-js/store';
 
 import type { Failure, Result } from './api';
-import { api } from './api';
+import { api, openOutside } from './api';
 import { blockAt } from './block';
 import { CommentsPanel, isInDiff, openInList } from './comments-panel';
 import type { CommentRange } from './diff-view';
@@ -78,8 +78,11 @@ const PullRequestLink = (props: { readonly pullRequest: PullRequest }) => (
   <a
     class={`pull-request ${props.pullRequest.state}`}
     href={props.pullRequest.url}
-    target="_blank"
     rel="noopener noreferrer"
+    onClick={(event) => {
+      event.preventDefault();
+      openOutside(props.pullRequest.url);
+    }}
     aria-label={`Pull request #${props.pullRequest.number}, ${props.pullRequest.state}`}
     title={`${props.pullRequest.title} (${props.pullRequest.state})`}
   >

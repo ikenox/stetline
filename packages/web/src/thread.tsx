@@ -2,6 +2,7 @@ import type { Comment } from '@kaiko/api';
 import { createEffect, createSignal, For, Show } from 'solid-js';
 import type { JSX } from 'solid-js';
 
+import { openOutside } from './api';
 import { renderMarkdown } from './markdown';
 
 export type ThreadActions = {
@@ -61,7 +62,7 @@ export const placeOf = (comment: Comment): string => {
 
 /**
  * A comment's or a reply's text, rendered as Markdown (REQ-WEB-COMMENT-MARKDOWN). A link opens in
- * a new tab, so that following it does not leave the review.
+ * the user's default browser (REQ-WEB-LINK), so that following it does not leave the review.
  */
 const Body = (props: { readonly text: string }) => (
   <div
@@ -71,7 +72,7 @@ const Body = (props: { readonly text: string }) => (
       const link = event.target instanceof Element ? event.target.closest('a[href]') : null;
       if (link instanceof HTMLAnchorElement) {
         event.preventDefault();
-        window.open(link.href, '_blank', 'noopener,noreferrer');
+        openOutside(link.href);
       }
     }}
   />

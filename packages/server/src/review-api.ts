@@ -145,6 +145,8 @@ export type ReviewApiOptions = {
   readonly log?: (message: string) => void;
   /** Where the target's pull request is looked up (REQ-WEB-PULL-REQUEST); none when absent. */
   readonly pullRequests?: PullRequests;
+  /** Opens a URL in the user's default browser (REQ-SERVER-OPEN-LINK); nothing when absent. */
+  readonly openBrowser?: (url: string) => void;
 };
 
 /**
@@ -442,6 +444,11 @@ export const createReviewApi = (
         const reviewing = await loading(errors, loaded);
         await reviewing.markRead(input.reads);
         return view(reviewing);
+      }),
+    },
+    browser: {
+      open: os.browser.open.handler(({ input }) => {
+        options.openBrowser?.(input.url);
       }),
     },
     source: {

@@ -13,13 +13,18 @@ let browser: Browser;
 let repo: GitFixture;
 let server: KaikoServer;
 let page: Page;
+/** The URLs the app servers were asked to open in the default browser (REQ-WEB-LINK). */
+let opened: string[] = [];
+const record = (url: string): void => {
+  opened.push(url);
+};
 
 beforeAll(async () => {
   browser = await chromium.launch();
   // The first app server builds the Web UI when its source is newer than the build; start one
   // here so that each test starts from a quick load.
   const warm = new GitFixture();
-  const warmServer = await startServer({ cwd: warm.dir });
+  const warmServer = await startServer({ openBrowser: record, cwd: warm.dir });
   const warmPage = await browser.newPage();
   await warmPage.goto(warmServer.url);
   await warmPage.getByRole('button', { name: 'File tree' }).waitFor();
@@ -33,11 +38,12 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
+  opened = [];
   repo = new GitFixture();
   repo.setMainline(repo.commit('base', { 'a.ts': lines('a', 10) }));
   repo.git('checkout', '--quiet', '-b', 'feature');
   repo.commit('change', { 'a.ts': ['a1', 'A2', ...lines('a', 10).slice(2)], 'b.ts': ['b1'] });
-  server = await startServer({ cwd: repo.dir });
+  server = await startServer({ openBrowser: record, cwd: repo.dir });
   page = await browser.newPage();
   await page.goto(server.url);
   // The file tree starts closed; the tests use it to see each file's progress.
@@ -555,7 +561,7 @@ describe('Web UI', { timeout: 30_000 }, () => {
     await expect.poll(() => page.title()).toBe(`${folder} (detached HEAD) → origin/main · Kaiko`);
   });
 
-  test('REQ-WEB-PULL-REQUEST: links the pull request of the target and the base, without waiting for it', async () => {
+  test('REQ-WEB-PULL-REQUEST, REQ-WEB-LINK: links the pull request of the target and the base, without waiting for it', async () => {
     const pullRequest: PullRequest = {
       number: 12,
       title: 'Add b.ts',
@@ -570,6 +576,7 @@ describe('Web UI', { timeout: 30_000 }, () => {
     repo.git('remote', 'add', 'origin', 'https://example.com/origin.git');
     repo.git('branch', '--quiet', 'other', 'HEAD~1');
     server = await startServer({
+      openBrowser: record,
       cwd: repo.dir,
       pullRequests: {
         find: (head, base) => {
@@ -589,9 +596,14 @@ describe('Web UI', { timeout: 30_000 }, () => {
     await expect(link.textContent()).resolves.toBe('#12');
     await expect(link.locator('svg').count()).resolves.toBe(1);
     await expect(link.getAttribute('href')).resolves.toBe(pullRequest.url);
-    await expect(link.getAttribute('target')).resolves.toBe('_blank');
     await expect(link.getAttribute('title')).resolves.toBe('Add b.ts (open)');
     expect(asked).toEqual(['feature..main']);
+    // Opened in the default browser, not in the page.
+    const shown = page.url();
+    await link.click();
+    await expect.poll(() => opened).toEqual([pullRequest.url]);
+    expect(page.url()).toBe(shown);
+    expect(page.context().pages()).toHaveLength(1);
 
     // A base that is not a branch has none, nor one that cannot be looked up.
     await server.open({ base: 'HEAD~1', target: { kind: 'worktree' } });
@@ -723,7 +735,7 @@ describe('Web UI', { timeout: 30_000 }, () => {
     ]);
   });
 
-  test('REQ-WEB-COMMENT-MARKDOWN: shows comments and replies as Markdown, and HTML as text', async () => {
+  test('REQ-WEB-COMMENT-MARKDOWN, REQ-WEB-LINK: shows comments and replies as Markdown, and HTML as text', async () => {
     const id = await writeComment(
       row('add', 'A2'),
       'Use **bold** and `code`\non two lines\n\n- one\n- two\n\n<b onclick="x">raw</b>',
@@ -744,19 +756,12 @@ describe('Web UI', { timeout: 30_000 }, () => {
     expect(await server.reply(id, 'See [the docs](https://example.com/docs).')).toBe(true);
     const link = thread.locator('.message.agent .markdown a', { hasText: 'the docs' });
     await expect(link.getAttribute('href')).resolves.toBe('https://example.com/docs');
-    // Opened in a new tab, recorded here rather than loaded.
-    await page.evaluate(() => {
-      const opened: string[] = [];
-      window.open = (...args: (string | URL | undefined)[]) => {
-        opened.push(args.map(String).join(' '));
-        document.body.dataset['opened'] = opened.join('\n');
-        return null;
-      };
-    });
+    // Opened in the default browser, not in the page.
+    const shown = page.url();
     await link.click();
-    await expect(page.locator('body').getAttribute('data-opened')).resolves.toBe(
-      'https://example.com/docs _blank noopener,noreferrer',
-    );
+    await expect.poll(() => opened).toEqual(['https://example.com/docs']);
+    expect(page.url()).toBe(shown);
+    expect(page.context().pages()).toHaveLength(1);
   });
 
   test('REQ-WEB-COMMENT-RESOLVE: takes a resolved thread out of the diff, to the comment list, where it is unresolved', async () => {

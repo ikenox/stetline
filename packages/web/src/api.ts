@@ -12,6 +12,14 @@ export const api = createSafeClient<ApiClient>(
   createORPCClient(new RPCLink({ url: new URL('rpc', window.location.href).href })),
 );
 
+/**
+ * Opens a page outside Kaiko in the user's default browser, whatever browser shows the Web UI
+ * (REQ-WEB-LINK): the app server opens it, as a page cannot open another browser.
+ */
+export const openOutside = (url: string): void => {
+  void api.browser.open({ url });
+};
+
 /** An error the contract declares, of any call. */
 export type ApiError = Extract<InferClientErrorUnion<ApiClient>, ORPCError<string, unknown>>;
 

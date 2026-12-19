@@ -74,6 +74,11 @@ export type ServerOptions = {
    * the GitHub CLI (`gh`).
    */
   readonly pullRequests?: PullRequests;
+  /**
+   * Opens a URL in the user's default browser, for a link the Web UI follows
+   * (REQ-SERVER-OPEN-LINK). Always given, so that a server started by a test opens none.
+   */
+  readonly openBrowser: (url: string) => void;
 };
 
 /** A token: a path segment of letters, digits and hyphens, long enough not to be guessed. */
@@ -145,6 +150,7 @@ export const startServer = async (options: ServerOptions): Promise<KaikoServer> 
           }),
       log,
       pullRequests: options.pullRequests ?? new GhPullRequests(nodeCommandRunner, options.cwd),
+      openBrowser: options.openBrowser,
     },
   );
   const rpc = new RPCHandler(api.router);

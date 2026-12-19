@@ -297,6 +297,13 @@ export const contract = {
       )
       .output(review),
   },
+  browser: {
+    /**
+     * Opens a page outside Kaiko in the user's default browser, whatever browser shows the Web UI
+     * (REQ-SERVER-OPEN-LINK). Only `http:` and `https:` URLs.
+     */
+    open: oc.input(z.object({ url: z.url({ protocol: /^https?$/ }) })),
+  },
   source: {
     /**
      * Lines `1 ..= lines` of the file at `path` of `revision`. The same input always returns the
