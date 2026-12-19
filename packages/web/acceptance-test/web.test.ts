@@ -586,10 +586,11 @@ describe('Web UI', { timeout: 30_000 }, () => {
 
     answer.resolve([pullRequest]);
     await expect.poll(() => link.getAttribute('aria-label')).toBe('Pull request #12, open');
-    await expect(link.textContent()).resolves.toBe('#12open');
+    await expect(link.textContent()).resolves.toBe('#12');
+    await expect(link.locator('svg').count()).resolves.toBe(1);
     await expect(link.getAttribute('href')).resolves.toBe(pullRequest.url);
     await expect(link.getAttribute('target')).resolves.toBe('_blank');
-    await expect(link.getAttribute('title')).resolves.toBe('Add b.ts');
+    await expect(link.getAttribute('title')).resolves.toBe('Add b.ts (open)');
     expect(asked).toEqual(['feature..main']);
 
     // A base that is not a branch has none, nor one that cannot be looked up.

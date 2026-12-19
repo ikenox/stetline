@@ -304,8 +304,10 @@ button {
   display: flex;
   min-width: 0;
 }
-/* A long path loses its start rather than its end, which names the working tree. */
+/* A long path loses its start rather than its end, which names the working tree. It gives up its
+   room before the branch does. */
 .toolbar .worktree .path {
+  flex-shrink: 10000;
   overflow: hidden;
   text-overflow: ellipsis;
   direction: rtl;
@@ -318,7 +320,12 @@ button {
   white-space: pre;
 }
 .toolbar .worktree .branch {
-  flex-shrink: 0;
+  /* Once the path has no room left, a long branch loses its end rather than running over the base
+     and the pull request after it; it is whole in the tooltip. */
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: var(--fg);
 }
 .toolbar .worktree .commit {
@@ -339,27 +346,31 @@ button {
   color: var(--muted);
   font-family: var(--sans-font);
 }
-/* The target's pull request, after the base: `feature → origin/main #123 open`, in the colors
-   GitHub gives its states. */
+/* The target's pull request, after the base: `feature → origin/main ⑂#123`, its icon and number in
+   the color GitHub gives its state. */
 .toolbar .pull-request {
+  display: inline-flex;
   flex-shrink: 0;
-  color: var(--accent);
+  align-items: center;
+  gap: 4px;
+  align-self: center;
   text-decoration: none;
 }
 .toolbar .pull-request:hover {
   text-decoration: underline;
 }
-.toolbar .pull-request .state {
-  margin-left: 6px;
-  font-family: var(--sans-font);
+.toolbar .pull-request svg {
+  width: 14px;
+  height: 14px;
+  fill: currentColor;
 }
-.toolbar .pull-request.open .state {
+.toolbar .pull-request.open {
   color: var(--additions);
 }
-.toolbar .pull-request.merged .state {
+.toolbar .pull-request.merged {
   color: var(--agent);
 }
-.toolbar .pull-request.closed .state {
+.toolbar .pull-request.closed {
   color: var(--deletions);
 }
 .error {

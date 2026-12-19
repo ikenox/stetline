@@ -22,7 +22,7 @@
 - **REQ-WEB-WORKTREE**: 作業ツリーの target では、その作業ツリーのパスと、そこでチェックアウトしているブランチ（detached HEAD ならその旨）を表示する。ブランチの target では、リポジトリのパスと、ブランチ名と、先端のコミット SHA を表示する。
 - **REQ-WEB-TITLE**: ページのタイトルは、target と base を `feature → origin/main · Kaiko` の形で出す。target はブランチ名、detached HEAD の作業ツリーではそのフォルダ名に `(detached HEAD)` を添えたもの。タブが狭いと末尾が切れるので、どの対象かを先に置く。いくつもの対象を開いていても、タブで見分けられるようにするため。
 - **REQ-WEB-BASE**: ツールバーに base を表示する。指定した名前を出し、省略したときは mainline の名前を出す。
-- **REQ-WEB-PULL-REQUEST**: ツールバーの base の後ろに、target と base に対応する GitHub の PR（REQ-APP-PULL-REQUEST）へのリンクを、番号（`#123`）と状態（open・merged・closed）で出す。PR のタイトルはツールチップで見られ、リンクは別のタブで開く。PR は利用者の GitHub CLI（`gh`）で調べ、PR がないとき、調べられないとき（`gh` がない、ログインしていない、リポジトリが GitHub にない）は何も出さない。PR を調べ終えるのを待たずに diff を表示する。
+- **REQ-WEB-PULL-REQUEST**: ツールバーの base の後ろに、target と base に対応する GitHub の PR（REQ-APP-PULL-REQUEST）へのリンクを、番号（`#123`）で出す。状態（open・merged・closed）は、GitHub と同じアイコンと色で表す。PR のタイトルと状態はツールチップで見られ、リンクは別のタブで開く。PR は利用者の GitHub CLI（`gh`）で調べ、PR がないとき、調べられないとき（`gh` がない、ログインしていない、リポジトリが GitHub にない）は何も出さない。PR を調べ終えるのを待たずに diff を表示する。
 - **REQ-WEB-RENAME**: 移動・改名したファイル（REQ-GIT-RENAME）は、ファイルヘッダとファイル一覧に、移動元と移動先のパスを、移動元から移動先への矢印でつないで出す。中身の変わらない移動のように、表示する行のないファイルは、空の diff の代わりに、そうである旨（中身の変わらない移動、バイナリ、モードだけの変更）を出す。変更行がないので、レビューの進捗とレビューし終えた数（REQ-WEB-FOOTER）には入らない。
 - **REQ-WEB-MODE**: ファイルのモード（実行権限など）が変わったファイルは、ファイルヘッダに変更前と変更後のモード（`100644 → 100755`）を出す。中身も変わったファイルにも出す。行の差分には出ないので、見落とさないようにするため。
 - **REQ-WEB-GENERATED**: 生成されたファイル（REQ-APP-GENERATED）は、ファイルヘッダとファイル一覧に `Generated` と出し、diff の本文の代わりに、表示を省いている旨と、diff を表示する操作を出す。diff はその操作をするまで読み込まない。人が読まなくてよい大きな diff が、ほかのファイルを読む邪魔にならないようにするため。コメントの一覧（REQ-WEB-COMMENT-LIST）からそのファイルのスレッドへ移るときは、diff を表示する（REQ-WEB-COMMENT-JUMP）。
