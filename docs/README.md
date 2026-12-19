@@ -4,6 +4,13 @@ Kaiko は、diff を行単位でレビュー済みにしながら少しずつ消
 
 このディレクトリは、全体の設計と、その理由を書く。開発の手順も置く（[development.md](development.md)）。
 
+## 目的
+
+- diff を **ブロック（空行で区切った行のまとまり）・ハンク・ファイル単位** でレビュー済みにして少しずつ消化できるようにし、差分が更新されたときは **変わった行だけ** 未レビューに戻す。レビュー済みかどうかは行ごとに持つ。
+- レビュー対象は、手元の git リポジトリの **ブランチの変更・コミット範囲・未コミットの変更**（エージェントがセッションで書いた変更など）。
+- diff の行にコメントを付けて、すぐに **エージェントのセッションにフィードバック** し、エージェントの返信とともにスレッドとして解決まで追えるようにする。
+- 将来の展望は [vision.md](vision.md)。要件（各パッケージの `REQUIREMENTS.md`）は、いま作る範囲だけを書く。
+
 ## 構成
 
 | 場所                               | 内容                                                                                                                                   |
@@ -12,7 +19,6 @@ Kaiko は、diff を行単位でレビュー済みにしながら少しずつ消
 | [principles.md](principles.md)     | 設計とテストの原則。すべての判断に優先する                                                                                             |
 | [glossary.md](glossary.md)         | 用語                                                                                                                                   |
 | [architecture.md](architecture.md) | 全体像と、それを成り立たせる制約                                                                                                       |
-| [requirements.md](requirements.md) | 全体の要件（`REQ-SYSTEM-`）。コンポーネントを組み合わせて初めて成り立つもの                                                            |
 | [development.md](development.md)   | 開発の手順。Kaiko で Kaiko をレビューしながら開発する流れ、テストと各部分の動かし方                                                    |
 | `packages/<名前>/REQUIREMENTS.md`  | そのコンポーネントの要件                                                                                                               |
 | `packages/<名前>/docs/`            | そのコンポーネントの、コードから読み取れない理論（今は lineage の [line-identity.md](../packages/lineage/docs/line-identity.md) だけ） |
@@ -22,13 +28,14 @@ Kaiko は、diff を行単位でレビュー済みにしながら少しずつ消
 ID は要件にだけ振る。要件には、利用者（人と、Kaiko を使うエージェント）から見える結果だけを書く。それを実現する仕組み（コンポーネントの間のやりとり、時間の設定など）は要件にせず、コードと、判断の理由はコミットや PR に残す。
 
 - 書式は `REQ-<コンポーネント>-<意味を表す大文字の英単語をハイフンでつないだもの>`。例: `REQ-WEB-CLICK`。
-- コンポーネントの部分は、要件を書いた場所で決まる（`docs/requirements.md` は `SYSTEM`、各パッケージの `REQUIREMENTS.md` はそのコンポーネント）。
+- コンポーネントの部分は、要件を書いたパッケージで決まる。
+- いくつかのコンポーネントを組み合わせて初めて成り立つ要件も、それを成り立たせる責任を持つコンポーネントの要件にする。全体の要件を集めた場所は作らない。
 - 要件は、`- **REQ-...**:` で始まる行か、表の先頭の列に書く。
 - ID は一度振ったら変えない。章の並びや番号に依存させない。
 - 要件を廃止したときは、ID を再利用しない。
 - テストは、検証する ID をテスト名の先頭に含める。例: `test('REQ-WEB-CLICK: toggles a line on click and a range on shift-click', ...)`。テストの分担は [テストの原則](principles.md#テストの原則)。
 - 1つのテストで複数の要件を検証するときは、`test('REQ-GIT-RENAME, REQ-APP-UPDATE-RENAME: ...')` のように、カンマと空白で区切って並べる。
-- まだ実装していない要件は、ID の直後に `（未実装）` と書き（`- **REQ-WEB-LAYOUT**（未実装）: ...`、表では `| REQ-WEB-LAYOUT（未実装） |`）、実装するパッケージの `acceptance-test/` に `test.todo('REQ-...: ...')` を置く。要件を読むだけで、できていないことがわかるようにするため。実装したら印を外す。
+- まだ実装していない要件は、ID の直後に `（未実装）` と書き（`- **REQ-WEB-LAYOUT**（未実装）: ...`、表では `| REQ-WEB-LAYOUT（未実装） |`）、実装するパッケージの `acceptance-test/` に `test.todo('REQ-...: ...')` を置く（claude-plugin のテストを動かす `claude plugin test` には `test.todo` がないので、claude-plugin の要件の `test.todo` は `packages/cli/acceptance-test/` に置く）。要件を読むだけで、できていないことがわかるようにするため。実装したら印を外す。
 - `pnpm check` が、要件とテストの対応を検査する（`scripts/check-requirements.ts`）。`acceptance-test/` に要件のテストのない要件、`test.todo` しかないのに `（未実装）` の印のない要件と、要件のテストがあるのに印の残った要件、要件にない ID を参照するテスト（要件から消したもののテストを含む）、二重に定義した ID、置き場所とコンポーネントが合わない ID があれば失敗する。まだ `package.json` のないパッケージの要件は、テストがなくてもよい。
 
 ## 書き方の規則

@@ -9,7 +9,6 @@ export type Source = {
 };
 
 export const SOURCES: readonly Source[] = [
-  { file: 'docs/requirements.md', components: ['SYSTEM'], owner: 'packages/cli' },
   {
     file: 'packages/application/REQUIREMENTS.md',
     components: ['APP'],
