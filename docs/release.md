@@ -1,30 +1,30 @@
-# リリース
+# Releasing
 
-kaiko プラグインは npm のパッケージ `@kaiko-review/kaiko` として配る。マーケットプレイス（`.claude-plugin/marketplace.json`）はこのリポジトリに置き、`kaiko` のエントリがそのパッケージを指す。パッケージは `pnpm build:package`（`scripts/build-package.ts`）が `dist/package` に作る。
+The kaiko plugin is distributed as the npm package `@kaiko-review/kaiko`. The marketplace (`.claude-plugin/marketplace.json`) stays in this repository, and its `kaiko` entry points to that package. `pnpm build:package` (`scripts/build-package.ts`) builds the package into `dist/package`.
 
-## パッケージが満たすこと
+## What the package keeps to
 
-- **依存を持たない。** CLI と MCP サーバーは依存ごと1つにバンドルする。Claude Code はプラグインの依存を利用者の手元でインストールできるが、そのときに公開された依存の新しい版を取り込まないよう、依存はビルドした時点の lockfile のものに固める。
-- **ソースを持たない。** Web UI はビルドしたものを入れる。アプリサーバーはソースのない Web UI をビルドし直さず、そのまま配る。そのため公開したパッケージでは `--dev` は使えない（Vite も入れない）。
+- **It has no dependencies.** The CLI and the MCP server are bundled into it with their dependencies. Claude Code could install a plugin's dependencies on the user's machine, but then a newer version of a dependency, published after the release, could come in; bundled, the dependencies are the ones the lockfile had when the package was built.
+- **It has no source.** The Web UI goes in built. The app server serves a Web UI that has no source as it is, without building it again. So `--dev` does not work with the published package (Vite is not in it either).
 
-## バージョン
+## Version
 
-バージョンは `packages/claude-plugin/.claude-plugin/plugin.json` の `version` だけで持ち、パッケージのバージョンもそこから取る。Claude Code はこの値でプラグインの更新を判定するので、上げないかぎり利用者には届かない。marketplace.json のエントリには `version` を書かない（両方にあると `plugin.json` が黙って優先される）。
+The version lives only in `version` of `packages/claude-plugin/.claude-plugin/plugin.json`, and the package takes its version from there. Claude Code decides whether a plugin has an update by this value, so a release does not reach users until it goes up. The marketplace entry has no `version` (with both, `plugin.json` silently wins).
 
-## リリースの手順
+## How to release
 
-1. `plugin.json` の `version` を上げて main にマージする。
-2. main で、そのバージョンのタグ（`kaiko--v<version>`）を作って push する。
+1. Raise `version` in `plugin.json` and merge it into main.
+2. On main, make the tag of that version (`kaiko--v<version>`) and push it.
 
    ```sh
    claude plugin tag packages/claude-plugin --push
    ```
 
-3. タグの push で `.github/workflows/release.yaml` が、チェックとテストのあとパッケージを作って npm に publish する。npm へは trusted publishing（OIDC）で publish するので、リポジトリにトークンは置かない。
+3. The pushed tag runs `.github/workflows/release.yaml`, which runs the checks and tests, builds the package, and publishes it to npm. It publishes through trusted publishing (OIDC), so the repository holds no token.
 
-## 最初の publish と npm の設定
+## The first publish, and npm's settings
 
-trusted publishing は、npm にパッケージがあるときにしか設定できない。最初の1回だけ手元から publish する。
+Trusted publishing can be set up only for a package that is on npm. Publish once from your machine, the first time only.
 
 ```sh
 pnpm build:package
@@ -32,7 +32,7 @@ cd dist/package
 npm publish
 ```
 
-そのあと npmjs.com の `@kaiko-review/kaiko` の Settings で次を設定する。
+Then, in the Settings of `@kaiko-review/kaiko` on npmjs.com:
 
-- Trusted Publisher: GitHub Actions、リポジトリ `ikenox/kaiko`、workflow `release.yaml`、environment `npm`。
-- Publishing access: 「Require two-factor authentication and disallow tokens」。trusted publishing でしか publish できないようにする。
+- Trusted Publisher: GitHub Actions, repository `ikenox/kaiko`, workflow `release.yaml`, environment `npm`.
+- Publishing access: "Require two-factor authentication and disallow tokens", so that only trusted publishing can publish.
