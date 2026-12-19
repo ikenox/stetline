@@ -1,3 +1,4 @@
+import { gitCommand } from '@kaiko/git';
 import { FeedbackQueue } from '@kaiko/server';
 import type { KaikoServer, ServeOptions, TargetSpec } from '@kaiko/server';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
@@ -40,8 +41,10 @@ const addressOf = (url: string): ServeOptions => {
 
 const sleep = (ms: number) => new Promise((resolveSleep) => setTimeout(resolveSleep, ms));
 
-const git = async (cwd: string, ...args: string[]): Promise<string> =>
-  (await promisify(execFile)('git', args, { cwd })).stdout.trim();
+const git = async (cwd: string, ...args: string[]): Promise<string> => {
+  const [command = 'git', ...rest] = gitCommand(args);
+  return (await promisify(execFile)(command, rest, { cwd })).stdout.trim();
+};
 
 /** The top-level directory of the working tree that contains `cwd`. */
 const worktreeRoot = (cwd: string): Promise<string> => git(cwd, 'rev-parse', '--show-toplevel');

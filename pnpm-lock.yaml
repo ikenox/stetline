@@ -167,6 +167,9 @@ importers:
 
   packages/mcp:
     dependencies:
+      '@kaiko/git':
+        specifier: workspace:*
+        version: link:../git
       '@kaiko/server':
         specifier: workspace:*
         version: link:../server
@@ -180,9 +183,6 @@ importers:
       '@kaiko/api':
         specifier: workspace:*
         version: link:../api
-      '@kaiko/git':
-        specifier: workspace:*
-        version: link:../git
       '@orpc/client':
         specifier: ^1.17.0
         version: 1.17.0

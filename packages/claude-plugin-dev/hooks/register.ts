@@ -18,6 +18,18 @@ const PLUGIN = 'packages/claude-plugin';
 const INSTALLED = `${PLUGIN}/node_modules/.bin/tsx`;
 /** The name of the link in the mods folder; also the plugin's own name. */
 const LINK = 'kaiko';
+/**
+ * Options for git, so that what the working directory holds or configures cannot have git run a
+ * program: the same as GIT_SAFETY_OPTIONS of @kaiko/git, which this mod does not import.
+ */
+const GIT_SAFETY_OPTIONS = [
+  '-c',
+  'safe.bareRepository=explicit',
+  '-c',
+  'core.fsmonitor=false',
+  '-c',
+  'core.hooksPath=/dev/null',
+] as const;
 
 const USAGE = [
   '/kaiko-dev attach   run the kaiko plugin of the working tree in this session',
@@ -41,7 +53,9 @@ const modsFolder = async ($: EngineInterface): Promise<string> => {
 
 const attach = async ($: EngineInterface): Promise<string> => {
   const cwd = await $.session.cwd();
-  const top = await $.process.run(['git', 'rev-parse', '--show-toplevel'], { cwd });
+  const top = await $.process.run(['git', ...GIT_SAFETY_OPTIONS, 'rev-parse', '--show-toplevel'], {
+    cwd,
+  });
   if (top.exitCode !== 0) {
     return `kaiko-dev: ${cwd} is not in a git working tree.`;
   }

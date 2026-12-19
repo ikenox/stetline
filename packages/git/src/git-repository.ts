@@ -22,6 +22,28 @@ export class MainlineUnknownError extends Error {
 }
 
 /**
+ * Options every git that Kaiko starts takes, so that what a repository holds or configures cannot
+ * have git run a program: no hooks, no file system monitor, and no bare repository found by
+ * looking up from the working directory, which a committed directory shaped like one would be (a
+ * bare repository named by `GIT_DIR` or `--git-dir` is still used).
+ */
+export const GIT_SAFETY_OPTIONS = [
+  '-c',
+  'safe.bareRepository=explicit',
+  '-c',
+  'core.fsmonitor=false',
+  '-c',
+  'core.hooksPath=/dev/null',
+] as const;
+
+/** The command line that runs git with `args`, with the options every git Kaiko starts takes. */
+export const gitCommand = (args: readonly string[]): readonly string[] => [
+  'git',
+  ...GIT_SAFETY_OPTIONS,
+  ...args,
+];
+
+/**
  * Options that make `git diff` output the same regardless of the user's configuration: `a/` and
  * `b/` prefixes, no colors or external tools, rename detection, unquoted UTF-8 paths, paths
  * relative to the repository root, and the full names of the sides' blobs.
@@ -113,8 +135,7 @@ export class GitRepository implements LocalRepository {
 
   /**
    * The paths among `paths` (from the working tree's root) that the repository ignores, or whose
-   * contents git does not track: inside a submodule, or beyond a symbolic link. Run without the
-   * repository's file system monitor (`core.fsmonitor`), which is not needed to tell.
+   * contents git does not track: inside a submodule, or beyond a symbolic link.
    */
   async ignored(paths: readonly string[]): Promise<ReadonlySet<string>> {
     if (paths.length === 0) {
@@ -122,10 +143,10 @@ export class GitRepository implements LocalRepository {
     }
     // Paths are read and written unquoted, separated by NUL (`-z --stdin`), and from `./`, so
     // that a name like `:(top)x` is not read as pathspec magic. Exit code 1: none ignored.
-    const result = await this.#run(
-      ['-c', 'core.fsmonitor=false', 'check-ignore', '-z', '--stdin'],
-      { cwd: await this.root(), stdin: paths.map((path) => `./${path}\0`).join('') },
-    );
+    const result = await this.#run(['check-ignore', '-z', '--stdin'], {
+      cwd: await this.root(),
+      stdin: paths.map((path) => `./${path}\0`).join(''),
+    });
     if (result.exitCode === 0 || result.exitCode === 1) {
       return new Set(
         result.stdout
@@ -289,8 +310,11 @@ export class GitRepository implements LocalRepository {
 
   /**
    * Writes the working tree as a tree object through an index of its own, so the person's index,
-   * branches and files stay untouched. Snapshots are taken one at a time, since they share that
-   * index; when another process holds its lock, the snapshot waits for it a little.
+   * branches and files stay untouched. That index starts from HEAD, so that `git add --all` keeps
+   * the files HEAD has though `.gitignore` matches them, as git does, while leaving out the
+   * untracked files it matches; with no commit yet, it starts empty. Snapshots are taken one at a
+   * time, since they share that index; when another process holds its lock, the snapshot waits
+   * for it a little.
    */
   snapshot(): Promise<string> {
     const taken = this.#snapshotting.then(() => this.#snapshot());
@@ -300,6 +324,13 @@ export class GitRepository implements LocalRepository {
 
   async #snapshot(): Promise<string> {
     const options = await this.#kaikoIndex();
+    const head = await this.#run(['rev-parse', '--verify', '--quiet', 'HEAD^{commit}']);
+    // `--reset` keeps the stats of the files whose contents match HEAD's, so that `git add --all`
+    // reads only the files that differ, and replaces the others whatever the working tree holds.
+    await this.#gitWaitingForIndex(
+      head.exitCode === 0 ? ['read-tree', '--reset', head.stdout.trim()] : ['read-tree', '--empty'],
+      options,
+    );
     await this.#gitWaitingForIndex(['add', '--all', '--', '.'], options);
     return (await this.#gitWaitingForIndex(['write-tree'], options)).trim();
   }
@@ -318,8 +349,7 @@ export class GitRepository implements LocalRepository {
   /**
    * Whether a snapshot taken now would differ from the snapshot `tree`, found without writing any
    * object: Kaiko's own index is set to `tree` (if another snapshot left it elsewhere), its file
-   * stats refreshed, and asked what `git add --all` would change. Run without the repository's
-   * file system monitor (`core.fsmonitor`), as it runs on each change, unasked.
+   * stats refreshed, and asked what `git add --all` would change.
    */
   snapshotDiffers(tree: string): Promise<boolean> {
     const told = this.#snapshotting.then(() => this.#snapshotDiffers(tree));
@@ -329,17 +359,13 @@ export class GitRepository implements LocalRepository {
 
   async #snapshotDiffers(tree: string): Promise<boolean> {
     const options = await this.#kaikoIndex();
-    const git = (args: readonly string[]) =>
-      this.#gitWaitingForIndex(['-c', 'core.fsmonitor=false', ...args], options);
+    const git = (args: readonly string[]) => this.#gitWaitingForIndex(args, options);
     if ((await git(['write-tree'])).trim() !== tree) {
       await git(['read-tree', tree]);
     }
     // Exit code 1 says that some files differ; the stats of the others are refreshed all the same,
     // so that the next look reads only what changed.
-    const refreshed = await this.#run(
-      ['-c', 'core.fsmonitor=false', 'update-index', '-q', '--refresh'],
-      options,
-    );
+    const refreshed = await this.#run(['update-index', '-q', '--refresh'], options);
     if (refreshed.exitCode !== 0 && refreshed.exitCode !== 1) {
       throw new GitCommandError(`git update-index --refresh failed: ${refreshed.stderr.trim()}`);
     }
@@ -455,6 +481,6 @@ export class GitRepository implements LocalRepository {
   }
 
   #run(args: readonly string[], options: CommandOptions = {}): Promise<CommandResult> {
-    return this.#runner.run(['git', ...args], { ...options, cwd: options.cwd ?? this.#cwd });
+    return this.#runner.run(gitCommand(args), { ...options, cwd: options.cwd ?? this.#cwd });
   }
 }
