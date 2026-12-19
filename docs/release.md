@@ -15,16 +15,20 @@ Kaiko is published to npm as two packages, both from the `kaiko-review` organiza
 
 ## Version
 
-Both packages take the version in `version` of `packages/claude-plugin/.claude-plugin/plugin.json`, and it lives nowhere else. Claude Code decides whether a plugin has an update by this value, so a release does not reach users until it goes up. The marketplace entry has no `version` (with both, `plugin.json` silently wins).
+A release covers the whole repository, so its version is the repository's: `version` in the root `package.json`, and nowhere else. `pnpm build:packages` writes it into both packages and into the published plugin's `plugin.json`. Claude Code decides whether a plugin has an update by that `plugin.json` version, so a release does not reach users until it goes up.
+
+The repository's own `plugin.json` has no version: Claude Code reads it only when Kaiko is developed, and then takes the commit as the version. The marketplace entry has no `version` either (with both, `plugin.json` silently wins).
 
 ## How to release
 
-1. Raise `version` in `plugin.json` and merge it into main.
-2. On main, make the tag of that version (`kaiko--v<version>`) and push it.
+1. Raise `version` in the root `package.json` and merge it into main.
+2. On main, pulled, tag that version and push the tag:
 
    ```sh
-   claude plugin tag packages/claude-plugin --push
+   pnpm release:tag
    ```
+
+   It tags `v<version>` (`scripts/release-tag.ts`), and refuses unless the commit is the tip of `origin/main`, nothing is left uncommitted, and the version has no tag yet.
 
 3. The pushed tag runs `.github/workflows/release.yaml`, which runs the checks and tests, builds the packages, and stages both on npm (`npm stage publish`). It uploads through trusted publishing (OIDC), so the repository holds no token.
 4. Approve both staged versions, with 2FA: on npmjs.com, in each package's "Staged Packages" tab, or with `npm stage list` and `npm stage approve <stage-id>` (npm 11.15.0 or later). Only then do they become `latest`. The workflow cannot approve, so whoever takes over CI or GitHub still cannot publish a version on their own.

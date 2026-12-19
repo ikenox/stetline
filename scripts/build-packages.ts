@@ -2,7 +2,7 @@
 // - cli: the CLI (`kaiko`, `kaiko mcp`) with all its dependencies bundled, and the built Web UI;
 // - claude-plugin: the kaiko plugin for Claude Code, with the same bundle and Web UI in it.
 // Neither has dependencies, so that installing one fetches nothing else. Both take the version of
-// the kaiko plugin, from its plugin.json.
+// the repository, from the root package.json, which is also written into the plugin's plugin.json.
 //
 //   node scripts/build-packages.ts
 
@@ -37,10 +37,14 @@ const writeJson = (path: string, value: unknown) => {
   writeFileSync(path, `${JSON.stringify(value, null, 2)}\n`);
 };
 
+const { version } = readJson(join(ROOT, 'package.json'));
+if (typeof version !== 'string') {
+  throw new Error('the root package.json has no version');
+}
 const manifest = readJson(join(PLUGIN, '.claude-plugin/plugin.json'));
-const { version, description } = manifest;
-if (typeof version !== 'string' || typeof description !== 'string') {
-  throw new Error('plugin.json has no version or description');
+const { description } = manifest;
+if (typeof description !== 'string') {
+  throw new Error('plugin.json has no description');
 }
 const cli = readJson(join(ROOT, 'packages/cli/package.json'));
 
@@ -142,7 +146,8 @@ claude plugin install kaiko --marketplace ikenox/kaiko
 Then \`/kaiko\` opens the review screen. See https://github.com/ikenox/kaiko.
 `,
 );
-writeJson(join(plugin, '.claude-plugin/plugin.json'), manifest);
+// Claude Code tells an update of the plugin by this version.
+writeJson(join(plugin, '.claude-plugin/plugin.json'), { ...manifest, version });
 cpSync(join(PLUGIN, 'hooks'), join(plugin, 'hooks'), { recursive: true });
 writeJson(join(plugin, '.mcp.json'), {
   mcpServers: { kaiko: { command: 'node', args: ['${CLAUDE_PLUGIN_ROOT}/dist/cli.js', 'mcp'] } },
