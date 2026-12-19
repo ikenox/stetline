@@ -5,7 +5,7 @@
   "plugins": [
     {
       "name": "kaiko",
-      "source": "./packages/claude-plugin",
+      "source": { "source": "npm", "package": "@kaiko-review/claude-plugin" },
       "description": "Review a diff line by line, and get the review comments into this session."
     },
     {
