@@ -6,6 +6,23 @@ Kaiko is a review app that runs on your machine. You work through a diff line by
 
 It is built for reviewing changes an agent writes, while it is still writing them: review the uncommitted changes, comment on a few lines, let the agent fix them, and when the diff changes, only the lines that changed come back as unreviewed.
 
+## Where you can use it
+
+| Where                         | How                              | What you get                                                                                  |
+| ----------------------------- | -------------------------------- | --------------------------------------------------------------------------------------------- |
+| Claude Code in the terminal   | The Claude Code plugin: `/kaiko` | The review opens in your default browser, and your comments arrive in the session as prompts. |
+| Claude desktop (the Code tab) | The same plugin: `/kaiko`        | The review opens in the browser pane beside the session, and your comments arrive in it.      |
+| Your terminal, with no agent  | The command line: `npx kaiko`    | The review opens in your default browser. Line-by-line review state works the same.           |
+| Other agents and MCP clients  | The MCP server: `npx kaiko mcp`  | The agent opens the review, waits for your comments, and replies to them, through MCP tools.  |
+
+Some ways to use it:
+
+- **Review an agent's work while it is still working.** Ask Claude to build something, run `/kaiko`, and read the uncommitted changes as they come in. Comment on a line and Claude gets it at once, even mid-turn, fixes it, and replies in the thread. Next time you look, only the lines Claude changed since are unreviewed.
+- **Work through a large change over several sittings.** Run `npx kaiko --branch <name>` on your own branch, or a teammate's branch after `git fetch` (for example `--branch origin/feature`). Mark what you have read and stop whenever you like. When new commits come in, only the lines they changed need another look.
+- **Check your own branch before you open a PR.** Run `npx kaiko` in the working tree and go through the whole diff against main, uncommitted changes included, until every file is reviewed.
+
+With `npx kaiko` alone, no agent is connected, so comments are not sent anywhere.
+
 ## Features
 
 ### Review line by line, and keep what you have reviewed
