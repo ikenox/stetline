@@ -1,28 +1,72 @@
 # Kaiko
 
-diff を行単位でレビュー済みにしながら少しずつ消化していくための、ローカルで動くレビューアプリ。
+English | [日本語](README.ja.md)
 
-開発中。要件・設計は [docs/](docs/README.md) を参照。
+Kaiko is a review app that runs on your machine. You work through a diff line by line, marking lines as reviewed as you go. The comments you write on lines go straight into your coding agent's session (such as Claude Code) as soon as you write them, with no copying and pasting.
 
-## 開発
+## Where you can use it
 
-開発の手順（Kaiko で Kaiko をレビューしながら開発する流れ、テスト、各部分の動かし方）は [docs/development.md](docs/development.md)。
+| Where                          | How                   | The review opens in                            |
+| ------------------------------ | --------------------- | ---------------------------------------------- |
+| Claude Code (terminal)         | The plugin's `/kaiko` | Your default browser                           |
+| The Code tab of Claude desktop | The plugin's `/kaiko` | The app's built-in browser, beside the session |
+| Your terminal, with no agent   | `npx kaiko`           | Your default browser                           |
+| Other agents and MCP clients   | `npx kaiko mcp`       | Your default browser                           |
+
+Some ways to use it:
+
+- Review the changes Claude is writing with `/kaiko`, and comment on lines for Claude to fix.
+- Open a large branch, or a teammate's, with `npx kaiko --branch <name>`, and read it over several sittings.
+- Go through all of your branch's changes with `npx kaiko` before you open a PR.
+
+## Features
+
+- **Review tracked line by line**: the review state is kept for each line, not for each file. One click marks a run of changed lines as reviewed, so you do not click line by line, and you can also mark a hunk or a file at once. You see each file's progress, and the state is saved.
+- **Changes after your review reset as little as possible**: in tools that check off whole files, such as GitHub's "Viewed", one changed line in a file sends you back to the start of that file. Kaiko tracks the review state of each line through git history, so after a commit or an edit, only the lines that changed are unreviewed again. It never guesses: a line it cannot track cannot be marked.
+- **Smooth back-and-forth with the agent in comments**: when you comment on lines of the diff, the comment reaches the session right away, even while the agent is working, with no copying and pasting. The agent replies under your comment, as on a pull request, saying what it changed or answering your question. You can reply back, and only you resolve the thread.
+- **Choose the diff you want to see**: a working tree shows the whole branch's changes, committed and uncommitted together. You can also open a branch, remote-tracking ones included. The diff is against your mainline (such as main) by default, or any branch, tag or commit you name, such as the parent branch when you stack branches.
+- **Runs only on your machine**: it listens only on `127.0.0.1`, and does not change your index, branches or working tree.
+
+## Usage
+
+### Install
+
+Kaiko needs Node.js 22.4 or later and git. Install the Claude Code plugin with these commands; `npx kaiko` needs no install.
 
 ```sh
-pnpm install
-pnpm test    # 全テストを回す
-pnpm check   # lint・フォーマット・要件とテストの対応
-```
-
-## Claude Code から使う
-
-このリポジトリを開いたセッションでは、[.claude/settings.json](.claude/settings.json) が `kaiko@kaiko` プラグインを有効にする。`/kaiko` でレビュー画面を開き、コメントはセッションの入力欄に届く。
-
-プラグインは、メインのチェックアウトをマーケットプレイスとして一度だけ登録しておく。
-
-```sh
-claude plugin marketplace add .
+claude plugin marketplace add ikenox/kaiko
 claude plugin install kaiko@kaiko
 ```
 
-フォルダのマーケットプレイスから入れたプラグインは、コピーではなくそのフォルダ（`packages/claude-plugin`）から読まれ、依存もその `node_modules` から解決される。そのため `/kaiko` は、メインのチェックアウトに置いてあるコードで動き、作業ツリーでの変更は反映されない。メインのチェックアウトのコードが変わったら `/reload-plugins` で読み直す。Web UI は、アプリサーバーが起動するときに、ソースより古ければビルドし直される。
+### Run
+
+```sh
+/kaiko [--base <ref>] [--worktree <path> | --branch <name>]      # in a Claude Code session
+npx kaiko [--base <ref>] [--worktree <path> | --branch <name>]   # in your terminal
+```
+
+- `--base`: the branch, tag or commit to compare with. Defaults to your mainline (such as main).
+- `--worktree` / `--branch`: the working tree or branch to review. Defaults to the working tree you are in.
+
+With `npx kaiko` alone, no agent is connected, so comments are not sent anywhere.
+
+### As an MCP server
+
+With agents other than Claude Code, add Kaiko to your MCP client's configuration as an MCP server started with `npx kaiko mcp`:
+
+```json
+{ "mcpServers": { "kaiko": { "command": "npx", "args": ["kaiko", "mcp"] } } }
+```
+
+The agent decides which working tree or branch to open when it opens Kaiko (the `kaiko_open` tool).
+
+You get mostly the same features: reviewing, comments, and the agent's replies. With the MCP server added directly, though, nothing delivers comments to the session on their own: you ask the agent to fetch them. Comments arrive on their own with a platform integration, which for now is the plugin for Claude Code and Claude desktop.
+
+## Documentation
+
+- [docs/](docs/README.md): the design
+- [docs/development.md](docs/development.md): developing Kaiko
+
+## License
+
+[MIT](LICENSE)
