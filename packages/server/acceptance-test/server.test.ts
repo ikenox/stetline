@@ -242,13 +242,21 @@ describe('server', () => {
       repo.write({ 'debug.log': ['x'] });
       await expect(next(2_000)).resolves.toBeUndefined();
 
-      // Edits that follow one another are looked at once, after they stop.
+      // Edits that follow one another are all shown once they stop, and then nothing more is
+      // loaded: loading the review again changes nothing it watches. How edits are gathered into
+      // one look is checked in working-tree-watcher.test.ts; here a slow machine may take them
+      // in two.
       for (const name of ['c', 'd', 'e', 'f', 'g']) {
         repo.write({ [`${name}.ts`]: [name] });
         await new Promise((resolve) => setTimeout(resolve, 50));
       }
       await expect(next(10_000)).resolves.toEqual(loaded);
-      await expect(paths()).resolves.toEqual(['a.ts', 'c.ts', 'd.ts', 'e.ts', 'f.ts', 'g.ts']);
+      await expect
+        .poll(paths, { timeout: 10_000 })
+        .toEqual(['a.ts', 'c.ts', 'd.ts', 'e.ts', 'f.ts', 'g.ts']);
+      while ((await next(500)) !== undefined) {
+        // A look that took some of the edits, told before the last one.
+      }
       await expect(next(2_000)).resolves.toBeUndefined();
 
       // An edit is told even while an ignored file keeps being written, e.g. by a build in watch
