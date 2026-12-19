@@ -15,15 +15,17 @@ claude plugin install kaiko@kaiko
 claude plugin install kaiko-dev@kaiko
 ```
 
-インストールした `kaiko` と `kaiko-dev` は、コピーではなくメインのチェックアウトのフォルダから読まれる。メインのチェックアウトにチェックアウトしているブランチのコードで動く。
+インストールした `kaiko` は、npm で公開した最新のリリース（`@kaiko-review/claude-plugin`、[release.md](release.md)）で、リポジトリのコードでは動かない。書いているコードで動かすときは、下の `/kaiko-dev attach` を使う。`kaiko-dev` は、コピーではなくメインのチェックアウトのフォルダから読まれる。
 
-### main が進んだら
+### 新しいリリースが出たら
 
-メインのチェックアウトを最新にして依存を入れ直し、動いているセッションでは `/reload-plugins`（mod）と、`/mcp` での `kaiko` の再接続（MCP サーバー）をする。新しく始めるセッションでは要らない。プラグインを入れ直す必要はない。
+インストールした `kaiko` を更新する。動いているセッションには、新しく始めるまで反映されない。
 
 ```sh
-git switch main && git pull && pnpm install
+claude plugin update kaiko@kaiko
 ```
+
+`kaiko-dev` は、メインのチェックアウトを最新にすると、新しく始めるセッションから反映される（動いているセッションでは `/reload-plugins`）。
 
 ### 1つの作業の流れ
 
@@ -93,13 +95,13 @@ MCP サーバー（`packages/cli/src/cli.ts mcp`）は標準入出力で話す�
 
 ## Claude Code のプラグイン（`/kaiko`）
 
-プラグイン（`packages/claude-plugin`）は、mod（`hooks/register.ts`）と、CLI を `kaiko mcp --dev` で起動する `.mcp.json` でできている。リポジトリの中のプラグインはソースを動かすので、いつも `--dev`（Web UI は Vite で配信）で起動する。
+プラグイン（`packages/claude-plugin`）は、mod（`hooks/register.ts`）と、CLI を `kaiko mcp --dev` で起動する `.mcp.json` でできている。リポジトリの中のプラグインはソースを動かすので、いつも `--dev`（Web UI は Vite で配信）で起動する。公開するプラグインは、`pnpm build:packages` がバンドルとビルド済みの Web UI から別に組み立てる（[release.md](release.md)）。
 
 プラグインのテストは `pnpm test:plugin`（`claude plugin test`）で回す。
 
 ## 作業ツリーの kaiko で動かす（`/kaiko-dev attach`）
 
-何もしなければ、セッションで動くのはインストールした `kaiko`（ローカルのマーケットプレイスなら、メインのチェックアウトのコード）。書いている Kaiko を試すときは、開発用のプラグイン `kaiko-dev`（`packages/claude-plugin-dev`）を使う。
+何もしなければ、セッションで動くのはインストールした `kaiko`（npm で公開した最新のリリース）。書いている Kaiko を試すときは、開発用のプラグイン `kaiko-dev`（`packages/claude-plugin-dev`）を使う。
 
 - `/kaiko-dev attach`: 次のターンから、このセッションで動く `kaiko` を、セッションの作業ツリーの `packages/claude-plugin` に替える。mod も MCP サーバーも、その作業ツリーのソースで動く。そのあと `/kaiko` で Web UI を開く。
 - `/kaiko-dev detach`: インストールした `kaiko` に戻す。
