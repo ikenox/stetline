@@ -25,13 +25,13 @@ With `npx kaiko` alone, no agent is connected, so comments are not sent anywhere
 
 ## Features
 
-### Review line by line, and keep what you have reviewed
+### Line-by-line review
 
 - Click a changed line to mark its block as reviewed. Blocks are small (runs of changed lines, split again at blank lines), so even a large hunk or a new file can be worked through a function or a paragraph at a time. Shift-click marks the whole hunk, and the checkbox in a file's header marks the whole file.
 - Each file shows how many of its changed lines you have reviewed, and the toolbar shows how many files you have finished (`12 / 46 files reviewed`). Files you have finished collapse to their header.
 - What you have reviewed is saved and stays when you close and reopen Kaiko.
 
-### Only the lines that changed come back
+### Only changed lines go back to unreviewed
 
 Kaiko follows each line through git history, so the review state follows the line, not its line number or content.
 
@@ -42,7 +42,7 @@ Kaiko follows each line through git history, so the review state follows the lin
 - The same change keeps its review state whether you look at it in a working tree or on its branch.
 - A line whose identity cannot be decided from history is shown as untrackable and cannot be marked. Kaiko never guesses, so a line you have not seen never looks reviewed.
 
-### Comments go straight to the agent
+### Comments reach the agent at once
 
 - Select any range of lines (changed or not) and write a comment. It is sent to the agent's session at once, one comment at a time, even in the middle of the agent's turn.
 - The message the agent gets names the file and lines and quotes them, much like a comment on a diff in Claude Code.
@@ -52,7 +52,7 @@ Kaiko follows each line through git history, so the review state follows the lin
 - Threads with agent replies you have not read are marked, and a new agent reply pops up as a notification while Kaiko is open.
 - Comments and replies are rendered as GitHub Flavored Markdown.
 
-### A diff view made for reading
+### The diff view
 
 - Every changed file on one page, in a scrollable list, with a file list in a sidebar to jump between them.
 - Syntax highlighting that follows the whole file, so a hunk that starts in the middle of a block comment is still colored correctly. The changed words inside a rewritten line are highlighted.
@@ -67,7 +67,7 @@ Kaiko follows each line through git history, so the review state follows the lin
 - A branch, local or remote-tracking, up to its tip.
 - The base is a branch, tag or commit. It defaults to your mainline: the git setting `kaiko.mainline` if set, otherwise the remote's default branch (`origin/HEAD`).
 
-### Stays on your machine, and out of your repository's way
+### Runs only on your machine
 
 - The app server listens only on `127.0.0.1`, and requires a random token made each time it starts.
 - Kaiko does not change your index, branches, tags or working tree. It only writes refs under `refs/kaiko/` and its database under the repository's git directory (`.git/kaiko/`). Records that have not been used for 90 days are deleted.
