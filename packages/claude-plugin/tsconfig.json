@@ -17,7 +17,7 @@
     "allowImportingTsExtensions": true
   },
   // The plugin API's types are the ones Claude Code writes beside the plugin when it loads it (as
-  // /kaiko-dev attach does); Claude Code does not publish them on npm. Without them, `pnpm check`
-  // leaves the plugins out of oxlint (scripts/lint.ts).
+  // /kaiko-dev attach does); Claude Code does not publish them on npm. CI has none, so check:lint
+  // leaves the plugins out there (package.json).
   "include": [".claude-plugin/types/claude-code", "hooks", "acceptance-test"]
 }
