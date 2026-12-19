@@ -18,7 +18,9 @@
     "sample": "tsx scripts/sample-repo.ts"
   },
   "devDependencies": {
+    "@kaiko/application": "workspace:*",
     "@kaiko/git": "workspace:*",
+    "@kaiko/sqlite": "workspace:*",
     "@types/node": "catalog:",
     "@vitest/coverage-v8": "catalog:",
     "oxfmt": "catalog:",

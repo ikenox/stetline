@@ -1,6 +1,9 @@
 // Makes a git repository to try Kaiko by hand (`pnpm sample`): a branch with many kinds of
 // changes against its mainline, committed and not. The repository is kept; the script prints where.
-import { GitFixture, lines } from '@kaiko/git/test-support';
+import { ReviewSession } from '@kaiko/application';
+import { GitRepository } from '@kaiko/git';
+import { GitFixture, lines, nodeRunner } from '@kaiko/git/test-support';
+import { SqliteReviewStore } from '@kaiko/sqlite';
 import { chmodSync, mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -10,17 +13,124 @@ const path = (file: string) => join(repo.dir, file);
 const binary = (seed: number) =>
   Buffer.from(Array.from({ length: 64 }, (_, i) => (i * seed) % 256));
 
+// Code to read rather than numbered lines: highlighted, with words changed within lines, a line
+// long enough to wrap, and Japanese in comments and strings.
+const server = (changes: { readonly branch: boolean; readonly mainline: boolean }) => [
+  "import { createServer } from 'node:http';",
+  "import type { IncomingMessage, ServerResponse } from 'node:http';",
+  '',
+  '/** リクエストを処理するハンドラの型。 */',
+  'type Handler = (request: IncomingMessage, response: ServerResponse) => Promise<void>;',
+  '',
+  ...(changes.branch
+    ? [
+        'const DEFAULT_PORT = 8080;',
+        'const MAX_BODY_BYTES = 2 * 1024 * 1024;',
+        '',
+        '/** 本文を読み、上限を超えたらエラーにする。 */',
+        'const readBody = async (request: IncomingMessage, limit = MAX_BODY_BYTES): Promise<string> => {',
+      ]
+    : [
+        'const PORT = 3000;',
+        'const MAX_BODY = 1024 * 1024;',
+        '',
+        '/** 本文を読む。 */',
+        'const readBody = async (request: IncomingMessage): Promise<string> => {',
+      ]),
+  '  const chunks: Buffer[] = [];',
+  '  let size = 0;',
+  '  for await (const chunk of request) {',
+  '    size += chunk.length;',
+  ...(changes.branch
+    ? [
+        '    if (size > limit) {',
+        '      throw new RangeError(`本文が大きすぎます: ${size} バイト（上限は ${limit} バイト）。分割して送り直すか、上限を引き上げてください。`);',
+      ]
+    : ['    if (size > MAX_BODY) {', "      throw new Error('本文が大きすぎます');"]),
+  '    }',
+  '    chunks.push(chunk);',
+  '  }',
+  "  return Buffer.concat(chunks).toString('utf8');",
+  '};',
+  '',
+  ...(changes.mainline
+    ? [
+        '/** JSON で応答する。文字コードを明示する。 */',
+        'const json = (response: ServerResponse, status: number, body: unknown): void => {',
+        "  response.writeHead(status, { 'content-type': 'application/json; charset=utf-8' });",
+      ]
+    : [
+        '/** JSON で応答する。 */',
+        'const json = (response: ServerResponse, status: number, body: unknown): void => {',
+        "  response.writeHead(status, { 'content-type': 'application/json' });",
+      ]),
+  '  response.end(JSON.stringify(body));',
+  '};',
+  '',
+  'const handle: Handler = async (request, response) => {',
+  '  const body = await readBody(request);',
+  "  json(response, 200, { ok: true, length: body.length, message: 'こんにちは' });",
+  '};',
+  '',
+  changes.branch
+    ? 'createServer((request, response) => void handle(request, response)).listen(DEFAULT_PORT);'
+    : 'createServer((request, response) => void handle(request, response)).listen(PORT);',
+];
+
+// Indented with tabs: a Makefile, whose recipes must be.
+const makefile = (branch: boolean) => [
+  '.PHONY: build test',
+  '',
+  'build:',
+  '\tmkdir -p dist',
+  branch ? '\ttsc --build --verbose' : '\ttsc --build',
+  '',
+  'test: build',
+  '\tif [ -n "$$CI" ]; then \\',
+  branch ? '\t\tvitest run --coverage; \\' : '\t\tvitest run; \\',
+  '\tfi',
+];
+
+// Another language, nested deep enough that a wrapped line hangs under its indentation.
+const python = (branch: boolean) => [
+  'def summarize(rows):',
+  '    totals = {}',
+  '    for row in rows:',
+  '        for key, value in row.items():',
+  branch
+    ? '            if value is not None and isinstance(value, (int, float)) and not key.startswith("_"):'
+    : '            if value is not None:',
+  '                totals[key] = totals.get(key, 0) + value',
+  '    return totals',
+];
+
 // The mainline.
 mkdirSync(path('assets'));
 writeFileSync(path('assets/logo.png'), binary(7));
+writeFileSync(path('assets/old-icon.png'), binary(3));
+// Ends with a newline here; the branch takes it away.
+mkdirSync(path('config'));
+writeFileSync(path('config/settings.json'), '{\n  "retries": 3,\n  "verbose": false\n}\n');
 const base = repo.commit('base', {
   'src/app.ts': lines('app line ', 60),
   'src/util.ts': lines('util line ', 20),
   'src/old-name.ts': lines('renamed as it is ', 10),
   'src/to-move.ts': lines('moved and changed ', 15),
   'src/remove-me.ts': lines('removed ', 8),
+  'src/server.ts': server({ branch: false, mainline: false }),
+  'src/summarize.py': python(false),
+  'src/generated/api.ts': lines('export const generated', 30).map((line) => `${line} = 1;`),
+  '.gitattributes': ['src/generated/** linguist-generated'],
+  Makefile: makefile(false),
   'scripts/run.sh': ['#!/bin/sh', 'echo run'],
   'docs/guide.md': ['# Guide', '', ...lines('guide paragraph ', 12)],
+  'docs/guide.ja.md': [
+    '# ガイド',
+    '',
+    'Kaiko は、エージェントの変更を一行ずつレビューするための道具です。',
+    '',
+    '変更行をクリックすると、レビュー済みになります。',
+  ],
 });
 repo.setMainline(base);
 
@@ -57,16 +167,137 @@ repo.commit('binary, mode, symlink and a large file', {
   'data/large.txt': lines('large line ', 3000),
 });
 
+// A third commit, of code to read: words changed within lines, a long line, tabs, Japanese, a
+// generated file, an added executable, an empty file, a removed binary, and a file that loses its
+// last newline.
+writeFileSync(path('src/empty.ts'), '');
+writeFileSync(path('config/settings.json'), '{\n  "retries": 5,\n  "verbose": true\n}');
+repo.write({
+  'scripts/deploy.sh': ['#!/bin/sh', 'set -eu', 'make build', 'echo "デプロイしました"'],
+});
+chmodSync(path('scripts/deploy.sh'), 0o755);
+const branchServer = server({ branch: true, mainline: false });
+repo.commit('code: server, Makefile, Python, Japanese docs and generated code', {
+  'src/server.ts': branchServer,
+  'src/summarize.py': python(true),
+  Makefile: makefile(true),
+  'docs/guide.ja.md': [
+    '# ガイド',
+    '',
+    'Kaiko は、エージェントが書いた変更を一行ずつレビューするための道具です。',
+    '',
+    '変更行をクリックすると、その行はレビュー済みになります。もう一度クリックすると戻ります。',
+    '',
+    'コメントは、エージェントのセッションにそのまま届きます。',
+  ],
+  'src/generated/api.ts': lines('export const generated', 40).map((line) => `${line} = 2;`),
+  'assets/old-icon.png': null,
+});
+
+// The mainline moves on and the branch merges it in: the mainline's edit to another part of
+// src/server.ts is not a change of the branch, while the branch's edits stay.
+repo.git('checkout', '--quiet', '-b', 'upstream', base);
+const mainline = repo.commit('mainline: state the charset of JSON responses', {
+  'src/server.ts': server({ branch: false, mainline: true }),
+});
+repo.setMainline(mainline);
+repo.git('checkout', '--quiet', 'feature');
+repo.git('branch', '--quiet', '-D', 'upstream');
+repo.git('merge', '--quiet', '--no-edit', mainline);
+
 // Not committed: an edit and an untracked file.
 repo.write({
   'src/util.ts': [...lines('util line ', 20), 'util line added, not committed'],
   'notes.txt': ['an untracked file'],
 });
 
+// Comments, written as the app server writes them, into the repository's own database (in
+// `.git/kaiko`), so that the Web UI opens with threads to look at: replies of both sides, an unread
+// reply of the agent's, a resolved thread, a thread on several lines, and an outdated one.
+const local = new GitRepository(nodeRunner, repo.dir);
+const store = SqliteReviewStore.open(join(await local.dataDirectory(), 'kaiko.db'));
+// A moment apart each, so that the replies keep their order.
+let time = Date.now();
+const deps = {
+  store,
+  local,
+  feedback: { send: () => Promise.resolve() },
+  clock: { now: () => Promise.resolve((time += 1000)) },
+};
+const session = await ReviewSession.open(deps, { target: { kind: 'worktree' } });
+/** Rows `first ..= last` of a file, by the kind and text of the first and last. */
+const range = (
+  path: string,
+  first: { readonly kind: 'add' | 'del' | 'context'; readonly text: string },
+  last = first,
+) => {
+  const file = session.files.findIndex((candidate) => candidate.path === path);
+  const rows = session.files[file]?.rows ?? [];
+  const find = (row: typeof first) =>
+    rows.findIndex((candidate) => candidate.kind === row.kind && candidate.text === row.text);
+  const [from, to] = [find(first), find(last)];
+  if (file === -1 || from === -1 || to === -1) {
+    throw new Error(`no rows ${first.text} .. ${last.text} in ${path}`);
+  }
+  return [file, from, to] as const;
+};
+const comment = (where: readonly [number, number, number], body: string) =>
+  session.addComment(...where, body);
+
+const signature = await comment(
+  range('src/server.ts', {
+    kind: 'add',
+    text: 'const readBody = async (request: IncomingMessage, limit = MAX_BODY_BYTES): Promise<string> => {',
+  }),
+  '上限を引数で変えられるようにした理由は？\n\n- テストで小さくしたい？\n- 呼び出し側ごとに変えたい？',
+);
+await session.reply(
+  signature,
+  'agent',
+  'テストで小さな上限を渡したかったためです。呼び出し側は今のところ既定値だけを使っています。',
+);
+await session.reply(signature, 'user', 'なるほど。なら `readBody` の JSDoc にそう書いておいて。');
+await session.reply(
+  signature,
+  'agent',
+  '書きました。`limit` は **テスト用** で、本番では既定値を使う旨を添えています。',
+);
+
+await comment(
+  range(
+    'src/server.ts',
+    { kind: 'add', text: 'const DEFAULT_PORT = 8080;' },
+    { kind: 'add', text: 'const MAX_BODY_BYTES = 2 * 1024 * 1024;' },
+  ),
+  'この2つ、環境変数で上書きできるといいかも。',
+);
+
+const verbose = await comment(
+  range('Makefile', { kind: 'add', text: '\ttsc --build --verbose' }),
+  '`--verbose` は CI だけで十分では？',
+);
+await session.reply(verbose, 'agent', 'そうですね、外しました。');
+await session.resolve(verbose, true);
+
+// On a line not committed yet, which then changes: its thread is outdated.
+await comment(
+  range('src/util.ts', { kind: 'add', text: 'util line added, not committed' }),
+  'この行、本当に要る？',
+);
+store.close();
+repo.write({ 'src/util.ts': [...lines('util line ', 20), 'util line added, then rewritten'] });
+
 process.stdout.write(`${repo.dir}
-A repository to try Kaiko on: branch "feature" against the mainline origin/main, with edits, an
-added, a removed, a moved and a moved-and-changed file, a binary change, a mode change, a symbolic
-link, a large file, and changes not committed yet.
+A repository to try Kaiko on: branch "feature" against the mainline origin/main, with
+- files: edits, an added, a removed, a moved and a moved-and-changed file, a binary change, a
+  removed binary, a mode change, an added executable, an empty file, a symbolic link, a large
+  file, a generated file, and a file that loses its last newline;
+- lines: highlighted TypeScript and Python, words changed within lines, lines long enough to wrap,
+  tabs, and Japanese;
+- history: a merge of the mainline, which moved on after the branch started, and changes not
+  committed yet;
+- comments: replies of both sides, an unread reply of the agent's, a resolved thread, a thread on
+  several lines, and an outdated thread.
 
 Open it:
   cd ${repo.dir} && ${join(import.meta.dirname, '..', 'node_modules/.bin/tsx')} ${join(import.meta.dirname, '..', 'packages/cli/src/cli.ts')} --dev

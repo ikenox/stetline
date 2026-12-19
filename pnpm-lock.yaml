@@ -47,9 +47,15 @@ importers:
 
   .:
     devDependencies:
+      '@kaiko/application':
+        specifier: workspace:*
+        version: link:packages/application
       '@kaiko/git':
         specifier: workspace:*
         version: link:packages/git
+      '@kaiko/sqlite':
+        specifier: workspace:*
+        version: link:packages/sqlite
       '@types/node':
         specifier: 'catalog:'
         version: 24.13.6
