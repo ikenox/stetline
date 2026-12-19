@@ -9,28 +9,27 @@ export type Source =
   | { readonly kind: 'too-large' }
   | { readonly kind: 'missing' };
 
-/** The full object name of a commit or a tree, whose content never changes. */
+/** The full object name of an object, whose content never changes. */
 export const OBJECT_NAME = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 
 /**
- * Lines `1 ..= lines` of the file at `path` of `revision`, joined by `\n`: a file is read from its
- * start, since what a line means can depend on every line before it, and no further than the last
- * line shown. `revision` must be a full object name, so that the same request always reads the
- * same content.
+ * Lines `1 ..= lines` of a blob, joined by `\n`: a file is read from its start, since what a line
+ * means can depend on every line before it, and no further than the last line shown. The blob is
+ * named by its full object name, so that the same request always reads the same content, whatever
+ * else changed.
  */
 export const readSource = async (
   local: LocalRepository,
-  revision: string,
-  path: string,
+  blob: string,
   lines: number,
 ): Promise<Source> => {
-  if (!OBJECT_NAME.test(revision)) {
-    throw new RangeError(`${revision} is not a full object name`);
+  if (!OBJECT_NAME.test(blob)) {
+    throw new RangeError(`${blob} is not a full object name`);
   }
   if (!Number.isInteger(lines) || lines < 1) {
     throw new RangeError(`${lines} is not a positive number of lines`);
   }
-  const content = await local.readFile(revision, path, SOURCE_MAX_BYTES);
+  const content = await local.readBlob(blob, SOURCE_MAX_BYTES);
   if (content.kind !== 'text') {
     return content;
   }

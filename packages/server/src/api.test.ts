@@ -10,8 +10,6 @@ import type { KaikoServer } from './index';
 let repo: GitFixture;
 let server: KaikoServer;
 let api: ApiClient;
-/** The revisions of the review, which the sides of its files are read from. */
-let revisions: { readonly old: string; readonly new: string };
 /** The version of the file the tests' row numbers are read from. */
 let version: string;
 
@@ -24,7 +22,6 @@ beforeEach(async () => {
   server = await startServer({ cwd: repo.dir });
   api = createORPCClient(new RPCLink({ url: `${server.url}rpc` }));
   const review = await api.review.get();
-  ({ revisions } = review);
   version = review.files[0]?.version ?? '';
 });
 
@@ -176,19 +173,38 @@ describe('review API', () => {
     });
   });
 
-  test('reads the sides of a file from the revisions of the review', async () => {
-    const { files } = await api.review.get();
-    const [file] = files;
-    expect(revisions.old).toBe(repo.git('rev-parse', 'origin/main'));
-    const read = (revision: string, lines: number) =>
-      api.source.read({ revision, path: file?.path ?? '', lines });
-    await expect(read(revisions.old, 2)).resolves.toEqual({ kind: 'text', text: 'a1\na2' });
-    await expect(read(revisions.new, 3)).resolves.toEqual({ kind: 'text', text: 'a1\nA2\na3' });
-    await expect(
-      api.source.read({ revision: revisions.new, path: 'nothing.ts', lines: 1 }),
-    ).resolves.toEqual({ kind: 'missing' });
+  test('reads the sides of a file from their blobs', async () => {
+    const [file] = (await api.review.get()).files;
+    expect(file?.oldBlob).toBe(repo.git('rev-parse', 'origin/main:a.ts').trim());
+    expect(file?.newBlob).toBe(repo.git('rev-parse', 'HEAD:a.ts').trim());
+    const read = (blob: string, lines: number) => api.source.read({ blob, lines });
+    await expect(read(file?.oldBlob ?? '', 2)).resolves.toEqual({ kind: 'text', text: 'a1\na2' });
+    await expect(read(file?.newBlob ?? '', 3)).resolves.toEqual({
+      kind: 'text',
+      text: 'a1\nA2\na3',
+    });
+    // A commit is no blob.
+    await expect(read(repo.git('rev-parse', 'HEAD').trim(), 1)).resolves.toEqual({
+      kind: 'missing',
+    });
     await expect(read('HEAD', 1)).rejects.toMatchObject({ code: 'BAD_REQUEST' });
-    await expect(read(revisions.new, 0)).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+    await expect(read(file?.newBlob ?? '', 0)).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+  });
+
+  test('names no blob on a side a file is not on', async () => {
+    repo.commit('add b', { 'b.ts': ['b1'] });
+    repo.git('rm', '--quiet', 'a.ts');
+    repo.git('commit', '--quiet', '-m', 'remove a');
+    await server.close();
+    server = await startServer({ cwd: repo.dir });
+    api = createORPCClient(new RPCLink({ url: `${server.url}rpc` }));
+    const files = (await api.review.get()).files;
+    expect(
+      files.map(({ path, oldBlob, newBlob }) => [path, oldBlob === null, newBlob === null]),
+    ).toEqual([
+      ['a.ts', false, true],
+      ['b.ts', true, false],
+    ]);
   });
 
   test('opens another base or target and tells open Web UIs to read it again', async () => {

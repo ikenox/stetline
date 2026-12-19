@@ -421,6 +421,27 @@ describe('Web UI', { timeout: 30_000 }, () => {
     await expect(row('add', 'A2').getAttribute('data-kept')).resolves.toBe('yes');
   });
 
+  test('REQ-WEB-FOLLOW: does not read again the sides of a file whose content did not change', async () => {
+    repo.write({ 'e.ts': ['const e = 1;'] });
+    const keyword = row('add', 'const e').locator('td.text span', { hasText: 'const' });
+    await keyword.waitFor({ timeout: 10_000 });
+    const reads: string[] = [];
+    page.on('request', (request) => {
+      if (request.url().endsWith('/rpc/source/read')) {
+        reads.push(request.postData() ?? '');
+      }
+    });
+    repo.write({ 'c.ts': ['const c = 1;'] });
+    await row('add', 'const c')
+      .locator('td.text span', { hasText: 'const' })
+      .waitFor({ timeout: 10_000 });
+    // Only c.ts, the one side that is new, was read: the files whose content stayed (a.ts, b.ts,
+    // e.ts) were not, and their colors stayed as they were.
+    expect(reads).toHaveLength(1);
+    expect(reads[0]).toContain(repo.git('hash-object', 'c.ts').trim());
+    await expect(keyword.count()).resolves.toBe(1);
+  });
+
   test('REQ-WEB-FOLLOW: keeps the lines in view where they are when lines come above them', async () => {
     repo.write({ 'e.ts': lines('e', 100) });
     const line = row('add', 'e60');

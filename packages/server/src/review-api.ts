@@ -76,6 +76,8 @@ const toSummary = (
   status: file.status,
   binary: file.binary,
   modeChange: file.modeChange,
+  oldBlob: file.oldBlob,
+  newBlob: file.newBlob,
   generated: session.generated(index),
   rowCount: file.rows.length,
   additions: file.rows.filter((row) => row.kind === 'add').length,
@@ -158,7 +160,6 @@ const toReview = (versionOf: VersionOf, session: ReviewSession): Review => ({
   target: session.target,
   base: session.base,
   label: session.label,
-  revisions: session.revisions,
   files: session.files.map((file, index) => toSummary(versionOf, session, file, index)),
   comments: session.comments.map((comment) => toComment(comment, session.files)),
   errors: session.errors,
@@ -448,9 +449,7 @@ export const createReviewApi = (
       ),
     },
     source: {
-      read: os.source.read.handler(({ input }) =>
-        readSource(deps.local, input.revision, input.path, input.lines),
-      ),
+      read: os.source.read.handler(({ input }) => readSource(deps.local, input.blob, input.lines)),
     },
   });
 

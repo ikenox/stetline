@@ -33,6 +33,13 @@ export type FileDiff = {
   readonly binary: boolean;
   /** The change of the file's mode, or `null` when it keeps its mode (or is added or deleted). */
   readonly modeChange: ModeChange | null;
+  /**
+   * The blobs of the old and the new side, by full object name (`git diff --full-index`); `null`
+   * on a side the file does not exist on, and on both when the diff names none (a file moved or
+   * whose mode changed without a change of content, which has no lines).
+   */
+  readonly oldBlob: string | null;
+  readonly newBlob: string | null;
   readonly hunks: readonly Hunk[];
 };
 
@@ -42,6 +49,12 @@ export class DiffParseError extends Error {
 }
 
 const HUNK_HEADER = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@ ?(.*)$/;
+
+/** `index <old>..<new>`, with the mode after when it does not change. */
+const INDEX_LINE = /^index ([0-9a-f]+)\.\.([0-9a-f]+)(?: \d+)?$/;
+
+/** The object name of a side, or `null` for git's all-zero name of a side that does not exist. */
+const blobOf = (name: string): string | null => (/^0+$/.test(name) ? null : name);
 
 /**
  * Parses the output of `git diff`, which must use the
@@ -77,6 +90,8 @@ const parseFile = (lines: readonly string[], start: number): { file: FileDiff; n
   let binary = false;
   let oldMode: string | undefined;
   let newMode: string | undefined;
+  let oldBlob: string | null = null;
+  let newBlob: string | null = null;
   let index = start + 1;
 
   for (; index < lines.length; index++) {
@@ -102,6 +117,12 @@ const parseFile = (lines: readonly string[], start: number): { file: FileDiff; n
       newPath = parseSidePath(line.slice(4), 'b/');
     } else if (line.startsWith('Binary files ') || line === 'GIT binary patch') {
       binary = true;
+    } else {
+      const blobs = INDEX_LINE.exec(line);
+      if (blobs !== null) {
+        oldBlob = blobOf(blobs[1] ?? '');
+        newBlob = blobOf(blobs[2] ?? '');
+      }
     }
   }
 
@@ -136,6 +157,8 @@ const parseFile = (lines: readonly string[], start: number): { file: FileDiff; n
       binary,
       modeChange:
         oldMode === undefined || newMode === undefined ? null : { old: oldMode, new: newMode },
+      oldBlob,
+      newBlob,
       hunks,
     },
     next: index,

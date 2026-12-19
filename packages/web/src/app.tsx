@@ -809,7 +809,6 @@ export const App = () => {
                       >
                         <DiffView
                           file={file()}
-                          revisions={review()?.revisions ?? { old: '', new: '' }}
                           diff={loaded()?.diff}
                           version={loaded()?.version}
                           isReviewed={(row) => isRowReviewed(key, row)}

@@ -230,7 +230,6 @@ describe('server', () => {
       await expect(next(10_000)).resolves.toEqual(loaded);
       const edited = await api.review.get();
       expect(edited.files.map((file) => file.path)).toEqual(['a.ts', 'b.ts']);
-      expect(edited.revisions).not.toEqual(shown.revisions);
       // A file that did not change keeps its version.
       expect(edited.files[0]?.version).toBe(shown.files[0]?.version);
 

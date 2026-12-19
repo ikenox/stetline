@@ -62,6 +62,12 @@ export type FileSummary = {
   readonly newPath: string | null;
   readonly status: 'added' | 'deleted' | 'modified' | 'renamed';
   readonly binary: boolean;
+  /**
+   * The blobs of the old and the new side, by full object name, to read the sides from
+   * (`source.read`); `null` on a side the file is not on, and on both for a file without lines.
+   */
+  readonly oldBlob: string | null;
+  readonly newBlob: string | null;
   /** The file's mode before and after (`100644`, `100755`), when it changed (REQ-WEB-MODE). */
   readonly modeChange: { readonly old: string; readonly new: string } | null;
   /** Whether the new side's attributes mark the file as generated (`linguist-generated`). */
@@ -142,11 +148,6 @@ export type Review = {
   /** The base: its name as given, or the mainline's, and the commit it stands for. */
   readonly base: { readonly name: string; readonly commit: string };
   readonly label: string;
-  /**
-   * The commits or trees the diff is between, by full object name: a file's old side is
-   * `oldPath` of `old`, its new side `newPath` of `new`.
-   */
-  readonly revisions: { readonly old: string; readonly new: string };
   readonly files: readonly FileSummary[];
   readonly comments: readonly Comment[];
   /** Why lines cannot be tracked, and broken invariants. */
@@ -288,17 +289,11 @@ export const contract = {
   },
   source: {
     /**
-     * Lines `1 ..= lines` of the file at `path` of `revision`. The same input always returns the
-     * same output, whatever is being reviewed.
+     * Lines `1 ..= lines` of a blob, a side of a file (`FileSummary`). The same input always
+     * returns the same output, whatever is being reviewed.
      */
     read: oc
-      .input(
-        z.object({
-          revision: objectName,
-          path: z.string().min(1),
-          lines: z.number().int().positive(),
-        }),
-      )
+      .input(z.object({ blob: objectName, lines: z.number().int().positive() }))
       .output(type<Source>()),
   },
 };

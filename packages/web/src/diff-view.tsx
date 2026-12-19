@@ -24,8 +24,6 @@ const isSelecting = (): boolean => window.getSelection()?.isCollapsed === false;
 
 type Props = ThreadActions & {
   readonly file: FileSummary;
-  /** The commits or trees the diff is between, to read the file's sides from. */
-  readonly revisions: { readonly old: string; readonly new: string };
   /** The file's rows, once loaded, and the version they are of. */
   readonly diff: FileDiff | undefined;
   readonly version: string | undefined;
@@ -115,9 +113,9 @@ const createHighlighted = (
 ): Accessor<Highlighted | undefined> => {
   const current = createMemo(request, undefined, { equals: sameRequest });
   const [highlighted] = createResource(current, (next) =>
-    highlight(next, async ({ revision, path, lines }) => {
+    highlight(next, async ({ blob, lines }) => {
       // A failed read has no data: the side is shown plain, and read again when next shown.
-      const { data } = await api.source.read({ revision, path, lines });
+      const { data } = await api.source.read({ blob, lines });
       return data;
     }),
   );
@@ -132,16 +130,16 @@ const createHighlighted = (
 const sideRequest = (
   file: FileSummary,
   diff: FileDiff | undefined,
-  revision: string,
+  blob: string | null,
   path: string | null,
   lineOf: (row: Row) => number | null,
 ): SourceRequest | undefined => {
   const language = path === null ? undefined : languageOf(path);
-  if (file.binary || diff === undefined || path === null || language === undefined) {
+  if (file.binary || diff === undefined || blob === null || language === undefined) {
     return undefined;
   }
   const lines = diff.rows.reduce((last, row) => Math.max(last, lineOf(row) ?? 0), 0);
-  return lines === 0 ? undefined : { revision, path, lines, language };
+  return lines === 0 ? undefined : { blob, lines, language };
 };
 
 /**
@@ -390,7 +388,7 @@ export const DiffView = (props: Props) => {
     sideRequest(
       props.file,
       props.diff,
-      props.revisions.old,
+      props.file.oldBlob,
       props.file.oldPath,
       (row) => row.oldLine,
     ),
@@ -399,7 +397,7 @@ export const DiffView = (props: Props) => {
     sideRequest(
       props.file,
       props.diff,
-      props.revisions.new,
+      props.file.newBlob,
       props.file.newPath,
       (row) => row.newLine,
     ),
