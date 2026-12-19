@@ -249,18 +249,18 @@ const signature = await comment(
     kind: 'add',
     text: 'const readBody = async (request: IncomingMessage, limit = MAX_BODY_BYTES): Promise<string> => {',
   }),
-  '上限を引数で変えられるようにした理由は？\n\n- テストで小さくしたい？\n- 呼び出し側ごとに変えたい？',
+  'Why can the limit be passed as an argument now?\n\n- To make it small in tests?\n- To vary it per caller?',
 );
 await session.reply(
   signature,
   'agent',
-  'テストで小さな上限を渡したかったためです。呼び出し側は今のところ既定値だけを使っています。',
+  'To pass a small limit in tests. Callers use only the default for now.',
 );
-await session.reply(signature, 'user', 'なるほど。なら `readBody` の JSDoc にそう書いておいて。');
+await session.reply(signature, 'user', 'I see. Then say so in the JSDoc of `readBody`.');
 await session.reply(
   signature,
   'agent',
-  '書きました。`limit` は **テスト用** で、本番では既定値を使う旨を添えています。',
+  'Done. It now says `limit` is **for tests** and production uses the default.',
 );
 
 await comment(
@@ -269,20 +269,20 @@ await comment(
     { kind: 'add', text: 'const DEFAULT_PORT = 8080;' },
     { kind: 'add', text: 'const MAX_BODY_BYTES = 2 * 1024 * 1024;' },
   ),
-  'この2つ、環境変数で上書きできるといいかも。',
+  'It might be nice if these two could be overridden by environment variables.',
 );
 
 const verbose = await comment(
   range('Makefile', { kind: 'add', text: '\ttsc --build --verbose' }),
-  '`--verbose` は CI だけで十分では？',
+  "Isn't `--verbose` enough in CI alone?",
 );
-await session.reply(verbose, 'agent', 'そうですね、外しました。');
+await session.reply(verbose, 'agent', 'Right, removed it.');
 await session.resolve(verbose, true);
 
 // On a line not committed yet, which then changes: its thread is outdated.
 await comment(
   range('src/util.ts', { kind: 'add', text: 'util line added, not committed' }),
-  'この行、本当に要る？',
+  'Do we really need this line?',
 );
 store.close();
 repo.write({ 'src/util.ts': [...lines('util line ', 20), 'util line added, then rewritten'] });
