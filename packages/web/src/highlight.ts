@@ -68,7 +68,8 @@ export const tokensOfLine = (
   return content === text || `${content}\r` === text ? tokens : undefined;
 };
 
-const THEMES = { light: 'github-light', dark: 'github-dark' } as const;
+/** GitHub's current colors, which the page's own backgrounds and diff colors follow. */
+const THEMES = { light: 'github-light-default', dark: 'github-dark-default' } as const;
 
 let highlighter: Promise<HighlighterCore> | undefined;
 
@@ -86,8 +87,8 @@ const getHighlighter = (): Promise<HighlighterCore> => {
     ] = await Promise.all([
       import('shiki/core'),
       import('shiki/engine/javascript'),
-      import('shiki/themes/github-light.mjs'),
-      import('shiki/themes/github-dark.mjs'),
+      import('shiki/themes/github-light-default.mjs'),
+      import('shiki/themes/github-dark-default.mjs'),
     ]);
     return createHighlighterCore({
       themes: [light, dark],
