@@ -2,7 +2,6 @@ import type { Comment } from '@kaiko/api';
 import { createEffect, createSignal, For, Show } from 'solid-js';
 import type { JSX } from 'solid-js';
 
-import { openOutside } from './api';
 import { renderMarkdown } from './markdown';
 
 export type ThreadActions = {
@@ -16,6 +15,8 @@ export type ThreadActions = {
   readonly onDeleteReply: (id: string, at: number) => void;
   /** Reads the thread once it has been seen (REQ-WEB-COMMENT-UNREAD). */
   readonly watchRead: (element: Element, comment: () => Comment) => void;
+  /** Opens a link of a comment's text in the user's default browser (REQ-WEB-LINK). */
+  readonly onOpenLink: (url: string) => void;
 };
 
 const SIGNS = { context: ' ', add: '+', del: '-' } as const;
@@ -64,7 +65,7 @@ export const placeOf = (comment: Comment): string => {
  * A comment's or a reply's text, rendered as Markdown (REQ-WEB-COMMENT-MARKDOWN). A link opens in
  * the user's default browser (REQ-WEB-LINK), so that following it does not leave the review.
  */
-const Body = (props: { readonly text: string }) => (
+const Body = (props: { readonly text: string; readonly onOpenLink: (url: string) => void }) => (
   <div
     class="markdown"
     innerHTML={renderMarkdown(props.text)}
@@ -72,7 +73,7 @@ const Body = (props: { readonly text: string }) => (
       const link = event.target instanceof Element ? event.target.closest('a[href]') : null;
       if (link instanceof HTMLAnchorElement) {
         event.preventDefault();
-        openOutside(link.href);
+        props.onOpenLink(link.href);
       }
     }}
   />
@@ -203,6 +204,7 @@ const Message = (props: {
   readonly flashing?: boolean;
   readonly pending?: boolean;
   readonly onSend?: () => void;
+  readonly onOpenLink: (url: string) => void;
   readonly tools?: JSX.Element;
 }) => (
   <div
@@ -226,7 +228,7 @@ const Message = (props: {
       </Show>
       {props.tools}
     </div>
-    <Body text={props.text} />
+    <Body text={props.text} onOpenLink={props.onOpenLink} />
   </div>
 );
 
@@ -292,6 +294,7 @@ export const Thread = (
           text={props.comment.body}
           pending={props.comment.pending}
           onSend={() => props.onSend(props.comment.id)}
+          onOpenLink={props.onOpenLink}
           tools={
             // As on a reply, shown while the comment is pointed at; it deletes the whole thread.
             <div class="message-tools">
@@ -315,6 +318,7 @@ export const Thread = (
               flashing={arrivedReplies().has(replyKey(props.comment.id, reply.at))}
               pending={reply.pending === true}
               onSend={() => props.onSend(props.comment.id, reply.at)}
+              onOpenLink={props.onOpenLink}
               tools={
                 // Only the reviewer's own replies can be deleted: the agent still has its replies
                 // in its session. Shown while the reply is pointed at, so that a bin on each does

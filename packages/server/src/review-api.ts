@@ -145,8 +145,8 @@ export type ReviewApiOptions = {
   readonly log?: (message: string) => void;
   /** Where the target's pull request is looked up (REQ-WEB-PULL-REQUEST); none when absent. */
   readonly pullRequests?: PullRequests;
-  /** Opens a URL in the user's default browser (REQ-SERVER-OPEN-LINK); nothing when absent. */
-  readonly openBrowser?: (url: string) => void;
+  /** Opens a URL in the user's default browser (REQ-SERVER-OPEN-LINK). */
+  readonly openBrowser: (url: string) => void;
 };
 
 /**
@@ -156,7 +156,7 @@ export type ReviewApiOptions = {
 export const createReviewApi = (
   deps: Dependencies,
   initial: TargetSpec = DEFAULT_SPEC,
-  options: ReviewApiOptions = {},
+  options: ReviewApiOptions,
 ) => {
   let spec = initial;
   let current: ReviewSession | undefined;
@@ -448,7 +448,7 @@ export const createReviewApi = (
     },
     browser: {
       open: os.browser.open.handler(({ input }) => {
-        options.openBrowser?.(input.url);
+        options.openBrowser(input.url);
       }),
     },
     source: {

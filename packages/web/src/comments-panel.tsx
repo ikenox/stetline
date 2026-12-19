@@ -164,6 +164,7 @@ export const CommentsPanel = (props: Props) => {
                       onDelete={props.onDelete}
                       onDeleteReply={props.onDeleteReply}
                       watchRead={props.watchRead}
+                      onOpenLink={props.onOpenLink}
                     />
                   </Show>
                 </li>

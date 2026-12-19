@@ -13,7 +13,7 @@ import {
 import { createStore, reconcile } from 'solid-js/store';
 
 import type { Failure, Result } from './api';
-import { api, openOutside } from './api';
+import { api } from './api';
 import { blockAt } from './block';
 import { CommentsPanel, isInDiff, openInList } from './comments-panel';
 import type { CommentRange } from './diff-view';
@@ -74,14 +74,17 @@ const PULL_REQUEST_ICONS: Readonly<Record<PullRequest['state'], string>> = {
  * A link to the target's pull request: its number, after an icon of its state in the state's
  * color (REQ-WEB-PULL-REQUEST).
  */
-const PullRequestLink = (props: { readonly pullRequest: PullRequest }) => (
+const PullRequestLink = (props: {
+  readonly pullRequest: PullRequest;
+  readonly onOpen: (url: string) => void;
+}) => (
   <a
     class={`pull-request ${props.pullRequest.state}`}
     href={props.pullRequest.url}
     rel="noopener noreferrer"
     onClick={(event) => {
       event.preventDefault();
-      openOutside(props.pullRequest.url);
+      props.onOpen(props.pullRequest.url);
     }}
     aria-label={`Pull request #${props.pullRequest.number}, ${props.pullRequest.state}`}
     title={`${props.pullRequest.title} (${props.pullRequest.state})`}
@@ -93,7 +96,11 @@ const PullRequestLink = (props: { readonly pullRequest: PullRequest }) => (
   </a>
 );
 
-const Place = (props: { readonly review: Review; readonly pullRequest: PullRequest | null }) => {
+const Place = (props: {
+  readonly review: Review;
+  readonly pullRequest: PullRequest | null;
+  readonly onOpenLink: (url: string) => void;
+}) => {
   const where = () => {
     const { target } = props.review;
     return target.kind === 'worktree'
@@ -134,7 +141,7 @@ const Place = (props: { readonly review: Review; readonly pullRequest: PullReque
         {props.review.base.name}
       </span>
       <Show when={props.pullRequest}>
-        {(pullRequest) => <PullRequestLink pullRequest={pullRequest()} />}
+        {(pullRequest) => <PullRequestLink pullRequest={pullRequest()} onOpen={props.onOpenLink} />}
       </Show>
     </span>
   );
@@ -277,6 +284,18 @@ export const App = () => {
       case 'OUT_OF_RANGE':
         setError(error.message);
         return;
+    }
+  };
+
+  /**
+   * Opens a page outside Kaiko in the user's default browser, whatever browser shows the Web UI
+   * (REQ-WEB-LINK): the app server opens it, as a page cannot open another browser. A failure is
+   * shown, as following the link did nothing.
+   */
+  const openLink = async (url: string): Promise<void> => {
+    const result = await api.browser.open({ url });
+    if (!result.isSuccess) {
+      fail(result);
     }
   };
 
@@ -519,6 +538,7 @@ export const App = () => {
     onDelete: (id) => void run(() => api.comments.delete({ id })),
     onDeleteReply: (id, at) => void run(() => api.comments.deleteReply({ id, at })),
     watchRead: readTracker.watch,
+    onOpenLink: (url) => void openLink(url),
   };
 
   /**
@@ -750,7 +770,13 @@ export const App = () => {
           )}
         </Show>
         <Show when={review()}>
-          {(shown) => <Place review={shown()} pullRequest={pullRequest()} />}
+          {(shown) => (
+            <Place
+              review={shown()}
+              pullRequest={pullRequest()}
+              onOpenLink={(url) => void openLink(url)}
+            />
+          )}
         </Show>
       </header>
       <Show when={error()}>{(message) => <div class="error">{message()}</div>}</Show>

@@ -615,6 +615,30 @@ describe('Web UI', { timeout: 30_000 }, () => {
     await expect(link.count()).resolves.toBe(0);
   });
 
+  test('REQ-WEB-LINK: tells when a link could not be opened, rather than doing nothing', async () => {
+    await page.close();
+    await server.close();
+    repo.git('remote', 'add', 'origin', 'https://example.com/origin.git');
+    server = await startServer({
+      cwd: repo.dir,
+      pullRequests: {
+        find: () =>
+          Promise.resolve([
+            { number: 12, title: 'T', url: 'https://example.com/12', state: 'open' },
+          ]),
+      },
+      openBrowser: () => {
+        throw new Error('no browser');
+      },
+    });
+    page = await browser.newPage();
+    await page.goto(server.url);
+    const shown = page.url();
+    await page.getByRole('link', { name: 'Pull request #12, open' }).click();
+    await page.locator('.error').waitFor();
+    expect(page.url()).toBe(shown);
+  });
+
   test('REQ-WEB-BASE: shows the base, the mainline when none was given', async () => {
     await expect(page.getByLabel('Base').textContent()).resolves.toBe('origin/main');
     await server.open({ base: 'HEAD~1', target: { kind: 'worktree' } });
