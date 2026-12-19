@@ -13,5 +13,3 @@ dist
 packages/claude-plugin/.claude-plugin/types/
 # The Web UI's build in progress (packages/server/src/web-built.ts)
 .dist-*
-# Copied from the root LICENSE when the cli package is packed (its prepack script)
-packages/cli/LICENSE

@@ -14,4 +14,4 @@ jobs:
       - run: pnpm check
       - run: pnpm --filter @kaiko/web exec playwright install --with-deps chromium
       - run: pnpm test
-      - run: pnpm build:package
+      - run: pnpm build:packages

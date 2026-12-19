@@ -16,7 +16,7 @@
     "fix:lint": "oxlint --fix",
     "fix:fmt": "oxfmt --write .",
     "sample": "tsx scripts/sample-repo.ts",
-    "build:package": "node scripts/build-package.ts"
+    "build:packages": "node scripts/build-packages.ts"
   },
   "devDependencies": {
     "@kaiko/application": "workspace:*",
