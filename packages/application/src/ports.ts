@@ -99,6 +99,24 @@ export interface FeedbackSink {
   send(text: string): Promise<void>;
 }
 
+/** A pull request of the repository's host, e.g. GitHub (REQ-APP-PULL-REQUEST). */
+export type PullRequest = {
+  /** Its number, which is larger for a newer one. */
+  readonly number: number;
+  readonly title: string;
+  readonly url: string;
+  readonly state: 'open' | 'closed' | 'merged';
+};
+
+/** The pull requests of the repository's host, e.g. GitHub. */
+export interface PullRequests {
+  /**
+   * The pull requests, of any state, from the branch `head` into the branch `base`, both named as
+   * on the remote. Throws when they cannot be looked up.
+   */
+  find(head: string, base: string): Promise<readonly PullRequest[]>;
+}
+
 export interface Clock {
   /** Milliseconds since the epoch. */
   now(): Promise<number>;
@@ -149,6 +167,13 @@ export interface LocalRepository {
   commit(name: string): Promise<CommitLookup>;
   /** The ref a name stands for, as git resolves it. */
   ref(name: string): Promise<RefLookup>;
+  /**
+   * The branch's name on its remote, for a full ref: `feature` for a remote-tracking branch
+   * `refs/remotes/origin/feature`, and for a local branch the name of its upstream on its remote.
+   * Null for a local branch without an upstream on a remote, a remote-tracking ref of no configured
+   * remote, and a ref that is not a branch.
+   */
+  remoteBranch(ref: string): Promise<string | null>;
   /** The best common ancestor of two commits, or null when they have none. */
   mergeBase(a: string, b: string): Promise<string | null>;
   /** Commits reachable from `to` but not from `from`, with their parents. */

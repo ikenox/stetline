@@ -55,6 +55,7 @@ export const snapshotRef = (snapshot: SnapshotRef): string =>
   `${SNAPSHOT_REF_PREFIX}/${snapshot.head}/${snapshot.tree}`;
 
 const LOCAL_BRANCH = 'refs/heads/';
+const REMOTE_BRANCH = 'refs/remotes/';
 
 /** Messages in English, so that git's warnings can be read whatever the user's language. */
 const ENGLISH = { LC_ALL: 'C' } as const;
@@ -222,6 +223,39 @@ export class GitRepository implements LocalRepository {
       return { kind: 'ref', ref };
     }
     return isAmbiguous(result.stderr) ? { kind: 'ambiguous' } : { kind: 'not-a-ref' };
+  }
+
+  /**
+   * The branch's name on its remote. A local branch's is the remote ref of its upstream
+   * (`branch.<name>.merge`), when the upstream is on a remote rather than in the repository itself
+   * (`.`). A remote-tracking branch's is its name after the remote's, the remote being the
+   * configured remote whose name its ref starts with. A remote's name may hold a slash; git keeps
+   * one remote's name from being a part of another's, so there is at most one.
+   */
+  async remoteBranch(ref: string): Promise<string | null> {
+    if (ref.startsWith(LOCAL_BRANCH)) {
+      const output = await this.#git([
+        'for-each-ref',
+        '--format=%(refname)%00%(upstream:remotename)%00%(upstream:remoteref)',
+        ref,
+      ]);
+      for (const line of output.split('\n')) {
+        const [name, remote, remoteRef] = line.split('\0');
+        if (name === ref && remote !== undefined && remote !== '' && remote !== '.') {
+          return remoteRef?.startsWith(LOCAL_BRANCH) === true
+            ? remoteRef.slice(LOCAL_BRANCH.length)
+            : null;
+        }
+      }
+      return null;
+    }
+    if (ref.startsWith(REMOTE_BRANCH)) {
+      const remotes = (await this.#git(['remote'])).split('\n').filter((name) => name !== '');
+      const remote = remotes.find((name) => ref.startsWith(`${REMOTE_BRANCH}${name}/`));
+      const name = remote === undefined ? '' : ref.slice(`${REMOTE_BRANCH}${remote}/`.length);
+      return name === '' || name === 'HEAD' ? null : name;
+    }
+    return null;
   }
 
   async mergeBase(a: string, b: string): Promise<string | null> {

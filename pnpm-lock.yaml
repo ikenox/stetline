@@ -151,6 +151,15 @@ importers:
         specifier: workspace:*
         version: link:../sqlite
 
+  packages/github:
+    dependencies:
+      '@kaiko/application':
+        specifier: workspace:*
+        version: link:../application
+      zod:
+        specifier: 'catalog:'
+        version: 4.6.7
+
   packages/lineage: {}
 
   packages/mcp:
@@ -195,6 +204,9 @@ importers:
       '@kaiko/git':
         specifier: workspace:*
         version: link:../git
+      '@kaiko/github':
+        specifier: workspace:*
+        version: link:../github
       '@kaiko/lineage':
         specifier: workspace:*
         version: link:../lineage

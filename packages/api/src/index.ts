@@ -121,6 +121,14 @@ export type Source =
   | { readonly kind: 'too-large' }
   | { readonly kind: 'missing' };
 
+/** A pull request on GitHub of the target into the base (REQ-WEB-PULL-REQUEST). */
+export type PullRequest = {
+  readonly number: number;
+  readonly title: string;
+  readonly url: string;
+  readonly state: 'open' | 'closed' | 'merged';
+};
+
 /**
  * The review of the target, without any file's rows: what the file list, the comments and the
  * notices show. Rows are loaded per file with `review.file`.
@@ -216,6 +224,11 @@ export const contract = {
       )
       .output(change),
     reset: onReview.output(review),
+    /**
+     * The pull request of the target into the base, or null when there is none or it cannot be
+     * looked up (REQ-WEB-PULL-REQUEST). Asked apart from the review, as looking it up takes long.
+     */
+    pullRequest: onReview.output(type<PullRequest | null>()),
     /**
      * An event each time the review changes apart from the Web UI's own calls, to read it again.
      * `reopened`: the target or the base was opened anew (its rows may have changed). `comments`:

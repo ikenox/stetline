@@ -1,6 +1,15 @@
-import type { Comment, FileDiff, Review, ReviewChange } from '@kaiko/api';
+import type { Comment, FileDiff, PullRequest, Review, ReviewChange } from '@kaiko/api';
 import type { Accessor } from 'solid-js';
-import { batch, createEffect, createSignal, For, on, onCleanup, Show } from 'solid-js';
+import {
+  batch,
+  createEffect,
+  createResource,
+  createSignal,
+  For,
+  on,
+  onCleanup,
+  Show,
+} from 'solid-js';
 import { createStore, reconcile } from 'solid-js/store';
 
 import type { Failure, Result } from './api';
@@ -36,7 +45,35 @@ export const titleOf = (review: Review | undefined): string => {
   return `${name} → ${review.base.name} · Kaiko`;
 };
 
-const Place = (props: { readonly review: Review }) => {
+/**
+ * What the pull request is looked up by (REQ-WEB-PULL-REQUEST): the target's branch and the base,
+ * so that it is looked up again only when one of them is another.
+ */
+export const pullRequestKey = (review: Review | undefined): string | undefined => {
+  if (review === undefined) {
+    return undefined;
+  }
+  const { target } = review;
+  const where = target.kind === 'worktree' ? target.worktree : target.ref;
+  return JSON.stringify([target.kind, where, target.branch, review.base.name]);
+};
+
+/** A link to the target's pull request, with its number and state (REQ-WEB-PULL-REQUEST). */
+const PullRequestLink = (props: { readonly pullRequest: PullRequest }) => (
+  <a
+    class={`pull-request ${props.pullRequest.state}`}
+    href={props.pullRequest.url}
+    target="_blank"
+    rel="noopener noreferrer"
+    aria-label={`Pull request #${props.pullRequest.number}, ${props.pullRequest.state}`}
+    title={props.pullRequest.title}
+  >
+    {`#${props.pullRequest.number}`}
+    <span class="state">{props.pullRequest.state}</span>
+  </a>
+);
+
+const Place = (props: { readonly review: Review; readonly pullRequest: PullRequest | null }) => {
   const where = () => {
     const { target } = props.review;
     return target.kind === 'worktree'
@@ -76,6 +113,9 @@ const Place = (props: { readonly review: Review }) => {
       >
         {props.review.base.name}
       </span>
+      <Show when={props.pullRequest}>
+        {(pullRequest) => <PullRequestLink pullRequest={pullRequest()} />}
+      </Show>
     </span>
   );
 };
@@ -403,6 +443,17 @@ export const App = () => {
   createEffect(() => {
     document.title = titleOf(review());
   });
+  // Looked up apart from the review, which is shown without waiting for it (REQ-WEB-PULL-REQUEST).
+  const [pullRequestLookup] = createResource(
+    () => pullRequestKey(review()),
+    async () => {
+      const { error, data } = await api.review.pullRequest();
+      return error === null ? data : null;
+    },
+  );
+  /** The pull request of the target and the base shown; none while it is looked up again. */
+  const pullRequest = () =>
+    pullRequestLookup.state === 'ready' ? (pullRequestLookup() ?? null) : null;
   const sendAll = () => void run(() => api.comments.send({}));
   /** The unresolved threads the agent replied to since they were read (REQ-WEB-COMMENT-UNREAD). */
   const unreadCount = () =>
@@ -678,7 +729,9 @@ export const App = () => {
             />
           )}
         </Show>
-        <Show when={review()}>{(shown) => <Place review={shown()} />}</Show>
+        <Show when={review()}>
+          {(shown) => <Place review={shown()} pullRequest={pullRequest()} />}
+        </Show>
       </header>
       <Show when={error()}>{(message) => <div class="error">{message()}</div>}</Show>
       <For each={review()?.errors ?? []}>{(message) => <div class="error">{message}</div>}</For>

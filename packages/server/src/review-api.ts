@@ -8,9 +8,10 @@ import type {
   RowChange,
 } from '@kaiko/api';
 import { contract } from '@kaiko/api';
-import type { CommentView, Dependencies, TargetSpec } from '@kaiko/application';
+import type { CommentView, Dependencies, PullRequests, TargetSpec } from '@kaiko/application';
 import {
   CommentNotFoundError,
+  pullRequestOf,
   readSource,
   ReviewSession,
   TargetUnavailableError,
@@ -142,6 +143,8 @@ export type ReviewApiOptions = {
   readonly watch?: (onChange: () => Promise<void>) => Watcher;
   /** Where a failure apart from a call is told, e.g. one while following a change. */
   readonly log?: (message: string) => void;
+  /** Where the target's pull request is looked up (REQ-WEB-PULL-REQUEST); none when absent. */
+  readonly pullRequests?: PullRequests;
 };
 
 /**
@@ -369,6 +372,27 @@ export const createReviewApi = (
         const reviewing = await loading(errors, loaded);
         await reviewing.reset();
         return view(reviewing);
+      }),
+      pullRequest: os.review.pullRequest.handler(async ({ errors }) => {
+        const reviewing = await loading(errors, loaded);
+        const { pullRequests } = options;
+        if (pullRequests === undefined) {
+          return null;
+        }
+        // A pull request that cannot be looked up (no `gh`, not signed in, not on GitHub) is not
+        // shown: it is logged, and the review is shown without it.
+        try {
+          return await pullRequestOf(
+            deps.local,
+            pullRequests,
+            reviewing.target,
+            reviewing.base.name,
+          );
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error);
+          options.log?.(`could not look up the pull request: ${message}`);
+          return null;
+        }
       }),
       changes: os.review.changes.handler(async function* ({ signal }) {
         for await (const change of changes.subscribe('review', { signal })) {

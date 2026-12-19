@@ -1,6 +1,7 @@
 import { DiffCache } from '@kaiko/application';
-import type { TargetSpec } from '@kaiko/application';
+import type { PullRequests, TargetSpec } from '@kaiko/application';
 import { GitRepository } from '@kaiko/git';
+import { GhPullRequests } from '@kaiko/github';
 import { SqliteReviewStore } from '@kaiko/sqlite';
 import { RPCHandler } from '@orpc/server/fetch';
 import { join } from 'node:path';
@@ -18,7 +19,7 @@ import { watchWorkingTree } from './working-tree-watcher';
 export type { KaikoBundle } from './bundle';
 export { FeedbackQueue } from './feedback-queue';
 export type { Feedback } from './feedback-queue';
-export type { TargetSpec } from '@kaiko/application';
+export type { PullRequest, PullRequests, TargetSpec } from '@kaiko/application';
 
 export type KaikoServer = {
   /** The Web UI's URL, including the per-launch token. */
@@ -68,6 +69,11 @@ export type ServerOptions = {
   readonly feedback?: FeedbackQueue;
   /** How it serves; by default the built Web UI, at a random port and token. */
   readonly serve?: ServeOptions;
+  /**
+   * Where the target's pull request is looked up (REQ-WEB-PULL-REQUEST); by default GitHub, with
+   * the GitHub CLI (`gh`).
+   */
+  readonly pullRequests?: PullRequests;
 };
 
 /** A token: a path segment of letters, digits and hyphens, long enough not to be guessed. */
@@ -138,6 +144,7 @@ export const startServer = async (options: ServerOptions): Promise<KaikoServer> 
               }),
           }),
       log,
+      pullRequests: options.pullRequests ?? new GhPullRequests(nodeCommandRunner, options.cwd),
     },
   );
   const rpc = new RPCHandler(api.router);

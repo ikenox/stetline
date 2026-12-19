@@ -339,6 +339,29 @@ button {
   color: var(--muted);
   font-family: var(--sans-font);
 }
+/* The target's pull request, after the base: `feature → origin/main #123 open`, in the colors
+   GitHub gives its states. */
+.toolbar .pull-request {
+  flex-shrink: 0;
+  color: var(--accent);
+  text-decoration: none;
+}
+.toolbar .pull-request:hover {
+  text-decoration: underline;
+}
+.toolbar .pull-request .state {
+  margin-left: 6px;
+  font-family: var(--sans-font);
+}
+.toolbar .pull-request.open .state {
+  color: var(--additions);
+}
+.toolbar .pull-request.merged .state {
+  color: var(--agent);
+}
+.toolbar .pull-request.closed .state {
+  color: var(--deletions);
+}
 .error {
   background: var(--error-bg);
   padding: 6px 12px;

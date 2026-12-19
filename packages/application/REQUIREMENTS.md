@@ -15,6 +15,7 @@
 - **REQ-APP-BASE**: base は、開くときにブランチ（ローカル、リモート追跡）・タグ・コミットのどれかで指定する。名前は git と同じ規則で commit にする。省略したら mainline（REQ-GIT-MAINLINE）にする。
 - **REQ-APP-BASE-UNKNOWN**: base を解決できないとき、名前が複数の ref に当たるとき（git が曖昧だと警告する名前。`heads/main`・`tags/main` のように種類を付ければ指せる）、target と共通の祖先がないときは、推測せずにエラーにする。同じ名前のタグなどに base がすり替わり、見るべき変更が diff から消えることを起こさないため。
 - **REQ-APP-REF-RELOAD**: ref で指定した base とブランチの target は、読み直すたびに、その時点で ref が指すコミットにする。リモート追跡ブランチは、利用者が fetch した時点の内容になる。
+- **REQ-APP-PULL-REQUEST**: target と base に対応する PR は、head が target のブランチの、base が base のブランチの、リモートでの名前である PR とする。リモート追跡ブランチのリモートでの名前は、リモートの名前を除いたもの（`origin/feature` なら `feature`）。ローカルのブランチでは、upstream があればそのリモートでの名前、なければ同じ名前。open の PR があればそのうち最も新しいもの、なければ最も新しいものにする。detached HEAD の作業ツリーと、ブランチでない base（タグ・コミット）には、対応する PR はない。
 - **REQ-APP-DISPLAY-DIFF**: どの行が追加・削除かは、取得元が返す diff のとおりにする。
 - **REQ-APP-GENERATED**: 表示 diff の T の `.gitattributes` で `linguist-generated`（`linguist-generated=true`）が付いたファイルを、生成されたファイルとする。GitHub と同じ指定で、レビューを省いてよいファイルを示せるようにするため。属性の付いていないファイルを、パスや内容から推測して生成されたファイルとすることはしない。生成されたファイルも、変更行のチェックはほかのファイルと変わらない。
 - **REQ-APP-OBSERVE**: 作業ツリーの target では、未コミットの変更のレビューは、表示（読み直し）した時点の作業ツリーを基準にする。表示した後に編集された行だけが、次に読み直したときに未レビューに戻る。内容が変わっていなければ、読み直しても何も記録しない。スナップショットは常に作業ツリー全体を対象にする。

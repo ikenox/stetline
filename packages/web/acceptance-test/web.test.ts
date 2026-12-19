@@ -1,6 +1,6 @@
 import { GitFixture, lines } from '@kaiko/git/test-support';
 import { startServer } from '@kaiko/server';
-import type { KaikoServer } from '@kaiko/server';
+import type { KaikoServer, PullRequest } from '@kaiko/server';
 import { chmodSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { chromium } from 'playwright';
@@ -553,6 +553,53 @@ describe('Web UI', { timeout: 30_000 }, () => {
     await server.open({ target: { kind: 'worktree' } });
     const folder = basename(repo.git('rev-parse', '--show-toplevel'));
     await expect.poll(() => page.title()).toBe(`${folder} (detached HEAD) → origin/main · Kaiko`);
+  });
+
+  test('REQ-WEB-PULL-REQUEST: links the pull request of the target and the base, without waiting for it', async () => {
+    const pullRequest: PullRequest = {
+      number: 12,
+      title: 'Add b.ts',
+      url: 'https://github.com/o/r/pull/12',
+      state: 'open',
+    };
+    // Answers only when let, to show that the diff does not wait for it; fails for other bases.
+    const answer = Promise.withResolvers<readonly PullRequest[]>();
+    const asked: string[] = [];
+    await page.close();
+    await server.close();
+    repo.git('remote', 'add', 'origin', 'https://example.com/origin.git');
+    repo.git('branch', '--quiet', 'other', 'HEAD~1');
+    server = await startServer({
+      cwd: repo.dir,
+      pullRequests: {
+        find: (head, base) => {
+          asked.push(`${head}..${base}`);
+          return base === 'main' ? answer.promise : Promise.reject(new Error('not on GitHub'));
+        },
+      },
+    });
+    page = await browser.newPage();
+    await page.goto(server.url);
+    await row('add', 'b1').waitFor();
+    const link = page.getByRole('link', { name: /^Pull request/ });
+    await expect(link.count()).resolves.toBe(0);
+
+    answer.resolve([pullRequest]);
+    await expect.poll(() => link.getAttribute('aria-label')).toBe('Pull request #12, open');
+    await expect(link.textContent()).resolves.toBe('#12open');
+    await expect(link.getAttribute('href')).resolves.toBe(pullRequest.url);
+    await expect(link.getAttribute('target')).resolves.toBe('_blank');
+    await expect(link.getAttribute('title')).resolves.toBe('Add b.ts');
+    expect(asked).toEqual(['feature..main']);
+
+    // A base that is not a branch has none, nor one that cannot be looked up.
+    await server.open({ base: 'HEAD~1', target: { kind: 'worktree' } });
+    await expect.poll(() => page.getByLabel('Base').textContent()).toBe('HEAD~1');
+    await expect.poll(() => link.count()).toBe(0);
+    await server.open({ base: 'other', target: { kind: 'worktree' } });
+    await expect.poll(() => asked).toEqual(['feature..main', 'feature..other']);
+    await expect.poll(() => page.getByLabel('Base').textContent()).toBe('other');
+    await expect(link.count()).resolves.toBe(0);
   });
 
   test('REQ-WEB-BASE: shows the base, the mainline when none was given', async () => {
