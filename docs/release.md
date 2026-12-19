@@ -28,9 +28,9 @@ The repository's own `plugin.json` has no version: Claude Code reads it only whe
    pnpm release:tag
    ```
 
-   It tags `v<version>` (`scripts/release-tag.ts`), and refuses unless the commit is the tip of `origin/main`, nothing is left uncommitted, and the version has no tag yet.
+   It tags `v<version>` (`scripts/release-tag.ts`), and refuses unless the commit is the tip of `origin/main`, nothing is left uncommitted, and the version has no tag yet. Wait for CI on main to pass first: the release workflow does not run the checks and tests again.
 
-3. The pushed tag runs `.github/workflows/release.yml`, which runs the checks and tests, builds the packages, and stages both on npm (`npm stage publish`). It uploads through trusted publishing (OIDC), so the repository holds no token.
+3. The pushed tag runs `.github/workflows/release.yml`, which builds the packages and stages both on npm (`npm stage publish`). It uploads through trusted publishing (OIDC), so the repository holds no token.
 4. Approve both staged versions, with 2FA: on npmjs.com, in each package's "Staged Packages" tab, or with `npm stage list` and `npm stage approve <stage-id>` (npm 11.15.0 or later). Only then do they become `latest`. The workflow cannot approve, so whoever takes over CI or GitHub still cannot publish a version on their own.
 
 Approve the CLI and the plugin together: they carry the same bundle and are meant to go out as one release.

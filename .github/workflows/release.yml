@@ -24,9 +24,7 @@ jobs:
             echo "the tag ${GITHUB_REF_NAME} is not v${version}" >&2
             exit 1
           fi
-      - run: pnpm check
-      - run: pnpm --filter @kaiko/web exec playwright install --with-deps chromium
-      - run: pnpm test
+      # The checks and tests ran in CI on main: `pnpm release:tag` tags only the tip of origin/main.
       - run: pnpm build:packages
       # Staged publishing needs npm 11.15.0 or later, which comes with Node 26.
       - run: npm --version
