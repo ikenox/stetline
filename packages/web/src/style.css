@@ -736,23 +736,18 @@ tr.composer .composer {
 .thread .composer {
   margin-top: 10px;
 }
-/* A thread stands out from the code as a card, marked on its left in the accent color while it
-   is unresolved, and in a muted one once resolved. */
+/* A thread stands out from the code as a card. */
 .thread {
   max-width: 80ch;
   box-sizing: border-box;
-  padding: 10px 12px 10px 14px;
+  padding: 10px 12px;
   border: 1px solid var(--border);
-  border-left: 3px solid var(--accent);
   border-radius: 8px;
   background: var(--bg);
   box-shadow: var(--card-shadow);
   font-family: var(--sans-font);
   font-size: 14px;
   line-height: 1.5;
-}
-.thread.resolved {
-  border-left-color: var(--border);
 }
 /* Its text a little dimmer once resolved, its buttons as they were. */
 .thread.resolved .message :is(.avatar, .author, .markdown) {
