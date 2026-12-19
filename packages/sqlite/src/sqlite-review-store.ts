@@ -1,7 +1,7 @@
 import type { ReviewStore } from '@kaiko/application';
 import type { SnapshotRecord, SnapshotRef } from '@kaiko/lineage';
 import { observeWorkingTree } from '@kaiko/lineage';
-import type { Comment, Reply } from '@kaiko/review';
+import type { Comment, Reply, ReplyAuthor } from '@kaiko/review';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -280,13 +280,14 @@ export class SqliteReviewStore implements ReviewStore {
     return Promise.resolve();
   }
 
-  deleteReply(workspace: string, id: string, at: number): Promise<void> {
+  deleteReply(workspace: string, id: string, author: ReplyAuthor, at: number): Promise<void> {
     this.#db
       .prepare(
         `DELETE FROM workspace_comment_replies
-          WHERE workspace = ? AND comment_id = ? AND json_extract(reply, '$.at') = ?`,
+          WHERE workspace = ? AND comment_id = ?
+            AND json_extract(reply, '$.author') = ? AND json_extract(reply, '$.at') = ?`,
       )
-      .run(workspace, id, at);
+      .run(workspace, id, author, at);
     return Promise.resolve();
   }
 

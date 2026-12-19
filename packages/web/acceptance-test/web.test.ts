@@ -825,27 +825,37 @@ describe('Web UI', { timeout: 30_000 }, () => {
     await unread.waitFor({ state: 'detached' });
   });
 
-  test('REQ-WEB-COMMENT-DELETE: deletes a thread', async () => {
+  test('REQ-WEB-COMMENT-DELETE: deletes a thread, from its first comment pointed at', async () => {
     await writeComment(row('add', 'A2'), 'Delete me');
-    await page
-      .getByRole('group', { name: 'Comment thread' })
-      .getByRole('button', { name: 'Delete' })
-      .click();
+    const first = page.getByRole('group', { name: 'Comment thread' }).locator('.message').first();
+    const remove = first.getByRole('button', { name: 'Delete thread' });
+    await expect(remove.isVisible()).resolves.toBe(false);
+    await first.hover();
+    await remove.click();
     await page.getByRole('group', { name: 'Comment thread' }).waitFor({ state: 'detached' });
     await (await openComments()).getByText('No unresolved comments.').waitFor();
   });
 
-  test('REQ-WEB-COMMENT-DELETE: deletes a reply, from the reply pointed at', async () => {
+  test("REQ-WEB-COMMENT-DELETE: deletes the reviewer's own reply, from the reply pointed at, and never the agent's", async () => {
     const id = await writeComment(row('add', 'A2'), 'Keep me');
-    expect(await server.reply(id, 'Delete this reply')).toBe(true);
     const thread = page.getByRole('group', { name: 'Comment thread' });
-    const reply = thread.locator('.message.agent', { hasText: 'Delete this reply' });
-    const remove = reply.getByRole('button', { name: 'Delete reply' });
+    await thread.getByRole('button', { name: 'Reply', exact: true }).click();
+    await thread.getByLabel('Reply').fill('Delete this reply');
+    await thread.getByLabel('Reply').press('ControlOrMeta+Enter');
+    const mine = thread.locator('.message.user', { hasText: 'Delete this reply' });
+    await mine.waitFor();
+    expect(await server.reply(id, 'An answer')).toBe(true);
+    const theirs = thread.locator('.message.agent', { hasText: 'An answer' });
+    await theirs.hover();
+    await expect(theirs.getByRole('button', { name: 'Delete reply' }).count()).resolves.toBe(0);
+
+    const remove = mine.getByRole('button', { name: 'Delete reply' });
     await expect(remove.isVisible()).resolves.toBe(false);
-    await reply.hover();
+    await mine.hover();
     await remove.click();
-    await reply.waitFor({ state: 'detached' });
+    await mine.waitFor({ state: 'detached' });
     await thread.getByText('Keep me').waitFor();
+    await theirs.waitFor();
   });
 
   test.todo('REQ-WEB-NO-ADAPTER: shows how to have the agent fetch comments without an adapter');

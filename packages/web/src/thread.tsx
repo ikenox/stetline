@@ -242,36 +242,13 @@ export const Thread = (
           author="user"
           text={props.comment.body}
           tools={
-            // At the thread's top right, apart from the way to reply under it.
-            <div class="thread-tools">
-              <button
-                type="button"
-                class="button small ghost icon resolve"
-                aria-label={props.comment.resolved ? 'Unresolve' : 'Resolve'}
-                title={props.comment.resolved ? 'Unresolve' : 'Resolve'}
-                onClick={() => props.onResolve(props.comment.id, !props.comment.resolved)}
-              >
-                <Show
-                  when={props.comment.resolved}
-                  fallback={
-                    // A check mark.
-                    <svg viewBox="0 0 16 16" aria-hidden="true">
-                      <path d="M3.25 8.5 6.5 11.75l6.25-7" />
-                    </svg>
-                  }
-                >
-                  {/* An arrow turning back. */}
-                  <svg viewBox="0 0 16 16" aria-hidden="true">
-                    <path d="M5.75 3.25 2.75 6.25l3 3" />
-                    <path d="M2.75 6.25h6.5a4 4 0 0 1 0 8h-2.5" />
-                  </svg>
-                </Show>
-              </button>
+            // As on a reply, shown while the comment is pointed at; it deletes the whole thread.
+            <div class="message-tools">
               <button
                 type="button"
                 class="button small ghost danger icon"
-                aria-label="Delete"
-                title="Delete"
+                aria-label="Delete thread"
+                title="Delete thread"
                 onClick={() => props.onDelete(props.comment.id)}
               >
                 <BinIcon />
@@ -286,18 +263,22 @@ export const Thread = (
               text={reply.body}
               flashing={arrivedReplies().has(replyKey(props.comment.id, reply.at))}
               tools={
-                // Shown while the reply is pointed at, so that a bin on each does not crowd them.
-                <div class="message-tools">
-                  <button
-                    type="button"
-                    class="button small ghost danger icon"
-                    aria-label="Delete reply"
-                    title="Delete reply"
-                    onClick={() => props.onDeleteReply(props.comment.id, reply.at)}
-                  >
-                    <BinIcon />
-                  </button>
-                </div>
+                // Only the reviewer's own replies can be deleted: the agent still has its replies
+                // in its session. Shown while the reply is pointed at, so that a bin on each does
+                // not crowd them.
+                reply.author === 'user' && (
+                  <div class="message-tools">
+                    <button
+                      type="button"
+                      class="button small ghost danger icon"
+                      aria-label="Delete reply"
+                      title="Delete reply"
+                      onClick={() => props.onDeleteReply(props.comment.id, reply.at)}
+                    >
+                      <BinIcon />
+                    </button>
+                  </div>
+                )
               }
             />
           )}
@@ -330,6 +311,32 @@ export const Thread = (
           onCancel={() => setReplying(false)}
         />
       </Show>
+      {/* On a row of its own under the way to reply, as GitHub does, so that it is not taken for
+          part of replying. */}
+      <div class="thread-footer">
+        <button
+          type="button"
+          class="button small resolve"
+          onClick={() => props.onResolve(props.comment.id, !props.comment.resolved)}
+        >
+          <Show
+            when={props.comment.resolved}
+            fallback={
+              // A check mark.
+              <svg viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M3.25 8.5 6.5 11.75l6.25-7" />
+              </svg>
+            }
+          >
+            {/* An arrow turning back. */}
+            <svg viewBox="0 0 16 16" aria-hidden="true">
+              <path d="M5.75 3.25 2.75 6.25l3 3" />
+              <path d="M2.75 6.25h6.5a4 4 0 0 1 0 8h-2.5" />
+            </svg>
+          </Show>
+          {props.comment.resolved ? 'Unresolve' : 'Resolve'}
+        </button>
+      </div>
     </div>
   );
 };

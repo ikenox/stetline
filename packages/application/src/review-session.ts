@@ -258,12 +258,15 @@ export class ReviewSession {
     await this.#deps.store.deleteComment(this.#loaded.workspace, id);
   }
 
-  /** REQ-APP-COMMENT-DELETE: deletes a reply to a comment, by when it was written. */
+  /**
+   * REQ-APP-COMMENT-DELETE: deletes a reply of the reviewer's to a comment, by when it was written.
+   * The agent's replies stay: the agent still has them in its session.
+   */
   async deleteReply(id: string, at: number): Promise<void> {
     if (!this.#comments.some((comment) => comment.id === id)) {
       throw new CommentNotFoundError(`there is no comment ${id} in ${this.#loaded.workspace}`);
     }
-    await this.#deps.store.deleteReply(this.#loaded.workspace, id, at);
+    await this.#deps.store.deleteReply(this.#loaded.workspace, id, 'user', at);
     this.#comments = await commentsOf(this.#deps, this.#loaded);
   }
 
