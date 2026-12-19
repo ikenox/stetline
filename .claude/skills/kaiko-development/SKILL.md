@@ -1,6 +1,6 @@
 ---
 name: kaiko-development
-description: Kaiko のリポジトリで、変更を Kaiko 自身でレビューしながら開発する手順（/kaiko-dev attach、/kaiko、保存で何が読み直され何に /mcp の再接続が要るか、main が進んだあとの反映）。ワークツリーで Kaiko の作業を始めるとき、書いた Kaiko の変更を試したい・レビューしたいと言われたとき、変更が動いている Kaiko に出ないとき、/kaiko や /kaiko-dev が思ったとおりに動かないときに使う。
+description: Kaiko のリポジトリで、変更を Kaiko 自身でレビューしながら開発する手順（/kaiko-dev attach、/kaiko、保存で何が読み直され何に /mcp の再接続が要るか、新しいリリースの反映）。ワークツリーで Kaiko の作業を始めるとき、書いた Kaiko の変更を試したい・レビューしたいと言われたとき、変更が動いている Kaiko に出ないとき、/kaiko や /kaiko-dev が思ったとおりに動かないときに使う。
 ---
 
 # Kaiko の開発

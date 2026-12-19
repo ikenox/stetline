@@ -581,85 +581,96 @@ export const DiffView = (props: Props) => {
         <LineStat additions={props.file.additions} deletions={props.file.deletions} />
         <Unresolved count={unresolved()} />
       </h2>
-      {/* A comment being written on lines no longer in the diff stays, at the top with the
-          outdated threads, so that what was written is not lost (REQ-WEB-FOLLOW). */}
-      <Show
-        when={
-          !props.collapsed &&
-          (outdated().length > 0 ||
-            (props.draft !== undefined &&
-              props.draft.rows === undefined &&
-              props.diff !== undefined))
-        }
-      >
-        <div class="outdated-threads">
-          <Show when={props.draft?.rows === undefined ? props.draft : undefined}>
-            {(draft) => <div class="outdated-draft">{draftComposer(draft)}</div>}
+      {/* What a collapsed file hides: all of it but its header. */}
+      <Show when={!props.collapsed}>
+        <div class="file-body">
+          {/* A comment being written on lines no longer in the diff stays, at the top with the
+              outdated threads, so that what was written is not lost (REQ-WEB-FOLLOW). */}
+          <Show
+            when={
+              outdated().length > 0 ||
+              (props.draft !== undefined &&
+                props.draft.rows === undefined &&
+                props.diff !== undefined)
+            }
+          >
+            <div class="outdated-threads">
+              <Show when={props.draft?.rows === undefined ? props.draft : undefined}>
+                {(draft) => <div class="outdated-draft">{draftComposer(draft)}</div>}
+              </Show>
+              <For each={outdated()}>{(comment) => <Thread comment={comment} {...actions} />}</For>
+            </div>
           </Show>
-          <For each={outdated()}>{(comment) => <Thread comment={comment} {...actions} />}</For>
+          <Show when={props.withheld}>
+            <div class="withheld">
+              <span>Generated files are not rendered by default.</span>
+              <button type="button" onClick={() => props.onReveal()}>
+                Load diff
+              </button>
+            </div>
+          </Show>
+          <Show when={props.diff?.hunks.length === 0}>
+            <div class="no-lines">{noLinesNotice(props.file)}</div>
+          </Show>
+          <Show when={!props.withheld && props.diff?.hunks.length !== 0}>
+            <table
+              style={{ '--line-digits': lineDigits() }}
+              onMouseLeave={() => setHovered(undefined)}
+            >
+              <tbody>
+                <For each={keys()}>
+                  {(key) => {
+                    const line = () => lines().get(key);
+                    // A key names one kind of line for good: only what is in it changes.
+                    const kind = untrack(line)?.kind;
+                    switch (kind) {
+                      case 'hunk':
+                        return (
+                          <HunkLine
+                            hunk={() => ((it) => (it?.kind === 'hunk' ? it.hunk : -1))(line())}
+                          />
+                        );
+                      case 'row':
+                        return (
+                          <RowLine
+                            index={() => ((it) => (it?.kind === 'row' ? it.row : -1))(line())}
+                          />
+                        );
+                      case 'thread':
+                        return (
+                          <Show
+                            when={((it) => (it?.kind === 'thread' ? it.comment : undefined))(
+                              line(),
+                            )}
+                          >
+                            {(comment) => (
+                              <tr class="comment">
+                                <td colSpan={4}>
+                                  <Thread comment={comment()} {...actions} />
+                                </td>
+                              </tr>
+                            )}
+                          </Show>
+                        );
+                      case 'draft':
+                        return (
+                          <Show when={props.draft}>
+                            {(draft) => (
+                              <tr class="composer">
+                                <td colSpan={4}>{draftComposer(draft)}</td>
+                              </tr>
+                            )}
+                          </Show>
+                        );
+                      case undefined:
+                        return undefined;
+                    }
+                  }}
+                </For>
+              </tbody>
+            </table>
+          </Show>
         </div>
-      </Show>
-      <Show when={!props.collapsed && props.withheld}>
-        <div class="withheld">
-          <span>Generated files are not rendered by default.</span>
-          <button type="button" onClick={() => props.onReveal()}>
-            Load diff
-          </button>
-        </div>
-      </Show>
-      <Show when={!props.collapsed && props.diff?.hunks.length === 0}>
-        <div class="no-lines">{noLinesNotice(props.file)}</div>
-      </Show>
-      <Show when={!props.collapsed && !props.withheld && props.diff?.hunks.length !== 0}>
-        <table style={{ '--line-digits': lineDigits() }} onMouseLeave={() => setHovered(undefined)}>
-          <tbody>
-            <For each={keys()}>
-              {(key) => {
-                const line = () => lines().get(key);
-                // A key names one kind of line for good: only what is in it changes.
-                const kind = untrack(line)?.kind;
-                switch (kind) {
-                  case 'hunk':
-                    return (
-                      <HunkLine
-                        hunk={() => ((it) => (it?.kind === 'hunk' ? it.hunk : -1))(line())}
-                      />
-                    );
-                  case 'row':
-                    return (
-                      <RowLine index={() => ((it) => (it?.kind === 'row' ? it.row : -1))(line())} />
-                    );
-                  case 'thread':
-                    return (
-                      <Show
-                        when={((it) => (it?.kind === 'thread' ? it.comment : undefined))(line())}
-                      >
-                        {(comment) => (
-                          <tr class="comment">
-                            <td colSpan={4}>
-                              <Thread comment={comment()} {...actions} />
-                            </td>
-                          </tr>
-                        )}
-                      </Show>
-                    );
-                  case 'draft':
-                    return (
-                      <Show when={props.draft}>
-                        {(draft) => (
-                          <tr class="composer">
-                            <td colSpan={4}>{draftComposer(draft)}</td>
-                          </tr>
-                        )}
-                      </Show>
-                    );
-                  case undefined:
-                    return undefined;
-                }
-              }}
-            </For>
-          </tbody>
-        </table>
       </Show>
     </section>
   );

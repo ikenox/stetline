@@ -2,7 +2,7 @@ import { GitFixture, lines } from '@kaiko/git/test-support';
 import { startServer } from '@kaiko/server';
 import type { KaikoServer } from '@kaiko/server';
 import { chmodSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { chromium } from 'playwright';
 import type { Browser, Locator, Page } from 'playwright';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from 'vitest';
@@ -609,6 +609,18 @@ describe('Web UI', { timeout: 30_000 }, () => {
       .toBe(
         `${repo.git('rev-parse', '--show-toplevel')} · feature @ ${repo.git('rev-parse', '--short=7', 'HEAD')}`,
       );
+  });
+
+  test('REQ-WEB-TITLE: titles the page with the target and the base', async () => {
+    await expect.poll(() => page.title()).toBe('feature → origin/main · Kaiko');
+    await server.open({ base: 'HEAD~1', target: { kind: 'branch', name: 'feature' } });
+    await expect.poll(() => page.title()).toBe('feature → HEAD~1 · Kaiko');
+
+    // A working tree with a detached HEAD is named by its folder.
+    repo.git('checkout', '--quiet', '--detach');
+    await server.open({ target: { kind: 'worktree' } });
+    const folder = basename(repo.git('rev-parse', '--show-toplevel'));
+    await expect.poll(() => page.title()).toBe(`${folder} (detached HEAD) → origin/main · Kaiko`);
   });
 
   test('REQ-WEB-BASE: shows the base, the mainline when none was given', async () => {

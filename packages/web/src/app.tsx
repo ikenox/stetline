@@ -21,6 +21,23 @@ import { arrivals, createReadTracker, lastAgentReplyAt } from './unread';
  * What the review shows (REQ-WEB-WORKTREE, REQ-WEB-BASE): the working tree and its branch, or the
  * repository, the branch and its tip; and the base it is diffed against.
  */
+/**
+ * The page's title (REQ-WEB-TITLE): the target and the base it is diffed against, most telling
+ * first, as a narrow tab keeps the start. The target is its branch, or for a working tree with a
+ * detached HEAD the name of its folder.
+ */
+export const titleOf = (review: Review | undefined): string => {
+  if (review === undefined) {
+    return 'Kaiko';
+  }
+  const { target } = review;
+  const name =
+    target.kind === 'branch' || target.branch !== null
+      ? target.branch
+      : `${target.worktree.split(/[\\/]/).findLast((part) => part !== '') ?? target.worktree} (detached HEAD)`;
+  return `${name} → ${review.base.name} · Kaiko`;
+};
+
 const Place = (props: { readonly review: Review }) => {
   const where = () => {
     const { target } = props.review;
@@ -432,6 +449,9 @@ export const App = () => {
     (review()?.comments ?? []).filter((comment) => !comment.resolved).length;
   /** How many comments and replies are kept to send later (REQ-WEB-COMMENT-PENDING). */
   const pending = () => pendingCount(review()?.comments ?? []);
+  createEffect(() => {
+    document.title = titleOf(review());
+  });
   const sendAll = () => void run(() => api.comments.send({}));
   /** The unresolved threads the agent replied to since they were read (REQ-WEB-COMMENT-UNREAD). */
   const unreadCount = () =>

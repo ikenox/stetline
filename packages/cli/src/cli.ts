@@ -6,7 +6,8 @@ import { resolve } from 'node:path';
 import { openBrowser } from './browser';
 import { parseCommand, USAGE } from './command';
 
-const VERSION = '0.0.0';
+// Run from the source, the version is not known.
+const VERSION = import.meta.kaikoBundle?.version ?? '0.0.0';
 
 const command = parseCommand(process.argv.slice(2));
 switch (command.kind) {
