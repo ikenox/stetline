@@ -1,71 +1,71 @@
-# application の要件
+# application requirements
 
-取得元・UI・入口に依存しない、レビューの振る舞い。ID の規則は [docs/README.md](../../docs/README.md)、用語は [docs/glossary.md](../../docs/glossary.md)、行の同一性の理論は [line-identity.md](../lineage/docs/line-identity.md)。
+Review behavior that does not depend on the source, the UI or the entry point. The ID rules are in [docs/README.md](../../docs/README.md), the terms in [docs/glossary.md](../../docs/glossary.md), and the theory of line identity in [line-identity.md](../lineage/docs/line-identity.md).
 
-## レビュー対象
+## Review target
 
-レビュー対象は、base と target で決まる。B は base が指すコミット。
+What is reviewed is decided by base and target. B is the commit that base points to.
 
-| ID                      | target                                                                                    | 表示 diff の O                | 表示 diff の T               |
-| ----------------------- | ----------------------------------------------------------------------------------------- | ----------------------------- | ---------------------------- |
-| REQ-APP-TARGET-WORKTREE | 作業ツリー: そのブランチの B との差分。未コミットの変更を含む                             | merge-base(B, HEAD)           | 作業ツリーのスナップショット |
-| REQ-APP-TARGET-BRANCH   | ブランチ: そのブランチの B との差分。ローカルのブランチでも、リモート追跡ブランチでもよい | merge-base(B, ブランチの先端) | ブランチの先端               |
+| ID                      | target                                                                                            | O of the displayed diff          | T of the displayed diff      |
+| ----------------------- | ------------------------------------------------------------------------------------------------- | -------------------------------- | ---------------------------- |
+| REQ-APP-TARGET-WORKTREE | Working tree: the changes of its branch against B, uncommitted changes included                   | merge-base(B, HEAD)              | Snapshot of the working tree |
+| REQ-APP-TARGET-BRANCH   | Branch: the changes of the branch against B. It may be a local branch or a remote-tracking branch | merge-base(B, tip of the branch) | Tip of the branch            |
 
-- **REQ-APP-TARGET-UNKNOWN**: target のパスが作業ツリーの中にないとき、target のブランチ名が git の規則で1つの ref に決まらないとき（どの ref にも当たらない、または複数の ref に当たる）、決まった ref がブランチ（ローカルかリモート追跡）でないときは、推測せずにエラーにする。
-- **REQ-APP-BASE**: base は、開くときにブランチ（ローカル、リモート追跡）・タグ・コミットのどれかで指定する。名前は git と同じ規則で commit にする。省略したら mainline（REQ-GIT-MAINLINE）にする。
-- **REQ-APP-BASE-UNKNOWN**: base を解決できないとき、名前が複数の ref に当たるとき（git が曖昧だと警告する名前。`heads/main`・`tags/main` のように種類を付ければ指せる）、target と共通の祖先がないときは、推測せずにエラーにする。同じ名前のタグなどに base がすり替わり、見るべき変更が diff から消えることを起こさないため。
-- **REQ-APP-REF-RELOAD**: ref で指定した base とブランチの target は、読み直すたびに、その時点で ref が指すコミットにする。リモート追跡ブランチは、利用者が fetch した時点の内容になる。
-- **REQ-APP-PULL-REQUEST**: target と base に対応する PR は、head が target のブランチの、base が base のブランチの、リモートでの名前である PR とする。リモート追跡ブランチのリモートでの名前は、リモートの名前を除いたもの（`origin/feature` なら `feature`）。ローカルのブランチでは、upstream があればそのリモートでの名前、なければ同じ名前。open の PR があればそのうち最も新しいもの、なければ最も新しいものにする。detached HEAD の作業ツリーと、ブランチでない base（タグ・コミット）には、対応する PR はない。
-- **REQ-APP-DISPLAY-DIFF**: どの行が追加・削除かは、取得元が返す diff のとおりにする。
-- **REQ-APP-GENERATED**: 表示 diff の T の `.gitattributes` で `linguist-generated`（`linguist-generated=true`）が付いたファイルを、生成されたファイルとする。GitHub と同じ指定で、レビューを省いてよいファイルを示せるようにするため。属性の付いていないファイルを、パスや内容から推測して生成されたファイルとすることはしない。生成されたファイルも、変更行のチェックはほかのファイルと変わらない。
-- **REQ-APP-OBSERVE**: 作業ツリーの target では、未コミットの変更のレビューは、表示（読み直し）した時点の作業ツリーを基準にする。表示した後に編集された行だけが、次に読み直したときに未レビューに戻る。内容が変わっていなければ、読み直しても何も記録しない。スナップショットは常に作業ツリー全体を対象にする。
+- **REQ-APP-TARGET-UNKNOWN**: When the path of the target is not inside a working tree, when the branch name of the target does not resolve to a single ref by git's rules (it matches no ref, or matches several refs), or when the resolved ref is not a branch (local or remote-tracking), it is an error, without guessing.
+- **REQ-APP-BASE**: base is given when opening, as a branch (local or remote-tracking), a tag or a commit. The name resolves to a commit by the same rules as git. When omitted, it is the mainline (REQ-GIT-MAINLINE).
+- **REQ-APP-BASE-UNKNOWN**: When base cannot be resolved, when its name matches several refs (a name git warns is ambiguous; adding its kind, as in `heads/main` or `tags/main`, points to it), or when it has no common ancestor with target, it is an error, without guessing. This keeps base from being swapped for a tag or the like with the same name, which would drop the changes to be seen from the diff.
+- **REQ-APP-REF-RELOAD**: A base given by a ref and a branch target are, at each refresh, the commit the ref points to at that moment. A remote-tracking branch has the contents as of when the user fetched it.
+- **REQ-APP-PULL-REQUEST**: The PR for target and base is the PR whose head is the name on the remote of the target's branch and whose base is the name on the remote of the base's branch. The name on the remote of a remote-tracking branch is its name without the remote's name (`feature` for `origin/feature`). For a local branch, it is the name on the remote of its upstream if it has one, and otherwise the same name. It is the newest open PR if there is one, and otherwise the newest PR. A working tree on a detached HEAD, and a base that is not a branch (a tag or a commit), have no PR.
+- **REQ-APP-DISPLAY-DIFF**: Which lines are added or removed follows the diff the source returns.
+- **REQ-APP-GENERATED**: A file marked `linguist-generated` (`linguist-generated=true`) in the `.gitattributes` of T of the displayed diff is a generated file. This lets files that may be skipped in review be marked the same way as on GitHub. A file without the attribute is never guessed to be generated from its path or contents. Changed lines of a generated file are checked the same as in any other file.
+- **REQ-APP-OBSERVE**: For a working tree target, the review of uncommitted changes is based on the working tree as of when it was displayed (refreshed). Only lines edited after it was displayed become unreviewed at the next refresh. If the contents have not changed, a refresh records nothing. A snapshot always covers the whole working tree.
 
-## レビュー済みのチェック
+## Checking as reviewed
 
-- **REQ-APP-MARK**: ファイルの行の範囲（1行でもよい）を指定して、その中の変更行をまとめてレビュー済み、または未レビューにできる。チェック状態は保存され、開き直しても残る。範囲はファイル内に限る。
-- **REQ-APP-UNTRACKABLE**: 行の同一性を履歴から決められない行は「追跡できない」とし、チェックできない。推測で救わず、見ていない行がレビュー済みに見えることは決して起こさない。追跡できなくなるのは次の場合。
-  - base の履歴が書き換えられ、base 側のコミットが一列に並ばない対象（全体）
-  - 必要な diff を取得元から得られないファイル
-  - バイナリファイル
-  - 内部の不変条件が破れた行（バグ。エラーとして報告する）
-- **REQ-APP-FILE-PROGRESS**: ファイルごとに「レビュー済みの変更行の数 / 変更行の数」を数える。
-- **REQ-APP-RESET**: 対象のチェックをすべてリセットできる。
+- **REQ-APP-MARK**: Given a range of lines of a file (a single line is fine), the changed lines in it can be marked reviewed or unreviewed together. The checked state is saved and remains after reopening. A range stays within one file.
+- **REQ-APP-UNTRACKABLE**: A line whose identity cannot be determined from history is "untrackable" and cannot be checked. It is not rescued by guessing; a line that has not been looked at never appears reviewed. Lines become untrackable in the following cases.
+  - A whole target, when the history of base was rewritten so that the base-side commits no longer form a single line of history
+  - A file whose needed diff cannot be obtained from the source
+  - A binary file
+  - A line where an internal invariant is broken (a bug; reported as an error)
+- **REQ-APP-FILE-PROGRESS**: For each file, counts "reviewed changed lines / changed lines".
+- **REQ-APP-RESET**: All checks of the target can be reset.
 
-## 差分が更新されたとき
+## When the diff is updated
 
-[line-identity.md](../lineage/docs/line-identity.md) の定義から導かれる挙動で、個別の特別扱いはしない。
+Behavior that follows from the definitions in [line-identity.md](../lineage/docs/line-identity.md), with no special cases.
 
-- **REQ-APP-UPDATE-CHANGED**: 新しいコミットやローカルの編集でその行が書き換えられた・消されたら、その行は未レビューに戻る。
-- **REQ-APP-UPDATE-UNCHANGED**: 触られていない行はレビュー済みのまま残る。行番号がずれただけではチェックは外れない。
-- **REQ-APP-UPDATE-RENAME**: ファイルを移動・改名しても、変わっていない行のチェックは残る。
-- **REQ-APP-UPDATE-SAME-CONTENT**: 行の同一性は内容ではなく履歴で決まる。一度消した行を同じ内容で書き直した場合も、別の行として未レビューに戻る。同じ内容の行が複数あっても取り違えない。
-- **REQ-APP-UPDATE-BASE-MERGE**: base をブランチにマージしても、ブランチ側の行のチェックは残る。
-- **REQ-APP-UPDATE-CONFLICT**: マージでコンフリクトを解消した箇所は、未レビューから始まり、チェックできる。
-- **REQ-APP-UPDATE-LOCAL-TO-COMMIT**: 未コミットの変更でレビューした行は、そのままコミットされてもチェック状態が引き継がれる。この引き継ぎは、レビューした端末でだけ起こる。
-- **REQ-APP-UPDATE-REWRITE**: rebase・force-push・squash・amend で書き換えられた範囲の行は、すべて未レビューに戻る。
-- **REQ-APP-SHARE-RANGE**: 同じリポジトリの中では、base・target・作業スペースの違う対象どうしでも、同じ変更はチェック状態を共有する。たとえば、作業ツリーでレビューした行は、そのブランチを target にしても（コミットされていれば）レビュー済みのまま。`origin/feature` でレビューした行は、ローカルの `feature` でもレビュー済みのまま。別のリポジトリ（別の clone を含む）とは共有しない。チェックは「その誕生の行を確認した」という履歴についての事実で、どこから見ても同じだから。
+- **REQ-APP-UPDATE-CHANGED**: When a line is rewritten or removed by a new commit or a local edit, the line becomes unreviewed again.
+- **REQ-APP-UPDATE-UNCHANGED**: Untouched lines stay reviewed. A shift in line numbers alone does not clear a check.
+- **REQ-APP-UPDATE-RENAME**: When a file is moved or renamed, the checks of its unchanged lines remain.
+- **REQ-APP-UPDATE-SAME-CONTENT**: The identity of a line is decided by history, not by content. A line once removed and written again with the same content is a different line, and becomes unreviewed again. Several lines with the same content are not mixed up.
+- **REQ-APP-UPDATE-BASE-MERGE**: Merging base into the branch keeps the checks of the lines on the branch side.
+- **REQ-APP-UPDATE-CONFLICT**: Places where a conflict was resolved in a merge start unreviewed and can be checked.
+- **REQ-APP-UPDATE-LOCAL-TO-COMMIT**: Lines reviewed as uncommitted changes keep their checked state when they are committed as they are. This carry-over happens only on the machine where they were reviewed.
+- **REQ-APP-UPDATE-REWRITE**: Every line in the range rewritten by rebase, force-push, squash or amend becomes unreviewed again.
+- **REQ-APP-SHARE-RANGE**: Within the same repository, the same change shares its checked state between review targets that differ in base, target or workspace. For example, a line reviewed on the working tree stays reviewed when its branch is the target (once it is committed). A line reviewed on `origin/feature` stays reviewed on the local `feature`. The checked state is not shared with another repository (another clone included). This is because a check is a fact about history, "the line with that birth was looked at", which is the same from wherever it is seen.
 
-## コメント
+## Comments
 
-- **REQ-APP-COMMENT-RANGE**: 変更行・文脈行の任意の行範囲（ファイル内）にコメントを付けられる。
-- **REQ-APP-COMMENT-SEND**: コメントは、すぐに送るものは、書いたらすぐに1件ずつ、1つのメッセージにしてセッションに送る。エージェントは作業の途中でも届いたメッセージを受け取れ、早く届くほど手戻りが減るため。保留にしたものは REQ-APP-COMMENT-PENDING のとおり。
-- **REQ-APP-COMMENT-PENDING**: コメントとユーザーの返信は、書くときに、すぐに送らず保留にできる。保留のものはセッションに送らず、保存して、開き直しても保留のまま残る。保留のものは1件ずつ送ることも、すべてまとめて送ることもできる。まとめて送るときは、書いた順に、1件ずつのメッセージ（REQ-APP-COMMENT-FORMAT）を一度に送る。スレッドの中のものを送るときは（すぐに送る返信を含む）、そのスレッドでそれより前に書いた保留のもの（コメントと返信）を、書いた順に先に送る。保留のコメントを1件送るときは、そのスレッドの保留の返信もすべて送る。返信が、それが続くものより先に届かないようにするため。指摘をいくつか書きためてから、まとめてエージェントに渡せるようにするため。
-- **REQ-APP-COMMENT-FORMAT**: コメントのメッセージは、Claude の diff へのコメントと同じくらいの情報量にする。含めるのは、ファイルパスと行（新しい側の行、削除した行だけなら古い側の行）、`+`/`-` の別がわかる該当コードの抜粋、コメント本文、それに返信に使うコメントの ID（REQ-MCP-REPLY）。返信の仕方の説明は含めない（ツールの説明で伝わる）。target の場所は、エージェントのセッションの作業ツリーでないときだけ含める。作業ツリーの target ならそのパスとブランチ（detached HEAD ならその旨）、ブランチの target ならブランチ名と先端のコミット、それにリポジトリがセッションのものでなければそのパス。セッションの作業ツリーがわからないときは、作業ツリーの target でも含める。会話を短く保ちつつ、1つのセッションで複数の作業ツリーやブランチを開いても、どこへの指摘か取り違えないようにするため。
-- **REQ-APP-COMMENT-MARKER**: コメントと返信のメッセージは、アダプタが文章を読まずに画面に出せるよう、目印の1行から始める。目印は HTML コメントに入れた JSON で、メッセージの種類（コメントか返信か）、コメントの ID、ファイルパス、行範囲（新しい側・古い側）、レビュアーが書いた本文の1行目を持つ。目印の次の行で何のメッセージかを言い、その後ろにはレビュアーが書いたもの（抜粋と本文、返信なら元のコメントと返信）だけを置く。アダプタが、どのファイルの何行目についてのメッセージかを、文面の書式に頼らずに出せるようにするため（REQ-PLUGIN-ROW）。
-- **REQ-APP-COMMENT-ANCHOR**: コメントの位置は、その範囲の行の誕生で記録する。新しいコミットや編集が来ても、その行が変わっていなければ、コメントは正しい行に付いたまま残る。
-- **REQ-APP-COMMENT-THREAD**: コメントは、返信が並ぶスレッドになる。エージェントもユーザーも返信できる。ユーザーの返信は、どのコメントへの返信かと元のコメントの本文をつけて、すぐにセッションに送る（保留にしたものは REQ-APP-COMMENT-PENDING のとおり）。エージェントの返信は送らない。
-- **REQ-APP-COMMENT-RESOLVE**: スレッドを解決にする・解決を取り消すのは、ユーザーだけ。返信では解決にならない。
-- **REQ-APP-COMMENT-READ**: スレッドごとに、レビュアーがエージェントの返信をどこまで読んだかを記録する。それより後に書かれたエージェントの返信があるスレッドを、未読とする。既読にするのは、そのとき表示していた返信までで、その後に届いた返信は未読のまま残る。レビュアーが返信したとき・解決にしたときも、そのとき表示していた返信までを読んだものとする。どの場合も、記録するのはそのスレッドにあるエージェントの最後の返信までで、まだ書かれていない返信を既読にはしない。既読は保存され、開き直しても残る。レビュアーが、エージェントの返信のうち読んでいないものを見落とさないようにするため。
-- **REQ-APP-COMMENT-OUTDATED**: 範囲内の行が表示 diff の T から消えたら（書き換えられたら）、そのコメントは Outdated になる。Outdated のスレッドにも返信でき、解決にできる。エージェントが指摘を直して行を書き換えたスレッドも、「直した」という返信を読んで解決にできるようにするため。
-- **REQ-APP-COMMENT-DELETE**: Outdated・解決済みを含め、どのスレッドも返信ごと削除できる。ユーザーの返信も1つずつ削除できる。エージェントの返信は削除できない。エージェントのセッションには残っているので、消すと画面とエージェントの話が食い違うため。
-- **REQ-APP-COMMENT-WORKSPACE**: コメントは、書いたときの target の作業スペースに属し、同じ作業スペースの target を開いたときだけ表示する。作業ツリーで書いたコメントは、同じブランチを target にしても表示する（範囲の行が T になければ Outdated になる。REQ-APP-COMMENT-OUTDATED）。
+- **REQ-APP-COMMENT-RANGE**: A comment can be attached to any range of lines (within a file) of changed lines and context lines.
+- **REQ-APP-COMMENT-SEND**: Comments to be sent at once are sent to the session one by one, each as one message, as soon as they are written. This is because the agent can receive a message that arrives even in the middle of its work, and the sooner it arrives, the less work is redone. Those kept pending follow REQ-APP-COMMENT-PENDING.
+- **REQ-APP-COMMENT-PENDING**: A comment or a user reply can be kept pending when it is written, instead of being sent at once. Pending ones are not sent to the session; they are saved and stay pending after reopening. Pending ones can be sent one by one, or all together. When they are sent together, the individual messages (REQ-APP-COMMENT-FORMAT) are sent at once, in the order written. When something in a thread is sent (a reply sent at once included), the pending ones (comments and replies) written before it in that thread are sent first, in the order written. When a pending comment is sent on its own, all the pending replies of its thread are sent too. This keeps a reply from arriving before what it continues. This lets several points be written up and then handed to the agent together.
+- **REQ-APP-COMMENT-FORMAT**: The message of a comment carries about as much information as Claude's comments on a diff. It contains the file path and the lines (the lines on the new side, or on the old side when only removed lines are in it), an excerpt of the code in question that tells `+` from `-`, the comment body, and the ID of the comment to use in a reply (REQ-MCP-REPLY). It does not explain how to reply (the tool description conveys that). The location of the target is included only when it is not the working tree of the agent's session: for a working tree target, its path and its branch (or that HEAD is detached); for a branch target, the branch name and its tip commit, plus the path of the repository when the repository is not the session's. When the working tree of the session is unknown, the location is included even for a working tree target. This keeps the conversation short, while one session that opens several working trees or branches does not mix up which one a point is about.
+- **REQ-APP-COMMENT-MARKER**: The messages of comments and replies start with a marker line, so that an adapter can show them on screen without reading the text. The marker is JSON inside an HTML comment, holding the kind of message (comment or reply), the comment ID, the file path, the line ranges (new side and old side), and the first line of the body the reviewer wrote. The line after the marker says what the message is, and after that comes only what the reviewer wrote (the excerpt and the body; for a reply, the original comment and the reply). This lets an adapter show which lines of which file a message is about without relying on the format of the text (REQ-PLUGIN-ROW).
+- **REQ-APP-COMMENT-ANCHOR**: The position of a comment is recorded by the births of the lines in its range. When new commits or edits come, the comment stays on the right lines as long as those lines have not changed.
+- **REQ-APP-COMMENT-THREAD**: A comment becomes a thread of replies. Both the agent and the user can reply. A user's reply is sent to the session at once, with which comment it replies to and the body of the original comment (those kept pending follow REQ-APP-COMMENT-PENDING). The agent's replies are not sent.
+- **REQ-APP-COMMENT-RESOLVE**: Only the user resolves a thread or unresolves it. A reply does not resolve it.
+- **REQ-APP-COMMENT-READ**: For each thread, how far the reviewer has read the agent's replies is recorded. A thread with an agent reply written after that point is unread. Marking as read covers the replies displayed at that moment; replies that arrive after that stay unread. When the reviewer replies or resolves a thread, the replies displayed at that moment also count as read. In every case, what is recorded goes no further than the agent's last reply in that thread, and a reply not yet written is never marked read. The read state is saved and remains after reopening. This keeps the reviewer from missing the agent's replies they have not read.
+- **REQ-APP-COMMENT-OUTDATED**: When a line in the range disappears from T of the displayed diff (is rewritten), the comment becomes Outdated. An Outdated thread can still be replied to and resolved. This lets a thread whose lines the agent rewrote to fix the point be resolved after reading the "fixed" reply.
+- **REQ-APP-COMMENT-DELETE**: Any thread, Outdated and resolved ones included, can be deleted along with its replies. User replies can also be deleted one by one. The agent's replies cannot be deleted. They remain in the agent's session, so deleting them would make the screen and the agent's account disagree.
+- **REQ-APP-COMMENT-WORKSPACE**: A comment belongs to the workspace of the target it was written on, and is shown only when a target of the same workspace is opened. A comment written on a working tree is also shown when the same branch is the target (if the lines of its range are not in T, it becomes Outdated; REQ-APP-COMMENT-OUTDATED).
 
-## 作業スペース
+## Workspaces
 
-コメントなど、対象に付く付属物を分ける単位。作業の単位はブランチで、作業ツリーはそれをチェックアウトしている場所にすぎないため、ブランチで分ける。チェック状態は作業スペースに属さない（REQ-APP-SHARE-RANGE）。
+The unit that keeps attachments to a review target, such as comments, apart. The unit of work is the branch, and a working tree is only a place where it is checked out, so workspaces are separated by branch. The checked state does not belong to a workspace (REQ-APP-SHARE-RANGE).
 
-- **REQ-APP-WORKSPACE**: target は、1つの作業スペースに属する。ブランチの target と、ブランチをチェックアウトしている作業ツリーの target は、そのブランチ（ref の完全な名前）の作業スペースに属する。ローカルの `feature` とリモート追跡ブランチの `origin/feature` は別の作業スペースになる。detached HEAD の作業ツリーの target は、その作業ツリーの作業スペースに属する。作業ツリーで別のブランチをチェックアウトしたら、その作業ツリーの target は、そのブランチの作業スペースに移る。ワークツリーを作り直したり、別のワークツリーでチェックアウトし直したりしても、同じブランチなら同じ作業スペースになる。
+- **REQ-APP-WORKSPACE**: A target belongs to one workspace. A branch target, and the target of a working tree that has the branch checked out, belong to the workspace of that branch (the full name of its ref). The local `feature` and the remote-tracking branch `origin/feature` are different workspaces. The target of a working tree on a detached HEAD belongs to the workspace of that working tree. When another branch is checked out in a working tree, the target of that working tree moves to the workspace of that branch. Recreating a worktree, or checking the branch out again in another worktree, gives the same workspace as long as the branch is the same.
 
-## 保存
+## Storage
 
-- **REQ-APP-RETENTION**: チェック状態・コメント・作業ツリーの状態の記録は、1件ごとに、最後に使ってから 90 日を超えたら削除する。使ったとは、その行が表示されたこと、または操作したこと。対象を開き続けていても、表示されなくなったもの（Outdated になったコメントなど）は 90 日で消える。
+- **REQ-APP-RETENTION**: Each record of checked state, comments and working tree states is deleted once more than 90 days have passed since it was last used. Used means that its line was displayed, or that it was operated on. Even while the target keeps being opened, what is no longer displayed (such as a comment that became Outdated) disappears after 90 days.

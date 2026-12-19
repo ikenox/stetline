@@ -121,7 +121,7 @@
             "patterns": [
               {
                 "group": ["**/src/**", "./*", "../*", "!../test-support/**"],
-                "message": "要件のテストは、パッケージを公開の入口（パッケージ名）から使う（docs/principles.md）"
+                "message": "A requirement test uses packages through their public entry point, the package name (docs/principles.md)."
               }
             ]
           }

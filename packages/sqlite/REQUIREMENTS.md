@@ -1,7 +1,7 @@
-# sqlite の要件
+# sqlite requirements
 
-レビューの状態を SQLite のデータベースに保存する。ID の規則は [docs/README.md](../../docs/README.md)。
+Stores the review state in an SQLite database. For the ID rules, see [docs/README.md](../../docs/README.md).
 
-- **REQ-SQLITE-CONCURRENT**: 同じデータベースを複数のセッション（プロセス）が同時に使っても、互いの更新が失われない。
-- **REQ-SQLITE-PERSIST**: 保存した状態は、プロセスを終えて開き直しても残る。
-- **REQ-SQLITE-COMPATIBLE**: 版の違う Kaiko が同じデータベースを使っても、互いのデータを壊さず、どちらも動く。
+- **REQ-SQLITE-CONCURRENT**: Even when several sessions (processes) use the same database at the same time, none of their updates are lost.
+- **REQ-SQLITE-PERSIST**: Saved state remains after the process ends and the database is opened again.
+- **REQ-SQLITE-COMPATIBLE**: Even when different versions of Kaiko use the same database, neither breaks the other's data, and both work.

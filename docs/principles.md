@@ -1,29 +1,29 @@
-# 原則
+# Principles
 
-## 設計の原則
+## Design principles
 
-> **git の性質的に本質的・理論的・絶対的なソリューションだけをとり、場当たり的な対応は一切しない。**
+> **Take only solutions that are essential, theoretical and absolute given the nature of git, and never anything ad hoc.**
 
-この方針を、すべての設計判断に優先する最上位の原則とする。新しい機能や例外ケースを検討するときは、まずこの原則に照らして判断する。具体的には次のとおり。
+This is the top principle, and it takes precedence over every other design decision. When considering a new feature or an exceptional case, judge it against this principle first. Concretely:
 
-- 場当たり的な対応とは、推測・ヒューリスティック・失敗したときだけの特別扱い・独自に決めた優先順位などを指す。これらは入れない。
-- git はスナップショットしか保存しておらず、「行の同一性」は diff によってはじめて定まる。したがって行の同一性は **diff による位置の対応付けだけ** で決め、行の内容による推測は一切しない。
-- 使う diff は、レビュー対象と一致させるため、**git 自身が計算する diff** に揃える。
-- 扱えない状況は、推測で救わずに **明示的に対象外** とする。対象外の行は「追跡できない」と表示し、見ていない行がレビュー済みに見えることは決して起こさない。
+- Ad hoc means guesses, heuristics, special handling only when something fails, priorities of our own invention, and the like. None of these go in.
+- git stores only snapshots; "the identity of a line" is defined only by a diff. So the identity of a line is decided **only by the positions a diff maps to each other**, never by guessing from a line's content.
+- The diffs used are **the diffs git itself computes**, so that they match what is being reviewed.
+- Situations that cannot be handled are **explicitly out of scope**, not rescued by guessing. A line that is out of scope is shown as "untrackable"; a line nobody has looked at must never look reviewed.
 
-この原則から導いた制約は [architecture.md](architecture.md) と [packages/lineage/docs/line-identity.md](../packages/lineage/docs/line-identity.md) に書いている。
+The constraints derived from this principle are in [architecture.md](architecture.md) and [packages/lineage/docs/line-identity.md](../packages/lineage/docs/line-identity.md).
 
-## 構造の原則
+## Structure principles
 
-- **構造は、意味（何から導かれるか）と、実行環境・依存の本質的な違いで決める。** 配布先やホストの制約（ビルドできない、パッケージ名を解決できない など）は、配布の工程（バンドルなど）で吸収し、構造に持ち込まない。
-- **「必要になったら分ける」で境界を先送りしない。** 境界があるなら、今のコストではなく、境界があるという事実で決める。
-- **前提が変わったら、その前提に乗っている判断をすべて問い直す。** 新しい判断を上に足すだけにしない。
+- **Structure follows meaning (what something is derived from) and essential differences in runtime environment and dependencies.** Constraints of where it is distributed to or the host (it cannot be built, a package name cannot be resolved, and so on) are absorbed in the distribution steps (bundling and so on), not brought into the structure.
+- **Do not postpone a boundary with "split it when we need to".** If there is a boundary, decide by the fact that it exists, not by what it costs today.
+- **When a premise changes, question every decision that rests on it again.** Do not just add a new decision on top.
 
-## テストの原則
+## Testing principles
 
-- **要件には必ず要件のテストを用意する。** 各要件（`REQ-`）に、それを検証するテストを1つ以上用意する。要件のテストは、パッケージのルートの `acceptance-test/` に置き、そのパッケージやほかのパッケージを、公開の入口（パッケージ名）からだけ使う。その要件を持つコンポーネントの境界か、その外側から検証するため。
-  - コンポーネントの要件（`REQ-APP-`、`REQ-GIT-` など）は、そのコンポーネントを外から使うテストで検証する。たとえば application の要件は、application のユースケースを本物の git と組み合わせたテスト（`packages/git/acceptance-test`）で検証する。
-  - いくつかのコンポーネントを組み合わせて初めて成り立つ要件は、その要件を持つコンポーネントの入口から、組み合わせ全体を動かすテストで検証する。たとえば REQ-MCP-SESSION-BINDING は、MCP サーバーにクライアントを2つつないで検証する。
-- **パターン数が多い要件は、主要なケースだけを要件のテストにしてよい。** 残りのパターンはユニットテストで網羅する。この場合も、その要件のすべてのパターンが、どちらかで検証されていなければならない。
-- **ユニットテストは、公開関数に対して必ず網羅的に書く。** ユニットテストは `src/` の中で、対象のコードの隣に置く。 モジュールから export しているすべての関数について、正常系・境界値・異常系を網羅する。[line-identity.md](../packages/lineage/docs/line-identity.md) の規則と不変条件も、すべてユニットテストで検証する。
-- テスト名には、検証する ID を含める（[docs/README.md](README.md) の ID の規則）。
+- **Every requirement has a requirement test.** Each requirement (`REQ-`) has one or more tests that verify it. Requirement tests live in `acceptance-test/` at the root of a package, and use that package and other packages only through their public entry point (the package name), so that they verify the requirement at the boundary of the component that owns it, or from outside it.
+  - A component's requirements (`REQ-APP-`, `REQ-GIT-` and so on) are verified by tests that use the component from outside. For example, application's requirements are verified by tests that combine application's use cases with a real git (`packages/git/acceptance-test`).
+  - A requirement that holds only when several components are combined is verified by a test that runs the whole combination from the entry point of the component that owns the requirement. For example, REQ-MCP-SESSION-BINDING is verified by connecting two clients to the MCP server.
+- **A requirement with many patterns may have only its main cases as requirement tests.** Unit tests cover the remaining patterns. Even then, every pattern of the requirement must be verified by one or the other.
+- **Unit tests cover public functions exhaustively.** Unit tests live in `src/`, next to the code they test. For every function a module exports, they cover the normal cases, the boundary values and the error cases. The rules and invariants in [line-identity.md](../packages/lineage/docs/line-identity.md) are all verified by unit tests too.
+- A test's name includes the IDs it verifies (the ID rules in [docs/README.md](README.md)).

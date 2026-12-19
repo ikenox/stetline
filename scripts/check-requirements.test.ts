@@ -22,9 +22,9 @@ describe('parseRequirements', () => {
 
   test('reads the mark of a requirement not implemented yet, in a list and in a table', () => {
     const text = [
-      '- **REQ-APP-A**（未実装）: later',
+      '- **REQ-APP-A** (unimplemented): later',
       '- **REQ-APP-B**: now',
-      '| REQ-APP-C（未実装） | target |',
+      '| REQ-APP-C (unimplemented) | target |',
     ].join('\n');
     expect(parseRequirements(text)).toEqual([
       { id: 'REQ-APP-A', unimplemented: true },
@@ -101,7 +101,7 @@ describe('findProblems', () => {
       ],
     };
     expect(findProblems(input)).toEqual([
-      'REQ-APP-A (app.md) has only test.todo; mark it （未実装） after its ID until it is implemented',
+      'REQ-APP-A (app.md) has only test.todo; mark it (unimplemented) after its ID until it is implemented',
     ]);
   });
 
@@ -120,14 +120,14 @@ describe('findProblems', () => {
       ],
     };
     expect(findProblems(input)).toEqual([
-      'REQ-APP-A (app.md) is marked （未実装） but has a requirement test; remove the mark',
+      'REQ-APP-A (app.md) is marked (unimplemented) but has a requirement test; remove the mark',
     ]);
   });
 
   test('reports a requirement without a test', () => {
     const input: Input = { sources: [source('app.md', ['APP'], ['REQ-APP-A'])], tests: [] };
     expect(findProblems(input)).toEqual([
-      "REQ-APP-A (app.md) has no requirement test; add one under a package's acceptance-test/, or test.todo('REQ-APP-A: ...') there and mark it （未実装） until it is implemented",
+      "REQ-APP-A (app.md) has no requirement test; add one under a package's acceptance-test/, or test.todo('REQ-APP-A: ...') there and mark it (unimplemented) until it is implemented",
     ]);
   });
 

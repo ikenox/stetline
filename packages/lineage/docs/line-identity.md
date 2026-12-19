@@ -1,103 +1,103 @@
-# 行の同一性とレビューキー
+# Line identity and review keys
 
-行の同一性の理論。ここに書く規則は、このパッケージの公開関数のテストで検証する。利用者から見える約束は [packages/application/REQUIREMENTS.md](../../application/REQUIREMENTS.md) に書く。用語は [docs/glossary.md](../../../docs/glossary.md)。
+The theory of line identity. The rules written here are verified by the tests of this package's public functions. The promises visible to users are written in [packages/application/REQUIREMENTS.md](../../application/REQUIREMENTS.md). Terms are in [docs/glossary.md](../../../docs/glossary.md).
 
-この理論は [設計原則](../../../docs/principles.md) から導いている。
+This theory is derived from the [design principles](../../../docs/principles.md).
 
-## レビューキー
+## Review key
 
-- **レビューキー**: レビューキーは次のとおり。
+- **Review key**: A review key is as follows.
 
   ```
-  レビューキー = (符号, 行の誕生)
-  行の誕生     = (誕生した状態の ID, そこでのパス, そこでの行番号)
-  状態の ID    = コミットならコミット SHA、スナップショットなら「状態の ID」の規則による
+  review key        = (sign, birth of the line)
+  birth of the line = (ID of the state it was born in, path there, line number there)
+  state ID          = the commit SHA for a commit; for a snapshot, given by the "State ID" rule
   ```
 
-  - `+` 行のレビュー対象は「その行が T に存在すること」、`-` 行のレビュー対象は「その行が T に存在しないこと」。どちらもその行の誕生で一意に決まる。
-  - 符号を含めるのは、同じ行の「追加」と、後の変更での「削除」を別のレビュー対象として区別するため（コミット範囲の表示では両方が現れうる）。
-  - 行の内容・隣接行・表示範囲・削除した状態はキーに含めない。
-  - 一度消えた行が後で同じ内容で追加されても、diff 上は新しい行なので別の誕生を持つ。
+  - What is reviewed for a `+` line is "that line exists in T", and for a `-` line "that line does not exist in T". Both are determined uniquely by the birth of the line.
+  - The sign is included to tell the "addition" of a line and its "removal" in a later change apart as separate things to review (a commit range display can show both).
+  - The key does not include the line's content, its adjacent lines, the displayed range, or the state where it was removed.
+  - When a line that was once removed is later added back with the same content, it is a new line in the diff, so it has a different birth.
 
-## 追跡グラフ
+## Tracking graph
 
-表示 diff の O と T は、対象の種類ごとに要件（REQ-APP-TARGET-*、[packages/application/REQUIREMENTS.md](../../application/REQUIREMENTS.md)）で決まっている。
+O and T of the displayed diff are determined for each kind of target by the requirements (REQ-APP-TARGET-*, [packages/application/REQUIREMENTS.md](../../application/REQUIREMENTS.md)).
 
-- **頂点**: 頂点は次のとおり。
-  - **対象のコミット**: 現在のブランチのうち、mainline から分かれた後のコミット（`merge-base(mainline, HEAD)..HEAD`）のすべて。どの表示（未コミットの変更・ブランチの変更・コミット範囲）でも同じグラフを使う。
-  - **base 側ノード**: 対象のコミットの親のうち、それらに含まれないもの（分岐点や、マージで取り込んだ mainline の先端）と、表示 diff の O。
-  - **スナップショット**: 「観測した時点だけ」の規則で観測したもの。
-- **辺**: 辺は次のとおり。
-  - **コミットの辺**: 各コミット C の各親 P について、`diff(P, C)`。親の順番を保持する。
-  - **base 側の辺**: base 側ノードを祖先関係で並べ、隣り合うノード間の `diff(先祖, 子孫)`。
-  - **スナップショットの辺**: スナップショットの節の「親」。
-  - **観測からコミットへの辺**: 同じ名前の節を参照。
-- **前提条件**: base 側ノードが祖先関係で一列に並ぶこと（全順序）。mainline の履歴が書き換えられていなければ常に成り立つ。満たさない対象は全体が追跡できない（「追跡できない行」）。
+- **Vertices**: The vertices are as follows.
+  - **Target commits**: All commits of the current branch made after it forked from the mainline (`merge-base(mainline, HEAD)..HEAD`). Every display (uncommitted changes, branch changes, commit range) uses the same graph.
+  - **Base-side nodes**: The parents of the target commits that are not among them (the fork point, and tips of the mainline brought in by merges), and O of the displayed diff.
+  - **Snapshots**: Those observed under the "Observed moments only" rule.
+- **Edges**: The edges are as follows.
+  - **Commit edges**: For each parent P of each commit C, `diff(P, C)`. The order of the parents is kept.
+  - **Base-side edges**: The base-side nodes ordered by ancestry, and `diff(ancestor, descendant)` between adjacent nodes.
+  - **Snapshot edges**: The "Parents" in the snapshot section.
+  - **Observed-to-commit edges**: See the section of the same name.
+- **Precondition**: The base-side nodes line up in a single chain by ancestry (a total order). This always holds unless the mainline's history has been rewritten. For a target that does not meet it, the whole target is untrackable ("Untrackable lines").
 
-## スナップショット（作業ツリーの状態）
+## Snapshots (states of the working tree)
 
-作業ツリーの状態には git 上の識別子がなく、途中の状態の履歴も git に記録されない。そこで次のように扱う。
+A state of the working tree has no identifier in git, and git records no history of intermediate states. So they are handled as follows.
 
-- **作成**: 一時的な index ファイル（`GIT_INDEX_FILE`）に `git add -A` してから `git write-tree` し、tree オブジェクトにする。ユーザーの index・ブランチ・作業ツリーには触れない。
-- **状態の ID**: `(tree の SHA, 観測時の HEAD のコミット SHA)` を状態の ID とする。tree の SHA は中身から決まるので、同じ内容なら同じ値になり、不変。HEAD を含めるのは、同じ内容でも親が違えば追跡グラフ上の位置が違うため。
-- **観測した時点だけ**: スナップショットを頂点にするのは、**Web UI でローカルの diff を表示（再計算）した時点** だけ。レビューの状態は「自分が見た状態に対して何を確認したか」という相対的なものなので、観測した状態だけを頂点にする。表示の再計算は、ユーザーが更新したとき、および Claude のターンが終わったときに行う。
-  - git がコミットした時点の状態しか知らないのと同じく、このツールはレビューのために観測した時点の状態しか知らない。時刻やタイミングで推測することはしない。
-- **親**: スナップショット S の親は、親の順番どおりに次の2つ。
-  1. 観測時の HEAD のコミット（git でコミットしたときの親と同じ位置づけ）
-  2. 同じ HEAD の上で、S の直前に観測したスナップショット（あれば）。「直前」は、このツールが記録した観測の順序で決める。
-     - 同じ状態を後でもう一度観測しても（A, B, A）、同じ ID なので頂点は1つのまま。その親は **最初に観測したとき** の直前で決める。後の観測の直前を親にすると、A と B が互いの親になり、追跡グラフが循環する。最初の観測の直前は、それより前に観測した状態なので、循環しない。
-- **重複しない**: 内容が直前のスナップショットと同じなら、同じ ID なので新しい頂点は作らない。
-- **保持**: スナップショットの tree オブジェクトは、`refs/kaiko/snapshots/<ID>` という ref で到達可能にし、git gc で消えないようにする。保持期間（REQ-APP-RETENTION）を過ぎたら ref を削除する。ユーザーのブランチやタグには触れない。
+- **Creation**: Run `git add -A` into a temporary index file (`GIT_INDEX_FILE`), then `git write-tree` to make a tree object. The user's index, branches and working tree are not touched.
+- **State ID**: The state ID is `(SHA of the tree, commit SHA of HEAD at observation)`. The SHA of the tree is determined by the contents, so the same contents give the same value, and it never changes. HEAD is included because the same contents with a different parent sit at a different place in the tracking graph.
+- **Observed moments only**: A snapshot becomes a vertex only **when the Web UI displays (recomputes) the local diff**. The review state is relative, "what I confirmed against the state I saw", so only observed states become vertices. The display is recomputed when the user refreshes and when a Claude turn ends.
+  - Just as git knows only the states at the moments they were committed, this tool knows only the states at the moments they were observed for review. It does not guess from times or timing.
+- **Parents**: The parents of a snapshot S are the following two, in this parent order.
+  1. The commit of HEAD at observation (the same position as the parent when committing in git)
+  2. The snapshot observed just before S on the same HEAD (if any). "Just before" is decided by the order of observations this tool recorded.
+     - When the same state is observed again later (A, B, A), it has the same ID, so it stays one vertex. Its parent is decided by what came just before it **when it was first observed**. Taking the one just before a later observation as the parent would make A and B each other's parent, and the tracking graph would have a cycle. What came just before the first observation is a state observed earlier than it, so there is no cycle.
+- **No duplicates**: When the contents are the same as the previous snapshot, the ID is the same, so no new vertex is made.
+- **Retention**: A snapshot's tree object is kept reachable by the ref `refs/kaiko/snapshots/<ID>`, so that git gc does not remove it. After the retention period (REQ-APP-RETENTION), the ref is deleted. The user's branches and tags are not touched.
 
-## 観測からコミットへの辺
+## Observed-to-commit edges
 
-- **観測からコミットへの辺**: コミット C の親が P のとき、「観測時の HEAD が P であるスナップショットのうち、最後に観測したもの」S があれば、`diff(S, C)` を C の追加の親の辺として、**C の本来の親の辺の後ろ** に加える。
-  - これにより、P と対応しない行（C で追加された行）のうち、レビューした時点の S と対応する行は、S の誕生を受け継ぐ。レビュー後に変更されていなければ、チェックはそのまま残る。
-  - この辺は、そのスナップショットを記録した端末でだけ存在する。
-  - diff はローカルの git で計算するため、コミット C がローカルのリポジトリにある場合にだけ加える。
+- **Observed-to-commit edge**: When a commit C has parent P, and there is a snapshot S that is "the last observed of the snapshots whose HEAD at observation was P", `diff(S, C)` is added as an extra parent edge of C, **after C's own parent edges**.
+  - With this, the lines that do not correspond to P (the lines added in C) but correspond to S at the time of review inherit their birth from S. If they were not changed after the review, their checks stay as they are.
+  - This edge exists only on the machine that recorded the snapshot.
+  - The diff is computed with the local git, so the edge is added only when commit C is in the local repository.
 
-## 誕生の割り当て（git blame の規則を前向きに適用）
+## Assigning births (the git blame rule applied forward)
 
-追跡グラフの頂点を、祖先が先に来る順（トポロジカル順）に処理する。
+The vertices of the tracking graph are processed in an order where ancestors come first (topological order).
 
-- **根**: 最も古い base 側ノード（根）のすべての行は、根で誕生したものとする。
-- **受け継ぎ**: それ以外の各頂点 X の各行について、X に入る辺を **親の順番どおり** に見ていき、その辺の diff で親の行と対応付けられている（変更されていない）最初の辺から、親の行の誕生を受け継ぐ。
-- **新しい誕生**: どの辺でも対応付けられない行は、X で誕生したものとする。
+- **Root**: All lines of the oldest base-side node (the root) are born at the root.
+- **Inheritance**: For each line of every other vertex X, the edges into X are looked at **in parent order**, and the line inherits the birth of the parent's line from the first edge whose diff maps it to a line of the parent (that is, where it is unchanged).
+- **New birth**: A line that no edge maps is born at X.
 
-「受け継ぎ」の「親の順番どおり、最初に対応する親から受け継ぐ」は、`git blame` がマージコミットで行の由来を親に割り振るときの規則そのもの。優先順位を独自に決めているのではなく、git の定義に従っている。スナップショットの辺と観測からコミットへの辺も、この同じ規則で処理される。
+The "in parent order, inherit from the first parent that corresponds" of "Inheritance" is exactly the rule `git blame` uses to attribute the origin of lines to parents in a merge commit. The priority is not decided on our own; it follows git's definition. Snapshot edges and observed-to-commit edges are processed by this same rule.
 
-- **ハンクだけで計算**: ファイルの中身は不要で、ハンクの行番号だけで計算する（変更のない区間は「親の区間をそのまま受け継ぐ」として扱う）。
+- **Computed from hunks alone**: The contents of files are not needed; it is computed only from the line numbers of the hunks (unchanged runs are treated as "inherit the parent's run as it is").
 
-## 画面の行からレビューキーを引く
+## Looking up the review key from a line on screen
 
-- **`+` 行**: `+` 行は、T の、その行の新しい側の行番号の行の誕生を引く。
-- **`-` 行**: `-` 行は、O の、その行の古い側の行番号の行の誕生を引く。
+- **`+` line**: A `+` line looks up the birth of the line in T at the line's new-side line number.
+- **`-` line**: A `-` line looks up the birth of the line in O at the line's old-side line number.
 
-どちらも **行番号による位置の参照だけ** で決まり、内容の照合はしない。O も T も追跡グラフの頂点なので、base のマージで O が動いても、位置の参照はそのまま正しい。
+Both are determined **only by a reference to a position by line number**, with no matching of contents. O and T are both vertices of the tracking graph, so even when O moves because base was merged, the position reference stays correct.
 
-## マージコミットと、表示 diff との不一致
+## Merge commits, and mismatches with the displayed diff
 
-マージコミットには「受け継ぎ」の規則がそのまま適用されるので、特別な処理はない。
+The "Inheritance" rule applies to merge commits as it is, so there is no special handling.
 
-- ブランチ側の行は 1番目の親から、mainline から取り込んだ行は 2番目の親から誕生を受け継ぐ。
-- コンフリクト解消で書いた行はマージコミットで誕生し、コンフリクト解消で消した base 側の行は `-` 行として現れる。
+- Lines from the branch inherit their birth from the first parent, and lines brought in from the mainline from the second parent.
+- Lines written to resolve a conflict are born in the merge commit, and base-side lines removed to resolve a conflict appear as `-` lines.
 
-diff は合成すると一致するとは限らない（`diff(O, T)` と、途中を経由した diff の合成とで、行の対応付けが変わりうる）。これは diff の性質であり、避けられない。
+Composed diffs do not always agree (`diff(O, T)` and the composition of diffs through intermediate states can map lines differently). This is a property of diffs and cannot be avoided.
 
-- **表示 diff を正とする**: どの行が `+`/`-` かは表示 diff を正とし、レビューキーは追跡グラフから `+` 行・`-` 行の位置参照で引く。両者は独立に定義されているので、矛盾は生じない。
+- **The displayed diff is authoritative**: Which lines are `+`/`-` is taken from the displayed diff, and review keys are looked up from the tracking graph by the position references of `+` and `-` lines. The two are defined independently, so no contradiction arises.
 
-## 対象外と不変条件
+## Out of scope and invariants
 
-- **追跡できない行**: 次の場合、該当する行は「追跡できない」とし、チェックできない（安全側に倒す）。推測で救わない。
-  - 追跡グラフの前提条件を満たさない対象（全体）。
-  - git の出力が上限を超えて切り詰められたなど、必要な辺の diff が得られないファイル。
-  - バイナリファイル（行がない）。
-- **内容の不変条件**: diff から行の内容がわかる場合、表示 diff の行の内容と一致しなければならない。バグ検出のための不変条件で、設計が正しければ決して失敗しない。失敗した場合はロジックで救わず、その行を追跡できない行として扱い、エラーとして記録する。
+- **Untrackable lines**: In the following cases, the affected lines are "untrackable" and cannot be checked (erring on the safe side). They are not rescued by guessing.
+  - A target that does not meet the precondition of the tracking graph (the whole target).
+  - Files for which the diff of a needed edge cannot be obtained, such as when git's output exceeded a limit and was truncated.
+  - Binary files (they have no lines).
+- **Content invariant**: When a diff shows the content of a line, it must match the content of the line in the displayed diff. This is an invariant for detecting bugs; if the design is correct it never fails. When it fails, the logic does not rescue it: the line is treated as untrackable, and the failure is recorded as an error.
 
-## 成り立たせる制約
+## Constraints that make it hold
 
-- **行の同一性は diff による位置の対応付けだけで決める。** 行の内容では決めない。内容で決めると、同じ内容の行を取り違え、見ていない行がレビュー済みに見えるため。git にはスナップショットしかなく、行の同一性は diff を取ってはじめて定まる。
-- **追跡グラフは、コミット SHA で表される履歴そのものに乗る。** 書き換えられた履歴の新旧を対応付けるには推測が要るため、書き換えられた範囲は新しい行として扱う。
-- **`-` 行のレビューキーに、削除した状態を含めない。** `-` 行のレビュー対象は「O にあった行が T にない」という事実で、行の誕生だけで一意に決まる。削除した状態を含めると、base のマージなどで削除の経路が変わるたびにキーが変わるため。
-- **作業ツリーは、観測した時点だけを頂点にする。** tree オブジェクトの SHA は中身から決まり不変なので、コミットと同じ性質の頂点として扱える。レビューの状態は「見た状態に対して何を確認したか」という相対的なもので、観測した時点しか知らないことに推測は含まれない。
-- **表示する diff と、辺の diff は、同じ diff の設定で計算する。** 設定が違うと、表示の行と追跡の行の対応がずれるため。
+- **Line identity is decided only by the positional mapping of diffs.** It is not decided by the content of lines. Deciding by content would mix up lines with the same content, and lines nobody looked at would appear reviewed. git has only snapshots, and line identity is only determined by taking a diff.
+- **The tracking graph sits on the history itself, as identified by commit SHAs.** Mapping the old and new versions of rewritten history would need guessing, so a rewritten range is treated as new lines.
+- **The review key of a `-` line does not include the state where it was removed.** What is reviewed for a `-` line is the fact that "a line that was in O is not in T", which is determined uniquely by the birth of the line alone. Including the state where it was removed would change the key every time the path of the removal changes, for example through a merge of base.
+- **For the working tree, only the observed moments become vertices.** The SHA of a tree object is determined by its contents and never changes, so it can be treated as a vertex with the same properties as a commit. The review state is relative, "what was confirmed against the state that was seen", and knowing only the observed moments involves no guessing.
+- **The displayed diff and the edge diffs are computed with the same diff settings.** With different settings, the displayed lines and the tracked lines would no longer line up.

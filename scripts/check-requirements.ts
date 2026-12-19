@@ -30,19 +30,21 @@ export const SOURCES: readonly Source[] = [
 const ID = 'REQ-[A-Z0-9]+(?:-[A-Z0-9]+)*';
 
 /** The mark after a requirement's ID that says it is not implemented yet. */
-export const UNIMPLEMENTED = '（未実装）';
+export const UNIMPLEMENTED = '(unimplemented)';
+
+const UNIMPLEMENTED_PATTERN = ` ${UNIMPLEMENTED.replace(/[()]/g, '\\$&')}`;
 
 export type Requirement = { readonly id: string; readonly unimplemented: boolean };
 
 /**
  * Requirements defined in a requirements file: at the start of a `- **ID**:` item or in the first
- * column of a table, each with the mark `（未実装）` after its ID while it is not implemented.
+ * column of a table, each with the mark ` (unimplemented)` after its ID while it is not implemented.
  */
 export const parseRequirements = (text: string): Requirement[] =>
   [
     ...text.matchAll(
       new RegExp(
-        `^\\s*(?:- \\*\\*(${ID})\\*\\*(${UNIMPLEMENTED})?:|\\| (${ID})(${UNIMPLEMENTED})? +\\|)`,
+        `^\\s*(?:- \\*\\*(${ID})\\*\\*(${UNIMPLEMENTED_PATTERN})?:|\\| (${ID})(${UNIMPLEMENTED_PATTERN})? +\\|)`,
         'gm',
       ),
     ),

@@ -1,61 +1,61 @@
-# Kaiko ドキュメント
+# Kaiko documentation
 
-Kaiko は、diff を行単位でレビュー済みにしながら少しずつ消化していくための、ローカルで動くレビューアプリ（[vision.md](vision.md)）。
+Kaiko is a review app that runs locally, for working through a diff a little at a time by marking it reviewed line by line ([vision.md](vision.md)).
 
-このディレクトリは、全体の設計と、その理由を書く。開発の手順も置く（[development.md](development.md)）。
+This directory describes the overall design and the reasons for it. It also holds the development steps ([development.md](development.md)).
 
-## 目的
+## Goals
 
-- diff を **ブロック（空行で区切った行のまとまり）・ハンク・ファイル単位** でレビュー済みにして少しずつ消化できるようにし、差分が更新されたときは **変わった行だけ** 未レビューに戻す。レビュー済みかどうかは行ごとに持つ。
-- レビュー対象は、手元の git リポジトリの **ブランチの変更・コミット範囲・未コミットの変更**（エージェントがセッションで書いた変更など）。
-- diff の行にコメントを付けて、すぐに **エージェントのセッションにフィードバック** し、エージェントの返信とともにスレッドとして解決まで追えるようにする。
-- 将来の展望は [vision.md](vision.md)。要件（各パッケージの `REQUIREMENTS.md`）は、いま作る範囲だけを書く。
+- Let a diff be worked through a little at a time by marking it reviewed **by block (a group of lines separated by blank lines), hunk or file**, and when the diff is updated, send **only the lines that changed** back to unreviewed. Whether something is reviewed is kept per line.
+- What is reviewed: **a branch's changes, a commit range or uncommitted changes** (such as the changes an agent wrote in a session) in a local git repository.
+- Comment on lines of the diff, **feed the comments back to the agent's session** right away, and follow each one as a thread, together with the agent's replies, until it is resolved.
+- The outlook beyond this is in [vision.md](vision.md). The requirements (each package's `REQUIREMENTS.md`) describe only what is being built now.
 
-## 構成
+## Layout
 
-| 場所                               | 内容                                                                                                                                   |
-| ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| [vision.md](vision.md)             | 展望。入口・diff の取得元・コメントの送り先をどう広げたいか                                                                            |
-| [principles.md](principles.md)     | 設計とテストの原則。すべての判断に優先する                                                                                             |
-| [glossary.md](glossary.md)         | 用語                                                                                                                                   |
-| [architecture.md](architecture.md) | 全体像と、それを成り立たせる制約                                                                                                       |
-| [development.md](development.md)   | 開発の手順。Kaiko で Kaiko をレビューしながら開発する流れ、テストと各部分の動かし方                                                    |
-| [release.md](release.md)           | npm での配り方とリリースの手順                                                                                                         |
-| `packages/<名前>/REQUIREMENTS.md`  | そのコンポーネントの要件                                                                                                               |
-| `packages/<名前>/docs/`            | そのコンポーネントの、コードから読み取れない理論（今は lineage の [line-identity.md](../packages/lineage/docs/line-identity.md) だけ） |
+| Where                              | What                                                                                                                                           |
+| ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| [vision.md](vision.md)             | The outlook: how we want to widen the entry points, the diff sources and the comment destinations                                              |
+| [principles.md](principles.md)     | Design and testing principles. They take precedence over every decision                                                                        |
+| [glossary.md](glossary.md)         | Terms                                                                                                                                          |
+| [architecture.md](architecture.md) | The big picture and the constraints that make it work                                                                                          |
+| [development.md](development.md)   | Development steps: how to develop Kaiko while reviewing it in Kaiko, and how to run the tests and each part                                    |
+| [release.md](release.md)           | How Kaiko is distributed on npm, and the release steps                                                                                         |
+| `packages/<name>/REQUIREMENTS.md`  | That component's requirements                                                                                                                  |
+| `packages/<name>/docs/`            | That component's theory that cannot be read from the code (today only lineage's [line-identity.md](../packages/lineage/docs/line-identity.md)) |
 
-## ID の規則
+## ID rules
 
-ID は要件にだけ振る。要件には、利用者（人と、Kaiko を使うエージェント）から見える結果だけを書く。それを実現する仕組み（コンポーネントの間のやりとり、時間の設定など）は要件にせず、コードと、判断の理由はコミットや PR に残す。
+Only requirements get IDs. A requirement describes only results that its users (people, and agents that use Kaiko) can see. The mechanisms that bring them about (exchanges between components, timing settings and so on) are not requirements: they live in the code, and the reasons behind decisions go in commits and PRs.
 
-- 書式は `REQ-<コンポーネント>-<意味を表す大文字の英単語をハイフンでつないだもの>`。例: `REQ-WEB-CLICK`。
-- コンポーネントの部分は、要件を書いたパッケージで決まる。
-- いくつかのコンポーネントを組み合わせて初めて成り立つ要件も、それを成り立たせる責任を持つコンポーネントの要件にする。全体の要件を集めた場所は作らない。
-- 要件は、`- **REQ-...**:` で始まる行か、表の先頭の列に書く。
-- ID は一度振ったら変えない。章の並びや番号に依存させない。
-- 要件を廃止したときは、ID を再利用しない。
-- テストは、検証する ID をテスト名の先頭に含める。例: `test('REQ-WEB-CLICK: toggles a line on click and a range on shift-click', ...)`。テストの分担は [テストの原則](principles.md#テストの原則)。
-- 1つのテストで複数の要件を検証するときは、`test('REQ-GIT-RENAME, REQ-APP-UPDATE-RENAME: ...')` のように、カンマと空白で区切って並べる。
-- まだ実装していない要件は、ID の直後に `（未実装）` と書き（`- **REQ-WEB-LAYOUT**（未実装）: ...`、表では `| REQ-WEB-LAYOUT（未実装） |`）、実装するパッケージの `acceptance-test/` に `test.todo('REQ-...: ...')` を置く（claude-plugin のテストを動かす `claude plugin test` には `test.todo` がないので、claude-plugin の要件の `test.todo` は `packages/cli/acceptance-test/` に置く）。要件を読むだけで、できていないことがわかるようにするため。実装したら印を外す。
-- `pnpm check` が、要件とテストの対応を検査する（`scripts/check-requirements.ts`）。`acceptance-test/` に要件のテストのない要件、`test.todo` しかないのに `（未実装）` の印のない要件と、要件のテストがあるのに印の残った要件、要件にない ID を参照するテスト（要件から消したもののテストを含む）、二重に定義した ID、置き場所とコンポーネントが合わない ID があれば失敗する。まだ `package.json` のないパッケージの要件は、テストがなくてもよい。
+- The format is `REQ-<component>-<uppercase English words joined by hyphens that say what it means>`. Example: `REQ-WEB-CLICK`.
+- The component part is decided by the package whose requirements it is written in.
+- A requirement that holds only when several components are combined belongs to the component responsible for making it hold. There is no place that collects requirements for the whole.
+- A requirement is written on a line that starts with `- **REQ-...**:`, or in the first column of a table.
+- Once given, an ID does not change. It does not depend on the order or numbering of sections.
+- When a requirement is dropped, its ID is not reused.
+- A test puts the IDs it verifies at the start of its name. Example: `test('REQ-WEB-CLICK: toggles a line on click and a range on shift-click', ...)`. How tests are divided up is in the [testing principles](principles.md#testing-principles).
+- When one test verifies several requirements, list them separated by a comma and a space, as in `test('REQ-GIT-RENAME, REQ-APP-UPDATE-RENAME: ...')`.
+- A requirement that is not implemented yet has ` (unimplemented)` right after its ID (`- **REQ-WEB-LAYOUT** (unimplemented): ...`, or `| REQ-WEB-LAYOUT (unimplemented) |` in a table), and a `test.todo('REQ-...: ...')` in `acceptance-test/` of the package that will implement it (`claude plugin test`, which runs claude-plugin's tests, has no `test.todo`, so the `test.todo` for claude-plugin's requirements goes in `packages/cli/acceptance-test/`). This is so that reading the requirements alone shows what is not done yet. Remove the mark once it is implemented.
+- `pnpm check` checks that requirements and tests match (`scripts/check-requirements.ts`). It fails on a requirement with no requirement test in `acceptance-test/`, a requirement with only `test.todo` but without the ` (unimplemented)` mark, a requirement that has a requirement test but still carries the mark, a test that refers to an ID not in the requirements (including tests of requirements that were removed), an ID defined twice, and an ID whose component does not match where it is written. Requirements of a package that has no `package.json` yet may have no tests.
 
-## 書き方の規則
+## Writing rules
 
-情報は、性質ごとに置き場所を分ける。
+Information goes in different places depending on its nature.
 
-| 置き場所                       | 書くもの                                                                                                                                                                               |
-| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 設計ドキュメント               | 今の状態のうち、コードとテストから読み取れないことだけ: 全体像（コンポーネントの役割と関係）、今も成り立つ制約とその理由（「X でなければならない。Y のため」）、正しさの根拠となる理論 |
-| 要件                           | 利用者（人と、Kaiko を使うエージェント）から見える結果（「〜したら〜になる」）。テストで検証する。実現する仕組み（コンポーネントの間のやりとり、待ち方、時間の設定など）は書かない     |
-| コードのコメント               | コードでは表せない、今も成り立つ理由と警告だけ                                                                                                                                         |
-| コミットメッセージと PR の説明 | 判断の理由と、検討して採らなかった案。リンク先を見なくても読めるように、それだけで完結させる                                                                                           |
-| GitHub の issue                | 残っている課題（未決定の事項、今は対応しないと決めたこと、後でやる作業）                                                                                                               |
+| Where                               | What to write                                                                                                                                                                                                                                    |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Design documents                    | Only what cannot be read from the current code and tests: the big picture (the roles of the components and how they relate), constraints that still hold and their reasons ("It must be X, because Y"), and the theory that correctness rests on |
+| Requirements                        | Results that the users (people, and agents that use Kaiko) can see ("when …, … happens"). Verified by tests. Do not write the mechanisms that bring them about (exchanges between components, how something waits, timing settings and so on)    |
+| Code comments                       | Only reasons and warnings that still hold and that the code cannot express                                                                                                                                                                       |
+| Commit messages and PR descriptions | The reasons for decisions, and the alternatives that were considered and not taken. Make them complete on their own, so they can be read without following links                                                                                 |
+| GitHub issues                       | Remaining work (undecided matters, things decided not to be handled now, work to do later)                                                                                                                                                       |
 
-- **「コア」のような、指す範囲があいまいな呼び名を使わない。** パッケージの名前（`lineage`、`application` など）か、具体的な中身で書く。
-- **要件に実装方針を書かない。** データをどこから・どこまで読むか、処理の手順、どこで計算するか、使うライブラリやアルゴリズムは、要件ではない。書く前に「実装を変えても、利用者から見える結果が同じなら消える記述か」を確かめ、消えるなら要件から外す。たとえば「ファイル全体の文脈どおりに色を付ける」は要件で、「ファイルを先頭から解析し、行番号で各行に当てはめる」は実装方針。実装方針の理由は、今も成り立つものはコードのコメントに、判断の経緯はコミットメッセージと PR の説明に書く。
-- **コードを見ればわかることは、設計ドキュメントに書かない。** コマンドやオプション、保存のキー、ファイルやディレクトリの一覧、関数の手順、依存の向きなどは、コードと lint・`package.json` が正であり、ドキュメントに写すと必ずずれて、二重に管理することになる。
-- **ドキュメントとコメントには今の状態だけを書く。** 判断を変えたら、その場で書き換える。
-- **経緯と、採らなかった案は書かない。** 過去にやろうとしたこと、やめたこと、前の設計との違い、「X ではなく Y を選んだ」は、ドキュメントにもコードのコメントにも書かない。これらは書いた時点の記録で、コミットメッセージと PR の説明に残せば、`git log` や `git blame` からたどれ、古くなって嘘になることもない。
-- **指摘を受けたからといって、とりあえずコメントで説明しない。** わかりにくいと言われたら、まずコードの名前や構造を直す。判断の理由を問われたら、コミットメッセージや PR の説明で答える。
-- **判断の理由はコミットメッセージにも書く。** PR はマージコミットで取り込むため、PR の説明は git の履歴に残らない。各コミットのメッセージは残る。
-- 実装前の設計や計画は issue と PR に書き、実装したら役目を終える。決まったことや対応したことは、その結果をドキュメントに反映して issue を閉じる。
+- **Do not use names whose scope is vague, such as "core".** Write the package's name (`lineage`, `application` and so on) or what is concretely meant.
+- **Do not write implementation approaches in requirements.** Where data is read from and up to where, the steps of processing, where something is computed, and the libraries or algorithms used are not requirements. Before writing, check whether the statement would disappear if the implementation changed while the results users see stayed the same; if it would, leave it out of the requirements. For example, "color according to the context of the whole file" is a requirement, and "parse the file from the start and apply the result to each line by line number" is an implementation approach. The reasons for an implementation approach go in code comments when they still hold, and the history of the decision goes in commit messages and PR descriptions.
+- **Do not write in design documents what can be learned from the code.** Commands and options, storage keys, lists of files or directories, the steps of a function, the direction of dependencies and the like are defined by the code, the lint rules and `package.json`; copying them into documents always drifts and means managing them twice.
+- **Documents and comments describe only the current state.** When a decision changes, rewrite them on the spot.
+- **Do not write history or alternatives not taken.** What was tried in the past, what was dropped, how the design differs from before, and "chose Y instead of X" go neither in documents nor in code comments. They record a moment in time; left in commit messages and PR descriptions, they can be traced from `git log` and `git blame`, and they never go stale and become false.
+- **Do not add an explanatory comment just because a reviewer pointed something out.** If something is said to be hard to understand, fix the names or structure of the code first. If the reasons for a decision are asked about, answer in the commit message or the PR description.
+- **Write the reasons for decisions in commit messages too.** PRs are merged with merge commits, so a PR's description does not stay in git's history. Each commit's message does.
+- Designs and plans made before implementing go in issues and PRs, and are done with once implemented. What was decided or handled is reflected in the documents as its result, and the issue is closed.

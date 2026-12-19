@@ -1,10 +1,10 @@
-# git の要件
+# git requirements
 
-手元の git リポジトリを、レビューの取得元にする。ID の規則は [docs/README.md](../../docs/README.md)。
+Makes a local git repository the source of a review. For the ID rules, see [docs/README.md](../../docs/README.md).
 
-- **REQ-GIT-DIFF**: diff は手元の git が計算したものを使う。利用者の git の設定（接頭辞、色、外部ツール、リネーム検出など）には左右されない。表示する diff と、行の同一性を決めるための diff は、同じ設定で計算する。
-- **REQ-GIT-RENAME**: 移動・改名したファイルは、git が検出したとおり移動として表示し、ファイル全体の削除と追加にはしない。変わった行だけが変更行になる。
-- **REQ-GIT-ATTRIBUTES**: ファイルの属性（`linguist-generated` など）は、作業ツリーの `.gitattributes` ではなく、その状態（コミットや作業ツリーのスナップショット）の tree にある `.gitattributes` から読む。サブディレクトリの `.gitattributes` も、git と同じ規則で効く。
-- **REQ-GIT-MAINLINE**: mainline（base の既定値）は、git の設定 `kaiko.mainline` があればそれ、なければリモートの既定のブランチ（`refs/remotes/origin/HEAD`）とする。どちらもなければ推測せず、設定方法を示してエラーにする。`kaiko.mainline` の名前が複数の ref に当たるときも、推測せずにエラーにする。
-- **REQ-GIT-UNTRACKED**: 作業ツリーの状態には、追跡されていないファイル（`.gitignore` されていないもの）も含める。
-- **REQ-GIT-READ-ONLY**: 利用者の index・ブランチ・タグ・作業ツリーを変更しない。リポジトリに書き込むのは、作業ツリーの状態を残すための `refs/kaiko/` の ref と、一時的な index（`.git/kaiko-index`）だけ。
+- **REQ-GIT-DIFF**: The diff is the one computed by the local git. It is not affected by the user's git configuration (prefixes, colors, external tools, rename detection, and so on). The displayed diff and the diff used to determine the identity of lines are computed with the same settings.
+- **REQ-GIT-RENAME**: A moved or renamed file is shown as a move, as git detected it, not as the deletion and addition of the whole file. Only the lines that changed are changed lines.
+- **REQ-GIT-ATTRIBUTES**: File attributes (`linguist-generated` and so on) are read from the `.gitattributes` in the tree of that state (a commit or a snapshot of the working tree), not from the working tree's `.gitattributes`. `.gitattributes` in subdirectories also take effect, by the same rules as in git.
+- **REQ-GIT-MAINLINE**: The mainline (the default base) is the git config `kaiko.mainline` if set, and otherwise the remote's default branch (`refs/remotes/origin/HEAD`). If neither exists, it does not guess, and fails with an error that shows how to set it. When the name in `kaiko.mainline` matches more than one ref, it also does not guess, and fails with an error.
+- **REQ-GIT-UNTRACKED**: The state of a working tree includes untracked files too (those not ignored by `.gitignore`).
+- **REQ-GIT-READ-ONLY**: It does not change the user's index, branches, tags, or working tree. The only things written to the repository are refs under `refs/kaiko/` that keep states of the working tree, and a temporary index (`.git/kaiko-index`).
