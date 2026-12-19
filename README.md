@@ -43,10 +43,10 @@ claude plugin install kaiko@kaiko
 ```sh
 /kaiko [--base <ref>] [--worktree <path> | --branch <name>]      # in a Claude Code session
 npx kaiko [--base <ref>] [--worktree <path> | --branch <name>]   # in your terminal
-npx kaiko mcp                                                     # register with an MCP client
+npx kaiko mcp                                                     # add to your MCP client's configuration
 ```
 
-You do not run `npx kaiko mcp` yourself: put it in your MCP client's configuration, and the client starts it as a stdio MCP server.
+You do not run `npx kaiko mcp` yourself: add it to your MCP client's configuration as an MCP server, and the client starts it and talks to it over stdio.
 
 Without `--base`, the diff is against your mainline; without `--worktree` or `--branch`, it is the working tree you are in. With `npx kaiko` alone, comments are not sent anywhere.
 
