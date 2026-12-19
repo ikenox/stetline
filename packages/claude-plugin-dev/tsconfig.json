@@ -10,7 +10,7 @@
     "noEmit": true,
     "skipLibCheck": true
   },
-  // The plugin API's types come from the copy in vendor/claude-code (Claude Code does not publish
-  // them on npm).
-  "include": ["../../vendor/claude-code", "hooks", "test"]
+  // The plugin API's types are the ones Claude Code writes beside packages/claude-plugin when it
+  // loads it (see packages/claude-plugin/tsconfig.json).
+  "include": ["../claude-plugin/.claude-plugin/types/claude-code", "hooks", "test"]
 }
