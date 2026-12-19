@@ -777,6 +777,20 @@ describe('comments', () => {
     expect((await open()).comments).toEqual([]);
   });
 
+  test("REQ-APP-COMMENT-DELETE: a reply, the reviewer's or the agent's, can be deleted on its own", async () => {
+    const session = await open();
+    const id = await comment(session, 'thread');
+    await session.reply(id, 'user', 'mine');
+    // A reply is told apart by when it was written.
+    env.deps.clock.time += 1000;
+    await session.reply(id, 'agent', 'theirs');
+    const [mine, theirs] = session.comments[0]?.replies ?? [];
+    await session.deleteReply(id, theirs?.at ?? -1);
+    expect(session.comments[0]?.replies.map((reply) => reply.body)).toEqual(['mine']);
+    await session.deleteReply(id, mine?.at ?? -1);
+    expect((await open()).comments[0]).toMatchObject({ body: 'thread', replies: [] });
+  });
+
   test('REQ-APP-WORKSPACE, REQ-APP-COMMENT-WORKSPACE: comments belong to the branch they were written on', async () => {
     await comment(await open(), 'on feature');
     env.repo.git('checkout', '--quiet', '-b', 'other', env.base);

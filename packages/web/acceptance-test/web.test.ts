@@ -1,6 +1,8 @@
 import { GitFixture, lines } from '@kaiko/git/test-support';
 import { startServer } from '@kaiko/server';
 import type { KaikoServer } from '@kaiko/server';
+import { chmodSync } from 'node:fs';
+import { join } from 'node:path';
 import { chromium } from 'playwright';
 import type { Browser, Locator, Page } from 'playwright';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from 'vitest';
@@ -62,6 +64,16 @@ const openComments = async (): Promise<Locator> => {
   return list;
 };
 
+/**
+ * Loads the target again once the toolbar says that it changed (REQ-WEB-OUTDATED), as the reviewer
+ * does after an edit.
+ */
+const reload = async (): Promise<void> => {
+  const button = page.getByRole('button', { name: 'Changed · Reload' });
+  await button.click({ timeout: 10_000 });
+  await button.waitFor({ state: 'detached' });
+};
+
 const backgroundOf = (locator: Locator): Promise<unknown> =>
   locator.evaluate((element) => getComputedStyle(element).backgroundColor);
 
@@ -106,7 +118,7 @@ describe('Web UI', { timeout: 30_000 }, () => {
     // c.ts is on the mainline, so that only the edit to it is a change of the branch.
     repo.setMainline(repo.commit('add c', { 'c.ts': [...comment, 'const y = 1;'] }));
     repo.write({ 'c.ts': [...comment.slice(0, 6), 'X6', ...comment.slice(7), 'const y = 2;'] });
-    await page.getByRole('button', { name: 'Refresh' }).click();
+    await reload();
     await page.locator('.file-header', { hasText: 'c.ts' }).waitFor();
     await expect(page.locator('tr.hunk code').first().textContent()).resolves.toMatch(/^@@ -4,/);
     const tokenColor = (locator: Locator, text: string) =>
@@ -123,7 +135,7 @@ describe('Web UI', { timeout: 30_000 }, () => {
 
     // A file whose name names no language is shown plain.
     repo.write({ 'd.unknown-language': ['d1'] });
-    await page.getByRole('button', { name: 'Refresh' }).click();
+    await reload();
     await page.locator('nav.files button', { hasText: 'd.unknown-language' }).click();
     await row('add', 'd1').waitFor();
     await expect(row('add', 'd1').locator('td.text span').count()).resolves.toBe(0);
@@ -135,7 +147,7 @@ describe('Web UI', { timeout: 30_000 }, () => {
       repo.commit('add e', { 'e.ts': ['const value = compute(a, b);', '', 'return first;'] }),
     );
     repo.write({ 'e.ts': ['const total = compute(a, c);', '', 'throw new Error();'] });
-    await page.getByRole('button', { name: 'Refresh' }).click();
+    await reload();
     const changed = (locator: Locator) => locator.locator('span.changed').allTextContents();
     await row('add', 'total').locator('span.changed').first().waitFor();
     await expect(changed(row('del', 'value'))).resolves.toEqual(['value', 'b']);
@@ -175,7 +187,7 @@ describe('Web UI', { timeout: 30_000 }, () => {
 
     // The progress is a pie, read out in percent.
     repo.write({ 'e.ts': ['e1', '', 'e2', 'e3'] });
-    await page.getByRole('button', { name: 'Refresh' }).click();
+    await reload();
     const pie = page.locator('.file-header', { hasText: 'e.ts' }).locator('.progress [role=img]');
     await expect(pie.getAttribute('aria-label')).resolves.toBe('0% reviewed');
     await row('add', 'e1').click();
@@ -257,7 +269,7 @@ describe('Web UI', { timeout: 30_000 }, () => {
     // A file read from inside collapses with its header at the top of the view, above the next
     // file (long enough for the page to scroll there).
     repo.write({ 'e.ts': lines('e', 100), 'f.ts': lines('f', 100) });
-    await page.getByRole('button', { name: 'Refresh' }).click();
+    await reload();
     await row('add', 'e100').scrollIntoViewIfNeeded();
     const eSection = page.locator('.file-section', {
       has: page.locator('.file-header', { hasText: 'e.ts' }),
@@ -275,7 +287,7 @@ describe('Web UI', { timeout: 30_000 }, () => {
     repo.setMainline(repo.commit('add c', { 'c.ts': lines('c', 10) }));
     repo.git('mv', 'c.ts', 'moved.ts');
     repo.write({ 'e.ts': ['e1'] });
-    await page.getByRole('button', { name: 'Refresh' }).click();
+    await reload();
     const header = page.locator('.file-header', { hasText: 'moved.ts' });
     for (const path of [
       header.locator('.path'),
@@ -295,9 +307,29 @@ describe('Web UI', { timeout: 30_000 }, () => {
     );
   });
 
+  test('REQ-WEB-MODE, REQ-WEB-RENAME: shows a change of mode, and says when it is the only change', async () => {
+    // a.ts is on the mainline and edited by the branch; its mode changes too.
+    chmodSync(join(repo.dir, 'a.ts'), 0o755);
+    await reload();
+    const header = page.locator('.file-header', { hasText: 'a.ts' });
+    await expect(header.locator('.mode-change').textContent()).resolves.toBe('100644 → 100755');
+    await row('add', 'A2').waitFor();
+
+    // A file whose only change is its mode.
+    repo.setMainline(repo.commit('add s', { 's.sh': ['echo s'] }));
+    chmodSync(join(repo.dir, 's.sh'), 0o755);
+    await reload();
+    const script = page.locator('.file-header', { hasText: 's.sh' });
+    await expect(script.locator('.mode-change').textContent()).resolves.toBe('100644 → 100755');
+    await page
+      .locator('section.diff', { has: script })
+      .getByText('Only the file mode changed.')
+      .waitFor();
+  });
+
   test('REQ-WEB-GENERATED: marks a generated file and leaves out its diff until asked for', async () => {
     repo.write({ '.gitattributes': ['g.ts linguist-generated'], 'g.ts': ['g1', '', 'g2'] });
-    await page.getByRole('button', { name: 'Refresh' }).click();
+    await reload();
     const section = page.locator('section.diff', {
       has: page.locator('.file-header', { hasText: 'g.ts' }),
     });
@@ -316,9 +348,10 @@ describe('Web UI', { timeout: 30_000 }, () => {
     await row('add', 'g1').click();
     await page.locator('tr.add.reviewed', { hasText: 'g1' }).waitFor();
 
-    // After a reload its diff is left out again, and a jump to a thread on it shows the diff.
+    // After the page is loaded again its diff is left out again, and a jump to a thread on it
+    // shows the diff.
     await writeComment(row('add', 'g2'), 'On generated');
-    await page.getByRole('button', { name: 'Refresh' }).click();
+    await page.reload();
     await section.getByRole('button', { name: 'Load diff' }).waitFor();
     await (await openComments()).getByRole('button', { name: /g\.ts/ }).click();
     await section.getByText('On generated').waitFor();
@@ -327,7 +360,7 @@ describe('Web UI', { timeout: 30_000 }, () => {
 
   test('REQ-WEB-CLICK: toggles a block on a click on its change lines, and a whole hunk on its header', async () => {
     repo.write({ 'e.ts': ['e1', 'e2', '', 'e3'] });
-    await page.getByRole('button', { name: 'Refresh' }).click();
+    await reload();
     await page.locator('nav.files button', { hasText: 'e.ts' }).click();
     await row('add', 'e1').click();
     await expect.poll(() => fileProgress('e.ts')).toBe('3/4');
@@ -349,14 +382,14 @@ describe('Web UI', { timeout: 30_000 }, () => {
 
     // A shift-click on a row toggles its whole hunk.
     repo.write({ 'g.ts': ['g1', '', 'g2'] });
-    await page.getByRole('button', { name: 'Refresh' }).click();
+    await reload();
     await row('add', 'g2').click({ modifiers: ['Shift'] });
     await expect.poll(() => fileProgress('g.ts')).toBe('3/3');
   });
 
   test('REQ-WEB-LINE-VISUAL: marks reviewed and unreviewed change lines with bars of their own', async () => {
     repo.write({ 'e.ts': ['e1', '', 'e2'] });
-    await page.getByRole('button', { name: 'Refresh' }).click();
+    await reload();
     await row('add', 'e1').click();
     const reviewed = page.locator('tr.add.reviewed', { hasText: 'e1' });
     await reviewed.waitFor();
@@ -391,13 +424,6 @@ describe('Web UI', { timeout: 30_000 }, () => {
   });
 
   test.todo('REQ-WEB-LINE-VISUAL: marks untrackable lines and does not let them be checked');
-
-  test('REQ-WEB-REFRESH: shows edits to the working tree after reloading', async () => {
-    await row('add', 'A2').waitFor();
-    repo.write({ 'c.ts': ['c1'] });
-    await page.getByRole('button', { name: 'Refresh' }).click();
-    await row('add', 'c1').waitFor();
-  });
 
   test('REQ-WEB-OUTDATED: tells that the working tree changed, and shows the edits only when reloaded', async () => {
     await row('add', 'A2').waitFor();
@@ -438,7 +464,7 @@ describe('Web UI', { timeout: 30_000 }, () => {
     const pageBackground = () =>
       page.locator('body').evaluate((element) => getComputedStyle(element).backgroundColor);
     repo.write({ 'e.ts': ['const e = 1;'] });
-    await page.getByRole('button', { name: 'Refresh' }).click();
+    await reload();
     const keyword = row('add', 'const e').locator('td.text span', { hasText: 'const' });
     await keyword.waitFor();
     const colorOf = () => keyword.evaluate((element) => getComputedStyle(element).color);
@@ -455,7 +481,7 @@ describe('Web UI', { timeout: 30_000 }, () => {
 
   test('REQ-WEB-TOOLBAR: keeps the toolbar at the top, with the file headers below it', async () => {
     repo.write({ 'e.ts': lines('e', 200) });
-    await page.getByRole('button', { name: 'Refresh' }).click();
+    await reload();
     await page.locator('nav.files button', { hasText: 'e.ts' }).click();
     await page.locator('nav.files button.active', { hasText: 'e.ts' }).waitFor();
     await row('add', 'e100').scrollIntoViewIfNeeded();
@@ -463,7 +489,7 @@ describe('Web UI', { timeout: 30_000 }, () => {
     await expect(toolbar.evaluate((element) => element.getBoundingClientRect().top)).resolves.toBe(
       0,
     );
-    await toolbar.getByRole('button', { name: 'Refresh' }).waitFor();
+    await toolbar.getByRole('button', { name: 'File tree' }).waitFor();
     const header = page.locator('.file-header', { hasText: 'e.ts' });
     await expect(
       header.evaluate((element) => Math.round(element.getBoundingClientRect().top)),
@@ -482,7 +508,7 @@ describe('Web UI', { timeout: 30_000 }, () => {
 
   test('REQ-WEB-TARGET: shows the changes of the branch with the uncommitted ones, with no switch', async () => {
     repo.write({ 'c.ts': ['c1'] });
-    await page.getByRole('button', { name: 'Refresh' }).click();
+    await reload();
     // A committed change of the branch and an uncommitted one, side by side.
     await row('add', 'A2').waitFor();
     await row('add', 'c1').waitFor();
@@ -643,7 +669,7 @@ describe('Web UI', { timeout: 30_000 }, () => {
   test('REQ-WEB-COMMENT-OUTDATED: shows an outdated thread at the top of its file with its rows', async () => {
     await writeComment(row('add', 'A2'), 'Rename this');
     repo.commit('rewrite', { 'a.ts': ['a1', 'B2', ...lines('a', 10).slice(2)], 'b.ts': ['b1'] });
-    await page.getByRole('button', { name: 'Refresh' }).click();
+    await reload();
     const outdated = page
       .locator('.outdated-threads')
       .getByRole('group', { name: 'Comment thread' });
@@ -807,6 +833,19 @@ describe('Web UI', { timeout: 30_000 }, () => {
       .click();
     await page.getByRole('group', { name: 'Comment thread' }).waitFor({ state: 'detached' });
     await (await openComments()).getByText('No unresolved comments.').waitFor();
+  });
+
+  test('REQ-WEB-COMMENT-DELETE: deletes a reply, from the reply pointed at', async () => {
+    const id = await writeComment(row('add', 'A2'), 'Keep me');
+    expect(await server.reply(id, 'Delete this reply')).toBe(true);
+    const thread = page.getByRole('group', { name: 'Comment thread' });
+    const reply = thread.locator('.message.agent', { hasText: 'Delete this reply' });
+    const remove = reply.getByRole('button', { name: 'Delete reply' });
+    await expect(remove.isVisible()).resolves.toBe(false);
+    await reply.hover();
+    await remove.click();
+    await reply.waitFor({ state: 'detached' });
+    await thread.getByText('Keep me').waitFor();
   });
 
   test.todo('REQ-WEB-NO-ADAPTER: shows how to have the agent fetch comments without an adapter');

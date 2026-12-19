@@ -60,6 +60,8 @@ export interface ReviewStore {
   ): Promise<void>;
   /** Deletes a comment and its replies. */
   deleteComment(workspace: string, id: string): Promise<void>;
+  /** Deletes the replies to a comment written at `at`. A comment or a reply that is not there is ignored. */
+  deleteReply(workspace: string, id: string, at: number): Promise<void>;
   /** Records that comments were used (displayed on their lines) now. */
   touchComments(workspace: string, ids: readonly string[], now: number): Promise<void>;
 

@@ -1,5 +1,6 @@
 import type { Comment } from '@kaiko/api';
 import { createEffect, createSignal, For, Show } from 'solid-js';
+import type { JSX } from 'solid-js';
 
 import { renderMarkdown } from './markdown';
 
@@ -7,6 +8,8 @@ export type ThreadActions = {
   readonly onReply: (id: string, body: string) => void;
   readonly onResolve: (id: string, resolved: boolean) => void;
   readonly onDelete: (id: string) => void;
+  /** Deletes the reply to a thread written at `at`. */
+  readonly onDeleteReply: (id: string, at: number) => void;
   /** Reads the thread once it has been seen (REQ-WEB-COMMENT-UNREAD). */
   readonly watchRead: (element: Element, comment: () => Comment) => void;
 };
@@ -71,10 +74,14 @@ const Body = (props: { readonly text: string }) => (
   />
 );
 
+/** Whether the keyboard has a Command key, to name the shortcut that sends as it is written. */
+const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform);
+
 /** A text box that sends its text with a button or Cmd/Ctrl-Enter. */
 export const Composer = (props: {
   readonly label: string;
   readonly action: string;
+  readonly placeholder?: string;
   readonly onSend: (body: string) => void;
   readonly onCancel: () => void;
 }) => {
@@ -89,6 +96,7 @@ export const Composer = (props: {
     <div class="composer">
       <textarea
         aria-label={props.label}
+        placeholder={props.placeholder}
         rows={3}
         value={body()}
         onInput={(event) => setBody(event.currentTarget.value)}
@@ -97,26 +105,81 @@ export const Composer = (props: {
           if (event.key === 'Enter' && (event.metaKey || event.ctrlKey) && !event.isComposing) {
             event.preventDefault();
             send();
+          } else if (event.key === 'Escape' && body().trim() === '') {
+            // Escape leaves an empty box; one with text in it stays, so that none is lost.
+            event.preventDefault();
+            props.onCancel();
           }
         }}
         ref={(element) => queueMicrotask(() => element.focus())}
       />
       <div class="actions">
+        <span class="hint" aria-hidden="true">
+          <kbd>{IS_MAC ? '⌘' : 'Ctrl'}</kbd>
+          <kbd>↵</kbd> to send · Markdown
+        </span>
+        <button type="button" class="button ghost" onClick={() => props.onCancel()}>
+          Cancel
+        </button>
         <button
           type="button"
+          class="button primary"
           disabled={body().trim() === ''}
-          title="Cmd+Enter or Ctrl+Enter"
+          title={IS_MAC ? 'Cmd+Enter' : 'Ctrl+Enter'}
           onClick={send}
         >
           {props.action}
-        </button>
-        <button type="button" onClick={() => props.onCancel()}>
-          Cancel
         </button>
       </div>
     </div>
   );
 };
+
+/** A bin, for the buttons that delete. */
+const BinIcon = () => (
+  <svg viewBox="0 0 16 16" aria-hidden="true">
+    <path d="M2.75 4.25h10.5M6.25 4.25v-1.5h3.5v1.5M4.25 4.25l.6 8.6a1 1 0 0 0 1 .9h4.3a1 1 0 0 0 1-.9l.6-8.6M6.75 7v4M9.25 7v4" />
+  </svg>
+);
+
+/** The reviewer's and the agent's marks, before their messages. */
+const Avatar = (props: { readonly author: 'user' | 'agent' }) => (
+  <span class={`avatar ${props.author}`} aria-hidden="true">
+    <Show
+      when={props.author === 'agent'}
+      fallback={
+        // A head and shoulders.
+        <svg viewBox="0 0 16 16">
+          <circle cx="8" cy="5.75" r="2.75" />
+          <path d="M2.75 13.5c.6-2.6 2.75-4 5.25-4s4.65 1.4 5.25 4" />
+        </svg>
+      }
+    >
+      {/* A sparkle. */}
+      <svg viewBox="0 0 16 16">
+        <path d="M8 1.75c.4 3.1 1.65 4.35 4.75 4.75-3.1.4-4.35 1.65-4.75 4.75-.4-3.1-1.65-4.35-4.75-4.75 3.1-.4 4.35-1.65 4.75-4.75Z" />
+        <path d="M12.5 10.5c.2 1.3.7 1.8 2 2-1.3.2-1.8.7-2 2-.2-1.3-.7-1.8-2-2 1.3-.2 1.8-.7 2-2Z" />
+      </svg>
+    </Show>
+  </span>
+);
+
+/** A message of a thread: who wrote it, and its text; `tools` at the right of the name. */
+const Message = (props: {
+  readonly author: 'user' | 'agent';
+  readonly text: string;
+  readonly flashing?: boolean;
+  readonly tools?: JSX.Element;
+}) => (
+  <div classList={{ message: true, [props.author]: true, flashing: props.flashing === true }}>
+    <Avatar author={props.author} />
+    <div class="message-head">
+      <span class="author">{props.author === 'agent' ? 'Agent' : 'You'}</span>
+      {props.tools}
+    </div>
+    <Body text={props.text} />
+  </div>
+);
 
 /**
  * A comment and its replies (REQ-WEB-COMMENT-THREAD), which the reviewer replies to, resolves and
@@ -174,39 +237,84 @@ export const Thread = (
           </For>
         </pre>
       </Show>
-      <div class="message user">
-        <span class="author">You</span>
-        <Body text={props.comment.body} />
+      <div class="messages">
+        <Message
+          author="user"
+          text={props.comment.body}
+          tools={
+            // At the thread's top right, apart from the way to reply under it.
+            <div class="thread-tools">
+              <button
+                type="button"
+                class="button small ghost icon resolve"
+                aria-label={props.comment.resolved ? 'Unresolve' : 'Resolve'}
+                title={props.comment.resolved ? 'Unresolve' : 'Resolve'}
+                onClick={() => props.onResolve(props.comment.id, !props.comment.resolved)}
+              >
+                <Show
+                  when={props.comment.resolved}
+                  fallback={
+                    // A check mark.
+                    <svg viewBox="0 0 16 16" aria-hidden="true">
+                      <path d="M3.25 8.5 6.5 11.75l6.25-7" />
+                    </svg>
+                  }
+                >
+                  {/* An arrow turning back. */}
+                  <svg viewBox="0 0 16 16" aria-hidden="true">
+                    <path d="M5.75 3.25 2.75 6.25l3 3" />
+                    <path d="M2.75 6.25h6.5a4 4 0 0 1 0 8h-2.5" />
+                  </svg>
+                </Show>
+              </button>
+              <button
+                type="button"
+                class="button small ghost danger icon"
+                aria-label="Delete"
+                title="Delete"
+                onClick={() => props.onDelete(props.comment.id)}
+              >
+                <BinIcon />
+              </button>
+            </div>
+          }
+        />
+        <For each={props.comment.replies}>
+          {(reply) => (
+            <Message
+              author={reply.author}
+              text={reply.body}
+              flashing={arrivedReplies().has(replyKey(props.comment.id, reply.at))}
+              tools={
+                // Shown while the reply is pointed at, so that a bin on each does not crowd them.
+                <div class="message-tools">
+                  <button
+                    type="button"
+                    class="button small ghost danger icon"
+                    aria-label="Delete reply"
+                    title="Delete reply"
+                    onClick={() => props.onDeleteReply(props.comment.id, reply.at)}
+                  >
+                    <BinIcon />
+                  </button>
+                </div>
+              }
+            />
+          )}
+        </For>
       </div>
-      <For each={props.comment.replies}>
-        {(reply) => (
-          <div
-            classList={{
-              message: true,
-              [reply.author]: true,
-              flashing: arrivedReplies().has(replyKey(props.comment.id, reply.at)),
-            }}
-          >
-            <span class="author">{reply.author === 'agent' ? 'Agent' : 'You'}</span>
-            <Body text={reply.body} />
-          </div>
-        )}
-      </For>
       <Show
         when={replying()}
         fallback={
           <div class="thread-actions">
-            <button type="button" onClick={() => setReplying(true)}>
-              Reply
-            </button>
+            {/* Looks like the box it opens, so that replying reads as writing in it. */}
             <button
               type="button"
-              onClick={() => props.onResolve(props.comment.id, !props.comment.resolved)}
+              class="reply-field"
+              aria-label="Reply"
+              onClick={() => setReplying(true)}
             >
-              {props.comment.resolved ? 'Unresolve' : 'Resolve'}
-            </button>
-            <button type="button" class="delete" onClick={() => props.onDelete(props.comment.id)}>
-              Delete
+              Reply…
             </button>
           </div>
         }
@@ -214,6 +322,7 @@ export const Thread = (
         <Composer
           label="Reply"
           action="Reply"
+          placeholder="Reply…"
           onSend={(body) => {
             setReplying(false);
             props.onReply(props.comment.id, body);

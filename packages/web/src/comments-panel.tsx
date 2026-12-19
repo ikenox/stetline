@@ -154,6 +154,7 @@ export const CommentsPanel = (props: Props) => {
                       onReply={props.onReply}
                       onResolve={props.onResolve}
                       onDelete={props.onDelete}
+                      onDeleteReply={props.onDeleteReply}
                       watchRead={props.watchRead}
                     />
                   </Show>

@@ -51,6 +51,8 @@ export type FileSummary = {
   readonly newPath: string | null;
   readonly status: 'added' | 'deleted' | 'modified' | 'renamed';
   readonly binary: boolean;
+  /** The file's mode before and after (`100644`, `100755`), when it changed (REQ-WEB-MODE). */
+  readonly modeChange: { readonly old: string; readonly new: string } | null;
   /** Whether the new side's attributes mark the file as generated (`linguist-generated`). */
   readonly generated: boolean;
   /** How many rows the file's diff has, to size it before its rows are loaded. */
@@ -239,6 +241,10 @@ export const contract = {
       .input(z.object({ id: z.string(), resolved: z.boolean(), readUpTo }))
       .output(review),
     delete: onComment.input(z.object({ id: z.string() })).output(review),
+    /** Deletes a reply to a comment, the one written at `at`. */
+    deleteReply: onComment
+      .input(z.object({ id: z.string(), at: z.number().int().nonnegative() }))
+      .output(review),
     /**
      * Records that the reviewer has read each comment's replies written up to `upTo`: the time of
      * the last of the agent's replies the Web UI showed (REQ-APP-COMMENT-READ), no further than the

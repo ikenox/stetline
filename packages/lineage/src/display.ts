@@ -1,4 +1,4 @@
-import type { FileDiff, FileStatus } from './diff';
+import type { FileDiff, FileStatus, ModeChange } from './diff';
 import type { Birth, BirthResolver } from './line-identity';
 
 export type Sign = '+' | '-' | ' ';
@@ -43,6 +43,7 @@ export type DisplayedFile = {
   readonly path: string;
   readonly status: FileStatus;
   readonly binary: boolean;
+  readonly modeChange: ModeChange | null;
   readonly hunks: readonly DisplayedHunk[];
   readonly rows: readonly Row[];
 };
@@ -136,6 +137,7 @@ export const buildDisplay = (
       path,
       status: file.status,
       binary: file.binary,
+      modeChange: file.modeChange,
       hunks,
       rows,
     };
