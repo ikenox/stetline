@@ -407,156 +407,164 @@ export const DiffView = (props: Props) => {
         <LineStat additions={props.file.additions} deletions={props.file.deletions} />
         <Unresolved count={unresolved()} />
       </h2>
-      <Show when={!props.collapsed && outdated().length > 0}>
-        <div class="outdated-threads">
-          <For each={outdated()}>{(comment) => <Thread comment={comment} {...actions} />}</For>
-        </div>
-      </Show>
-      <Show when={!props.collapsed && props.withheld}>
-        <div class="withheld">
-          <span>Generated files are not rendered by default.</span>
-          <button type="button" onClick={() => props.onReveal()}>
-            Load diff
-          </button>
-        </div>
-      </Show>
-      <Show when={!props.collapsed && props.diff?.hunks.length === 0}>
-        <div class="no-lines">{noLinesNotice(props.file)}</div>
-      </Show>
-      <Show when={!props.collapsed && !props.withheld && props.diff?.hunks.length !== 0}>
-        <table style={{ '--line-digits': lineDigits() }} onMouseLeave={() => setHovered(undefined)}>
-          <colgroup>
-            <col class="gutter" />
-            <col class="line" />
-            <col class="line" />
-            <col />
-          </colgroup>
-          <For each={props.diff?.hunks ?? []}>
-            {(hunk, hunkIndex) => (
-              <tbody>
-                <tr
-                  class="hunk"
-                  onMouseEnter={() => setHovered({ hunk })}
-                  onClick={() => {
-                    if (!isSelecting()) {
-                      props.onHunkToggle(hunkIndex());
-                    }
-                  }}
-                >
-                  <td colSpan={4}>
-                    <code>{hunk.header}</code>
-                  </td>
-                </tr>
-                <Index
-                  each={(props.diff?.rows ?? []).slice(
-                    hunk.firstRow,
-                    hunk.firstRow + hunk.rowCount,
-                  )}
-                >
-                  {(row, offset) => {
-                    const index = () => hunk.firstRow + offset;
-                    return (
-                      <>
-                        <tr
-                          classList={{
-                            [row().kind]: true,
-                            reviewed: props.isReviewed(index()),
-                            untrackable: !row().trackable,
-                            checkable: row().checkable,
-                            'block-first': blockEdges().firsts.has(index()),
-                            'block-last': blockEdges().lasts.has(index()),
-                            composing: inComposing(index()),
-                            flashing: inFlashed(index()),
-                            // A hunk's unchanged lines do not change on a click on its header.
-                            pointed: row().kind !== 'context' && inPointed(index()),
-                          }}
-                          onMouseEnter={() => setHovered({ hunk, row: index() })}
-                          onMouseDown={(event) => {
-                            // A shift-click toggles the hunk, not extends the text selection.
-                            if (event.shiftKey) {
-                              event.preventDefault();
-                            }
-                          }}
-                          onClick={(event) => {
-                            if (isSelecting()) {
-                              return;
-                            }
-                            if (event.shiftKey) {
-                              props.onHunkToggle(hunkIndex());
-                            } else {
-                              props.onRowClick(index());
-                            }
-                          }}
-                        >
-                          <td
-                            class="comment-gutter"
-                            title={
-                              !row().checkable
-                                ? undefined
-                                : !row().trackable
-                                  ? 'Not tracked'
-                                  : props.isReviewed(index())
-                                    ? 'Reviewed'
-                                    : 'Not reviewed'
-                            }
-                          >
-                            {row().checkable && !row().trackable ? '?' : ''}
-                            <button
-                              type="button"
-                              aria-label="Comment on this line"
+      {/* What a collapsed file hides: all of it but its header. */}
+      <Show when={!props.collapsed}>
+        <div class="file-body">
+          <Show when={outdated().length > 0}>
+            <div class="outdated-threads">
+              <For each={outdated()}>{(comment) => <Thread comment={comment} {...actions} />}</For>
+            </div>
+          </Show>
+          <Show when={props.withheld}>
+            <div class="withheld">
+              <span>Generated files are not rendered by default.</span>
+              <button type="button" onClick={() => props.onReveal()}>
+                Load diff
+              </button>
+            </div>
+          </Show>
+          <Show when={props.diff?.hunks.length === 0}>
+            <div class="no-lines">{noLinesNotice(props.file)}</div>
+          </Show>
+          <Show when={!props.withheld && props.diff?.hunks.length !== 0}>
+            <table
+              style={{ '--line-digits': lineDigits() }}
+              onMouseLeave={() => setHovered(undefined)}
+            >
+              <colgroup>
+                <col class="gutter" />
+                <col class="line" />
+                <col class="line" />
+                <col />
+              </colgroup>
+              <For each={props.diff?.hunks ?? []}>
+                {(hunk, hunkIndex) => (
+                  <tbody>
+                    <tr
+                      class="hunk"
+                      onMouseEnter={() => setHovered({ hunk })}
+                      onClick={() => {
+                        if (!isSelecting()) {
+                          props.onHunkToggle(hunkIndex());
+                        }
+                      }}
+                    >
+                      <td colSpan={4}>
+                        <code>{hunk.header}</code>
+                      </td>
+                    </tr>
+                    <Index
+                      each={(props.diff?.rows ?? []).slice(
+                        hunk.firstRow,
+                        hunk.firstRow + hunk.rowCount,
+                      )}
+                    >
+                      {(row, offset) => {
+                        const index = () => hunk.firstRow + offset;
+                        return (
+                          <>
+                            <tr
+                              classList={{
+                                [row().kind]: true,
+                                reviewed: props.isReviewed(index()),
+                                untrackable: !row().trackable,
+                                checkable: row().checkable,
+                                'block-first': blockEdges().firsts.has(index()),
+                                'block-last': blockEdges().lasts.has(index()),
+                                composing: inComposing(index()),
+                                flashing: inFlashed(index()),
+                                // A hunk's unchanged lines do not change on a click on its header.
+                                pointed: row().kind !== 'context' && inPointed(index()),
+                              }}
+                              onMouseEnter={() => setHovered({ hunk, row: index() })}
+                              onMouseDown={(event) => {
+                                // A shift-click toggles the hunk, not extends the text selection.
+                                if (event.shiftKey) {
+                                  event.preventDefault();
+                                }
+                              }}
                               onClick={(event) => {
-                                event.stopPropagation();
-                                props.onCommentClick(index(), event.shiftKey);
+                                if (isSelecting()) {
+                                  return;
+                                }
+                                if (event.shiftKey) {
+                                  props.onHunkToggle(hunkIndex());
+                                } else {
+                                  props.onRowClick(index());
+                                }
                               }}
                             >
-                              +
-                            </button>
-                          </td>
-                          <td class="line">{row().oldLine ?? ''}</td>
-                          <td class="line">{row().newLine ?? ''}</td>
-                          <td class="text">
-                            <code
-                              data-sign={sign(row())}
-                              style={{ '--hang': hangingIndent(row().text) }}
-                            >
-                              <Code
-                                tokens={tokensOf(row())}
-                                text={row().text}
-                                changed={changedParts().get(index()) ?? []}
-                              />
-                            </code>
-                          </td>
-                        </tr>
-                        <For each={commentsEndingAt(index())}>
-                          {(comment) => (
-                            <tr class="comment">
-                              <td colSpan={4}>
-                                <Thread comment={comment} {...actions} />
+                              <td
+                                class="comment-gutter"
+                                title={
+                                  !row().checkable
+                                    ? undefined
+                                    : !row().trackable
+                                      ? 'Not tracked'
+                                      : props.isReviewed(index())
+                                        ? 'Reviewed'
+                                        : 'Not reviewed'
+                                }
+                              >
+                                {row().checkable && !row().trackable ? '?' : ''}
+                                <button
+                                  type="button"
+                                  aria-label="Comment on this line"
+                                  onClick={(event) => {
+                                    event.stopPropagation();
+                                    props.onCommentClick(index(), event.shiftKey);
+                                  }}
+                                >
+                                  +
+                                </button>
+                              </td>
+                              <td class="line">{row().oldLine ?? ''}</td>
+                              <td class="line">{row().newLine ?? ''}</td>
+                              <td class="text">
+                                <code
+                                  data-sign={sign(row())}
+                                  style={{ '--hang': hangingIndent(row().text) }}
+                                >
+                                  <Code
+                                    tokens={tokensOf(row())}
+                                    text={row().text}
+                                    changed={changedParts().get(index()) ?? []}
+                                  />
+                                </code>
                               </td>
                             </tr>
-                          )}
-                        </For>
-                        <Show when={props.composing?.last === index()}>
-                          <tr class="composer">
-                            <td colSpan={4}>
-                              <Composer
-                                label="Comment"
-                                action="Comment"
-                                placeholder="Leave a comment"
-                                onSend={props.onCommentAdd}
-                                onCancel={props.onCommentCancel}
-                              />
-                            </td>
-                          </tr>
-                        </Show>
-                      </>
-                    );
-                  }}
-                </Index>
-              </tbody>
-            )}
-          </For>
-        </table>
+                            <For each={commentsEndingAt(index())}>
+                              {(comment) => (
+                                <tr class="comment">
+                                  <td colSpan={4}>
+                                    <Thread comment={comment} {...actions} />
+                                  </td>
+                                </tr>
+                              )}
+                            </For>
+                            <Show when={props.composing?.last === index()}>
+                              <tr class="composer">
+                                <td colSpan={4}>
+                                  <Composer
+                                    label="Comment"
+                                    action="Comment"
+                                    placeholder="Leave a comment"
+                                    onSend={props.onCommentAdd}
+                                    onCancel={props.onCommentCancel}
+                                  />
+                                </td>
+                              </tr>
+                            </Show>
+                          </>
+                        );
+                      }}
+                    </Index>
+                  </tbody>
+                )}
+              </For>
+            </table>
+          </Show>
+        </div>
       </Show>
     </section>
   );

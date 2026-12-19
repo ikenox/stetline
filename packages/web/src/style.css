@@ -41,7 +41,10 @@
   --error-border: #d4a72c;
   --add: #e6ffec;
   --del: #ffebe9;
-  --hunk: #ddf4ff;
+  /* A hunk's header: a faint tint under text in the accent, a line between hunks rather than a
+     band like a file's header. */
+  --hunk: #f3f9ff;
+  --hunk-fg: #0969da;
   /* The parts of a replaced line that changed, darker than the line's own color. */
   --add-changed: #abf2bc;
   --del-changed: #ffcecb;
@@ -87,7 +90,8 @@
     --error-border: #9e6a03;
     --add: #2ea04326;
     --del: #f8514926;
-    --hunk: #388bfd26;
+    --hunk: #388bfd12;
+    --hunk-fg: #79b8ff;
     --add-changed: #2ea04366;
     --del-changed: #f8514966;
     --pointed: rgb(68 147 248 / 10%);
@@ -492,6 +496,11 @@ button {
 .file-section {
   scroll-margin-top: var(--toolbar-height);
 }
+/* An open file's body ends with room, so that its last lines do not run into the next file's
+   header; collapsed files, headers alone, stay together. */
+.file-body {
+  padding-bottom: 16px;
+}
 /* A collapsed file is its header alone, --file-header-height high with its borders. */
 .file-header {
   position: sticky;
@@ -614,7 +623,12 @@ td.text code {
 }
 tr.hunk td {
   background: var(--hunk);
+  color: var(--hunk-fg);
   padding: 4px 6px;
+}
+/* In the code's font, as the lines under it; the browser's own monospace is smaller. */
+tr.hunk code {
+  font-family: var(--code-font);
 }
 tr.hunk,
 tr.add,
