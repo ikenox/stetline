@@ -1,0 +1,36 @@
+# Stages Kaiko's npm packages, the CLI and the Claude Code plugin, when the release tag is pushed
+# (docs/release.md). The tag is what `pnpm release:tag` makes: v<version of the root package.json>.
+# npm accepts the upload through trusted publishing (OIDC): no token is stored here. A staged
+# version is not public until a maintainer approves it with 2FA, which this workflow cannot do.
+name: release
+run-name: release ${{ github.ref_name }}
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: read
+  id-token: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment: npm
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-node
+      - name: Check that the tag is the root package.json's version
+        run: |
+          version=$(jq -r .version package.json)
+          if [ "${GITHUB_REF_NAME}" != "v${version}" ]; then
+            echo "the tag ${GITHUB_REF_NAME} is not v${version}" >&2
+            exit 1
+          fi
+      # The checks and tests ran in CI on main: `pnpm release:tag` tags only the tip of origin/main.
+      - run: pnpm build:packages
+      # Staged publishing needs npm 11.15.0 or later, which comes with Node 26.
+      - run: npm --version
+      # Verbose, so that the log says why npm could not get a token through OIDC, if it cannot:
+      # it then goes on without one and fails with no more than ENEEDAUTH.
+      - run: npm stage publish --loglevel verbose
+        working-directory: dist/packages/cli
+      - run: npm stage publish --loglevel verbose
+        working-directory: dist/packages/claude-plugin

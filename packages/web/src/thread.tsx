@@ -1,12 +1,16 @@
 import type { Comment } from '@kaiko/api';
 import { createEffect, createSignal, For, Show } from 'solid-js';
 import type { JSX } from 'solid-js';
+import { createStore } from 'solid-js/store';
 
 import { renderMarkdown } from './markdown';
 
 export type ThreadActions = {
-  /** Replies to a thread, at once or, when `pending`, to send later (REQ-WEB-COMMENT-PENDING). */
-  readonly onReply: (id: string, body: string, pending: boolean) => void;
+  /**
+   * Replies to a thread, at once or, when `pending`, to send later (REQ-WEB-COMMENT-PENDING).
+   * Resolves to whether the reply was taken.
+   */
+  readonly onReply: (id: string, body: string, pending: boolean) => Promise<boolean>;
   /** Sends what of a thread is pending, up to its reply written at `at` when given. */
   readonly onSend: (id: string, at?: number) => void;
   readonly onResolve: (id: string, resolved: boolean) => void;
@@ -20,6 +24,16 @@ export type ThreadActions = {
 };
 
 const SIGNS = { context: ' ', add: '+', del: '-' } as const;
+
+/** A text being written, and whether it is on its way. */
+export type Writing = { readonly body: string; readonly sending: boolean };
+
+/**
+ * The replies being written, by thread. They are kept apart from the threads shown, so that a
+ * reply being written stays as it is when its thread is shown anew, e.g. elsewhere once its lines
+ * changed (REQ-WEB-FOLLOW).
+ */
+const [replies, setReplies] = createStore<Record<string, Writing | undefined>>({});
 
 /**
  * The thread to bring into view, once it is shown: its file may be collapsed or its rows not yet
@@ -84,42 +98,55 @@ const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform);
 
 /**
  * A text box that sends its text at once, with a button or Cmd/Ctrl-Enter, or keeps it to send
- * later, with another or Cmd/Ctrl-Shift-Enter (REQ-WEB-COMMENT, REQ-WEB-COMMENT-PENDING).
+ * later, with another or Cmd/Ctrl-Shift-Enter (REQ-WEB-COMMENT, REQ-WEB-COMMENT-PENDING). The text
+ * is held by its owner, so that it outlives the box (REQ-WEB-FOLLOW); while it is on its way, it
+ * cannot be changed or sent again. With `blocked`, it cannot be sent, for the reason given.
  */
 export const Composer = (props: {
   readonly label: string;
   readonly action: string;
   readonly placeholder?: string;
-  readonly onSend: (body: string, pending: boolean) => void;
+  readonly writing: Writing;
+  readonly blocked?: string | undefined;
+  readonly onInput: (body: string) => void;
+  readonly onSend: (pending: boolean) => void;
   readonly onCancel: () => void;
 }) => {
-  const [body, setBody] = createSignal('');
+  const sendable = () =>
+    props.writing.body.trim() !== '' && !props.writing.sending && props.blocked === undefined;
   const send = (pending: boolean) => {
-    if (body().trim() !== '') {
-      props.onSend(body(), pending);
-      setBody('');
+    if (sendable()) {
+      props.onSend(pending);
     }
   };
   return (
     <div class="composer">
+      <Show when={props.blocked}>{(reason) => <p class="blocked">{reason()}</p>}</Show>
       <textarea
         aria-label={props.label}
         placeholder={props.placeholder}
         rows={3}
-        value={body()}
-        onInput={(event) => setBody(event.currentTarget.value)}
+        value={props.writing.body}
+        readOnly={props.writing.sending}
+        onInput={(event) => props.onInput(event.currentTarget.value)}
         onKeyDown={(event) => {
           // Cmd- or Ctrl-Enter sends, with Shift later, but not while an input method composes text.
           if (event.key === 'Enter' && (event.metaKey || event.ctrlKey) && !event.isComposing) {
             event.preventDefault();
             send(event.shiftKey);
-          } else if (event.key === 'Escape' && body().trim() === '') {
+          } else if (event.key === 'Escape' && props.writing.body.trim() === '') {
             // Escape leaves an empty box; one with text in it stays, so that none is lost.
             event.preventDefault();
             props.onCancel();
           }
         }}
-        ref={(element) => queueMicrotask(() => element.focus())}
+        ref={(element) =>
+          queueMicrotask(() => {
+            // The box is made anew when what it is on is shown anew: the text goes on at its end.
+            element.focus();
+            element.setSelectionRange(element.value.length, element.value.length);
+          })
+        }
       />
       <div class="actions">
         <span class="hint" aria-hidden="true">
@@ -134,7 +161,7 @@ export const Composer = (props: {
         <button
           type="button"
           class="button"
-          disabled={body().trim() === ''}
+          disabled={!sendable()}
           title={`Keep to send later with the others pending (${IS_MAC ? 'Shift+Cmd+Enter' : 'Shift+Ctrl+Enter'})`}
           onClick={() => send(true)}
         >
@@ -143,7 +170,7 @@ export const Composer = (props: {
         <button
           type="button"
           class="button primary"
-          disabled={body().trim() === ''}
+          disabled={!sendable()}
           title={IS_MAC ? 'Cmd+Enter' : 'Ctrl+Enter'}
           onClick={() => send(false)}
         >
@@ -241,7 +268,14 @@ const Message = (props: {
 export const Thread = (
   props: ThreadActions & { readonly comment: Comment; readonly standalone?: boolean },
 ) => {
-  const [replying, setReplying] = createSignal(false);
+  const reply = () => replies[props.comment.id];
+  const sendReply = async (writing: Writing, pending: boolean) => {
+    const id = props.comment.id;
+    setReplies(id, { ...writing, sending: true });
+    const taken = await props.onReply(id, writing.body, pending);
+    // Once taken, the reply is in the thread; otherwise it is left to send again.
+    setReplies(id, taken ? undefined : { ...writing, sending: false });
+  };
   let element: HTMLDivElement | undefined;
   createEffect(() => {
     const id = props.comment.id;
@@ -342,7 +376,7 @@ export const Thread = (
         </For>
       </div>
       <Show
-        when={replying()}
+        when={reply()}
         fallback={
           <div class="thread-actions">
             {/* Looks like the box it opens, so that replying reads as writing in it. */}
@@ -350,23 +384,26 @@ export const Thread = (
               type="button"
               class="reply-field"
               aria-label="Reply"
-              onClick={() => setReplying(true)}
+              onClick={() => setReplies(props.comment.id, { body: '', sending: false })}
             >
               Reply…
             </button>
           </div>
         }
       >
-        <Composer
-          label="Reply"
-          action="Reply"
-          placeholder="Reply…"
-          onSend={(body, pending) => {
-            setReplying(false);
-            props.onReply(props.comment.id, body, pending);
-          }}
-          onCancel={() => setReplying(false)}
-        />
+        {(writing) => (
+          <Composer
+            label="Reply"
+            action="Reply"
+            placeholder="Reply…"
+            writing={writing()}
+            onInput={(body) =>
+              setReplies(props.comment.id, (now) => (now === undefined ? now : { ...now, body }))
+            }
+            onSend={(pending) => void sendReply(writing(), pending)}
+            onCancel={() => setReplies(props.comment.id, undefined)}
+          />
+        )}
       </Show>
       {/* On a row of its own under the way to reply, as GitHub does, so that it is not taken for
           part of replying. */}

@@ -39,6 +39,8 @@ const file: DisplayedFile = {
   status: 'modified',
   binary: false,
   modeChange: null,
+  oldBlob: null,
+  newBlob: null,
   hunks: [
     { oldStart: 1, newStart: 1, section: '', firstRow: 0, rowCount: 4 },
     { oldStart: 10, newStart: 10, section: '', firstRow: 4, rowCount: 3 },

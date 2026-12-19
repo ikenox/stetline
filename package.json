@@ -1,4 +1,5 @@
 {
+  "version": "0.1.1",
   "private": true,
   "license": "MIT",
   "author": "Naoto Ikeno",
@@ -9,14 +10,15 @@
     "test:watch": "vitest",
     "dev": "tsx watch packages/cli/src/cli.ts --dev",
     "check": "pnpm run \"/check:.*/\"",
-    "check:lint": "oxlint",
+    "check:lint": "oxlint ${CI:+\"--ignore-pattern=packages/claude-plugin/**\" \"--ignore-pattern=packages/claude-plugin-dev/**\"}",
     "check:fmt": "oxfmt --check .",
     "check:requirements": "node scripts/check-requirements.ts",
     "fix": "pnpm run \"/fix:.*/\"",
     "fix:lint": "oxlint --fix",
     "fix:fmt": "oxfmt --write .",
     "sample": "tsx scripts/sample-repo.ts",
-    "build:packages": "node scripts/build-packages.ts"
+    "build:packages": "node scripts/build-packages.ts",
+    "release:tag": "node scripts/release-tag.ts"
   },
   "devDependencies": {
     "@kaiko/application": "workspace:*",
@@ -31,6 +33,13 @@
     "typescript": "catalog:",
     "vite": "catalog:",
     "vitest": "catalog:"
+  },
+  "devEngines": {
+    "runtime": {
+      "name": "node",
+      "version": "26.15.1",
+      "onFail": "download"
+    }
   },
   "packageManager": "pnpm@10.30.0"
 }

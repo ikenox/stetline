@@ -44,6 +44,9 @@ export type DisplayedFile = {
   readonly status: FileStatus;
   readonly binary: boolean;
   readonly modeChange: ModeChange | null;
+  /** The blobs of the old and the new side (FileDiff). */
+  readonly oldBlob: string | null;
+  readonly newBlob: string | null;
   readonly hunks: readonly DisplayedHunk[];
   readonly rows: readonly Row[];
 };
@@ -138,6 +141,8 @@ export const buildDisplay = (
       status: file.status,
       binary: file.binary,
       modeChange: file.modeChange,
+      oldBlob: file.oldBlob,
+      newBlob: file.newBlob,
       hunks,
       rows,
     };

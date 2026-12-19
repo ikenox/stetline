@@ -5,8 +5,7 @@ import type { Highlighted, SourceRequest } from './highlight';
 import { highlight, languageOf, sameRequest, tokenize, tokensOfLine } from './highlight';
 
 const request = (overrides: Partial<SourceRequest> = {}): SourceRequest => ({
-  revision: 'a'.repeat(40),
-  path: 'a.ts',
+  blob: 'a'.repeat(40),
   lines: 3,
   language: 'ts',
   ...overrides,
@@ -40,8 +39,7 @@ describe('sameRequest', () => {
     expect(sameRequest(undefined, undefined)).toBe(true);
     expect(sameRequest(request(), undefined)).toBe(false);
     expect(sameRequest(undefined, request())).toBe(false);
-    expect(sameRequest(request(), request({ revision: 'b'.repeat(40) }))).toBe(false);
-    expect(sameRequest(request(), request({ path: 'b.ts' }))).toBe(false);
+    expect(sameRequest(request(), request({ blob: 'b'.repeat(40) }))).toBe(false);
     expect(sameRequest(request(), request({ lines: 4 }))).toBe(false);
     expect(sameRequest(request(), request({ language: 'js' }))).toBe(false);
   });
@@ -114,7 +112,7 @@ describe('highlight', () => {
 
   test('highlights a source once and keeps it', async () => {
     const { read, reads } = reader({ kind: 'text', text: 'const a = 1;' });
-    const asked = request({ revision: 'c'.repeat(40) });
+    const asked = request({ blob: 'c'.repeat(40) });
     const first = await highlight(asked, read);
     expect(first?.request).toBe(asked);
     expect(first?.lines.map((line) => line.map((token) => token.content).join(''))).toEqual([
@@ -130,13 +128,13 @@ describe('highlight', () => {
     ).entries()) {
       const { read } = reader(source);
       await expect(
-        highlight(request({ revision: String(index).repeat(40) }), read),
+        highlight(request({ blob: String(index).repeat(40) }), read),
       ).resolves.toBeUndefined();
     }
   });
 
   test('leaves a source plain when it cannot be read, and tries again later', async () => {
-    const asked = request({ revision: 'e'.repeat(40) });
+    const asked = request({ blob: 'e'.repeat(40) });
     let reads = 0;
     const failing = () => {
       reads++;

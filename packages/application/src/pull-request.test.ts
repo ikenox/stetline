@@ -37,7 +37,7 @@ const repository = (
     diff: unused,
     ancestry: unused,
     hasCommit: unused,
-    readFile: unused,
+    readBlob: unused,
     generated: unused,
   };
 };
