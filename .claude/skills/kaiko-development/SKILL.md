@@ -1,16 +1,16 @@
 ---
 name: kaiko-development
-description: Kaiko のリポジトリで、変更を Kaiko 自身でレビューしながら開発する手順（/kaiko-dev attach、/kaiko、保存で何が読み直され何に /mcp の再接続が要るか、新しいリリースの反映）。ワークツリーで Kaiko の作業を始めるとき、書いた Kaiko の変更を試したい・レビューしたいと言われたとき、変更が動いている Kaiko に出ないとき、/kaiko や /kaiko-dev が思ったとおりに動かないときに使う。
+description: How to develop in the Kaiko repository while reviewing the changes in Kaiko itself (/kaiko-dev attach, /kaiko, what a save reloads and what needs /mcp to reconnect, picking up a new release). Use it when starting work on Kaiko in a worktree, when asked to try or review Kaiko changes you wrote, when a change does not show up in the running Kaiko, or when /kaiko or /kaiko-dev does not behave as expected.
 ---
 
-# Kaiko の開発
+# Developing Kaiko
 
-手順は [docs/development.md](../../../docs/development.md) にある。読んで、そのとおりに進める。手順はコードと一緒に変わるので、覚えている内容で代えない。
+The steps are in [docs/development.md](../../../docs/development.md). Read it and follow it. The steps change along with the code, so do not substitute what you remember.
 
-手順に沿って動くときに気をつけること:
+Things to watch for while following the steps:
 
-- スラッシュコマンドは実行できない。手順が `/kaiko-dev attach`、`/kaiko-dev detach`、`/kaiko`、`/reload-plugins`、`/mcp` を求めるときは、どれをなぜ実行するかを、それぞれ1行でユーザーに伝える。
-- `/kaiko-dev attach` の前に、ワークツリーに `pnpm install` が要る（SessionStart フックが入れるのはメインのチェックアウトだけ）。これは自分で実行する。
-- `/kaiko-dev attach` はそのブランチのコードを実行する。ユーザーが自分で書いているブランチでだけ勧める。
-- Kaiko のコードを変えたら、動いている Kaiko がそのまま拾うものと再接続が要るものを、変えたファイルに沿って、手順の一覧のとおりに伝える。
-- Kaiko からのレビューコメントは、コメントの ID 付きのプロンプトとして届く。それぞれ `kaiko` プラグインの `kaiko_reply` で返信する。
+- You cannot run slash commands. When the steps call for `/kaiko-dev attach`, `/kaiko-dev detach`, `/kaiko`, `/reload-plugins` or `/mcp`, tell the user which one to run and why, one line each.
+- Before `/kaiko-dev attach`, the worktree needs `pnpm install` (the SessionStart hook installs only in the main checkout). Run it yourself.
+- `/kaiko-dev attach` runs that branch's code. Suggest it only on a branch the user is writing themselves.
+- When you change Kaiko's code, tell the user, going by the files you changed and following the list in the steps, which changes the running Kaiko picks up as it is and which need a reconnect.
+- Review comments from Kaiko arrive as prompts that carry the comment's ID. Reply to each with `kaiko_reply` from the `kaiko` plugin.
