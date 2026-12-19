@@ -100,4 +100,6 @@ describe('kaiko', () => {
     expect(worktree.target).toMatchObject({ kind: 'worktree', branch: 'feature' });
     expect(worktree.files.map((file) => file.path)).toEqual(['b.ts', 'c.ts']);
   });
+
+  test.todo('REQ-CLI-STANDALONE: works without an agent, and from any MCP client without the mod');
 });

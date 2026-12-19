@@ -241,6 +241,9 @@ describe("Kaiko's MCP server", () => {
 
   test.todo('REQ-MCP-OPEN: opens the default browser on request');
   test.todo(
+    'REQ-MCP-SESSION-BINDING: feedback reaches only the MCP server that opened the Web UI, even when another opens the same working tree',
+  );
+  test.todo(
     'REQ-MCP-COMMENTS: returns the comments with their places, excerpts, replies and whether they are resolved',
   );
 });
