@@ -60,6 +60,8 @@ With agents other than Claude Code, add Kaiko to your MCP client's configuration
 
 The agent decides which working tree or branch to open when it opens Kaiko (the `kaiko_open` tool).
 
+You get mostly the same features: reviewing, comments, and the agent's replies. With the MCP server added directly, though, nothing delivers comments to the session on their own: you ask the agent to fetch them. Comments arrive on their own with a platform integration, which for now is the plugin for Claude Code and Claude desktop.
+
 ## Documentation
 
 - [docs/](docs/README.md): the design
