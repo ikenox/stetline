@@ -22,7 +22,7 @@ Some ways to use it:
 ## Features
 
 - **Review tracked in units smaller than a file**: you mark changes reviewed a run of changed lines at a time, not a file at a time. One click marks a whole run, so you do not click line by line, and you can also mark a hunk or a file at once. You see each file's progress, and the state is saved.
-- **Only changed lines go back to unreviewed**: in tools that check off whole files, such as GitHub's "Viewed", one changed line in a file sends you back to the start of that file. Kaiko tracks the review state of each line through git history, so after a commit or an edit, only the lines that changed are unreviewed again. It never guesses: a line it cannot track cannot be marked.
+- **Changes after your review reset as little as possible**: in tools that check off whole files, such as GitHub's "Viewed", one changed line in a file sends you back to the start of that file. Kaiko tracks the review state of each line through git history, so after a commit or an edit, only the lines that changed are unreviewed again. It never guesses: a line it cannot track cannot be marked.
 - **Comments reach the agent at once**: when you comment on lines of the diff, the comment reaches the session right away, even while the agent is working.
 - **The agent replies in the thread**: the agent says what it changed or answers your question under your comment, as on a pull request. You can reply back, and only you resolve the thread.
 - **Working trees and branches**: review a working tree with its uncommitted changes, or a branch, against your mainline or a branch, tag or commit you name.
