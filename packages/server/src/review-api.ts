@@ -107,6 +107,7 @@ const toComment = (comment: CommentView, files: readonly DisplayedFile[]): Comme
     id: comment.id,
     body: comment.body,
     resolved: comment.resolved,
+    pending: comment.pending,
     replies: comment.replies,
     unread: comment.unread,
     location:
@@ -379,13 +380,19 @@ export const createReviewApi = (
       add: os.comments.add.handler(async ({ input, errors }) => {
         const reviewing = await sessionOf(input.revisions, errors);
         await inRange(errors, () =>
-          reviewing.addComment(input.file, input.first, input.last, input.body),
+          reviewing.addComment(
+            input.file,
+            input.first,
+            input.last,
+            input.body,
+            input.pending === true,
+          ),
         );
         return view(reviewing);
       }),
       reply: os.comments.reply.handler(async ({ input, errors }) =>
         onComment(errors, (reviewing) =>
-          reviewing.reply(input.id, 'user', input.body, input.readUpTo),
+          reviewing.reply(input.id, 'user', input.body, input.readUpTo, input.pending === true),
         ),
       ),
       resolve: os.comments.resolve.handler(async ({ input, errors }) =>
@@ -395,6 +402,14 @@ export const createReviewApi = (
       ),
       delete: os.comments.delete.handler(async ({ input, errors }) =>
         onComment(errors, (reviewing) => reviewing.deleteComment(input.id)),
+      ),
+      send: os.comments.send.handler(async ({ input, errors }) =>
+        onComment(errors, async (reviewing) => {
+          const { id, at } = input;
+          await reviewing.sendPending(
+            id === undefined ? undefined : at === undefined ? { id } : { id, at },
+          );
+        }),
       ),
       deleteReply: os.comments.deleteReply.handler(async ({ input, errors }) =>
         onComment(errors, (reviewing) => reviewing.deleteReply(input.id, input.at)),

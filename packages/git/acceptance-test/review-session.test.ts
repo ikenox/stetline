@@ -535,11 +535,59 @@ describe('comments', () => {
     env.repo.commit('change', { 'a.ts': replace(replace(lines('a', 10), 1, 'A2'), 2, 'A3') });
   });
 
-  const comment = async (session: ReviewSession, body: string) => {
+  const comment = async (session: ReviewSession, body: string, pending = false) => {
     const first = at(session, 'a.ts', 'del', 'a2');
     const last = at(session, 'a.ts', 'add', 'A3');
-    return session.addComment(first.file, first.row, last.row, body);
+    return session.addComment(first.file, first.row, last.row, body, pending);
   };
+
+  /** The first line of what each message sent says, after its marker. */
+  const sentHeads = () => env.deps.feedback.sent.map((text) => text.split('\n').at(-1));
+
+  test('REQ-APP-COMMENT-PENDING: a pending comment and reply are kept, not sent, until all are sent in the order written', async () => {
+    const session = await open();
+    const id = await comment(session, 'first, kept', true);
+    env.deps.clock.time += 1000;
+    await session.reply(id, 'user', 'a reply, kept', null, true);
+    env.deps.clock.time += 1000;
+    await comment(session, 'second, kept', true);
+    expect(env.deps.feedback.sent).toEqual([]);
+    const reopened = await open();
+    expect(
+      reopened.comments.map((shown) => [shown.pending, shown.replies.map((r) => r.pending)]),
+    ).toEqual([
+      [true, [true]],
+      [true, []],
+    ]);
+
+    expect(await reopened.sendPending()).toBe(3);
+    expect(sentHeads()).toEqual(['first, kept', 'a reply, kept', 'second, kept']);
+    expect((await open()).comments.map((shown) => shown.pending)).toEqual([false, false]);
+    expect(await reopened.sendPending()).toBe(0);
+    expect(env.deps.feedback.sent).toHaveLength(3);
+  });
+
+  test('REQ-APP-COMMENT-PENDING: what is sent of a thread goes after what of it was written before and kept', async () => {
+    const session = await open();
+    const id = await comment(session, 'kept', true);
+    env.deps.clock.time += 1000;
+    await session.reply(id, 'user', 'first reply, kept', null, true);
+    env.deps.clock.time += 1000;
+    await session.reply(id, 'user', 'second reply, kept', null, true);
+    const [first] = session.comments[0]?.replies ?? [];
+
+    // Sending one reply sends the comment and the replies before it, not those after.
+    expect(await session.sendPending({ id, at: first?.at ?? -1 })).toBe(2);
+    expect(sentHeads()).toEqual(['kept', 'first reply, kept']);
+
+    // A reply sent at once goes after what of the thread is still kept.
+    env.deps.clock.time += 1000;
+    await session.reply(id, 'user', 'at once');
+    expect(sentHeads()).toEqual(['kept', 'first reply, kept', 'second reply, kept', 'at once']);
+    expect(session.comments[0]?.replies.some((reply) => reply.pending === true)).toBe(false);
+
+    await expect(session.sendPending({ id: 'missing' })).rejects.toThrow(CommentNotFoundError);
+  });
 
   test('REQ-APP-COMMENT-RANGE: a comment can be added on any range of rows', async () => {
     const session = await open();

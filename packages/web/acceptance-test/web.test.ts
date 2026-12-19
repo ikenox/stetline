@@ -567,6 +567,60 @@ describe('Web UI', { timeout: 30_000 }, () => {
     return /\(Kaiko comment (\S+)\)/.exec(feedback?.text ?? '')?.[1] ?? '';
   };
 
+  test('REQ-WEB-COMMENT, REQ-WEB-COMMENT-PENDING: keeps comments and replies to send later, shows them pending, and sends one or all', async () => {
+    // Kept with the button, and with Shift added to the shortcut.
+    await row('add', 'A2').hover();
+    await commentOn(row('add', 'A2')).click();
+    await page.getByLabel('Comment', { exact: true }).fill('Kept for later');
+    await page.getByRole('button', { name: 'Send later' }).click();
+    const kept = page
+      .getByRole('group', { name: 'Comment thread' })
+      .filter({ hasText: 'Kept for later' });
+    await kept.locator('.tag.pending').waitFor();
+    await kept.getByRole('button', { name: 'Reply', exact: true }).click();
+    await kept.getByLabel('Reply').fill('A reply for later');
+    await kept.getByLabel('Reply').press('ControlOrMeta+Shift+Enter');
+    await kept.locator('.message.user.pending', { hasText: 'A reply for later' }).waitFor();
+    await row('add', 'b1').hover();
+    await commentOn(row('add', 'b1')).click();
+    await page.getByLabel('Comment', { exact: true }).fill('Another for later');
+    await page.getByRole('button', { name: 'Send later' }).click();
+    const another = page
+      .getByRole('group', { name: 'Comment thread' })
+      .filter({ hasText: 'Another for later' });
+    await another.locator('.tag.pending').waitFor();
+    expect(server.feedback.take()).toEqual([]);
+
+    // The toolbar and the comment list say how many are pending, and the list marks the threads.
+    const toolbarSend = page
+      .locator('header.toolbar')
+      .getByRole('button', { name: 'Send 3 pending' });
+    await toolbarSend.waitFor();
+    const list = await openComments();
+    await list.getByText('3 pending').waitFor();
+    await expect(list.locator('li .tag.pending').count()).resolves.toBe(2);
+
+    // One thread sent now: its comment and reply, in the order written.
+    await kept
+      .locator('.message', { hasText: 'Kept for later' })
+      .getByRole('button', { name: 'Send now' })
+      .click();
+    await expect.poll(() => kept.locator('.tag.pending').count()).toBe(0);
+    expect(server.feedback.take().map((feedback) => feedback.text.split('\n').at(-1))).toEqual([
+      'Kept for later',
+      'A reply for later',
+    ]);
+
+    // The rest sent all at once from the toolbar.
+    await page.locator('header.toolbar').getByRole('button', { name: 'Send 1 pending' }).click();
+    await another.locator('.tag.pending').waitFor({ state: 'detached' });
+    expect(server.feedback.take().map((feedback) => feedback.text.split('\n').at(-1))).toEqual([
+      'Another for later',
+    ]);
+    await expect(page.locator('header.toolbar .send-pending').count()).resolves.toBe(0);
+    await expect(list.getByText(/pending/).count()).resolves.toBe(0);
+  });
+
   test('REQ-WEB-COMMENT: writes a comment on a range and sends it at once', async () => {
     await row('del', 'a2').hover();
     await commentOn(row('del', 'a2')).click();

@@ -8,6 +8,7 @@ const comment = (overrides: Partial<Comment['origin']>, body = 'Fix this'): Comm
   anchors: [],
   body,
   resolved: false,
+  pending: false,
   replies: [],
   readUpTo: 0,
   origin: {

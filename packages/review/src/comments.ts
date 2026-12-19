@@ -8,6 +8,8 @@ export type Reply = {
   readonly body: string;
   /** When it was written, in milliseconds since the epoch. */
   readonly at: number;
+  /** Whether the reviewer's reply is kept to send later (REQ-APP-COMMENT-PENDING); absent once sent. */
+  readonly pending?: boolean;
 };
 
 /** Where a comment was written, kept for showing outdated comments and for the feedback message. */
@@ -31,6 +33,8 @@ export type Comment = {
   readonly body: string;
   readonly origin: CommentOrigin;
   readonly resolved: boolean;
+  /** Whether it is kept to send later rather than sent (REQ-APP-COMMENT-PENDING). */
+  readonly pending: boolean;
   /** In the order they were written. */
   readonly replies: readonly Reply[];
   /**
@@ -61,6 +65,7 @@ export const createComment = (params: {
   readonly last: number;
   readonly body: string;
   readonly state: string;
+  readonly pending?: boolean;
 }): Comment => {
   const { file, first, last } = params;
   if (first > last || first < 0 || last >= file.rows.length) {
@@ -72,6 +77,7 @@ export const createComment = (params: {
     anchors: rows.map((row) => row.anchor),
     body: params.body,
     resolved: false,
+    pending: params.pending === true,
     replies: [],
     readUpTo: 0,
     origin: {

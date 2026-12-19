@@ -5,7 +5,10 @@ import type { JSX } from 'solid-js';
 import { renderMarkdown } from './markdown';
 
 export type ThreadActions = {
-  readonly onReply: (id: string, body: string) => void;
+  /** Replies to a thread, at once or, when `pending`, to send later (REQ-WEB-COMMENT-PENDING). */
+  readonly onReply: (id: string, body: string, pending: boolean) => void;
+  /** Sends what of a thread is pending, up to its reply written at `at` when given. */
+  readonly onSend: (id: string, at?: number) => void;
   readonly onResolve: (id: string, resolved: boolean) => void;
   readonly onDelete: (id: string) => void;
   /** Deletes the reply to a thread written at `at`. */
@@ -77,18 +80,21 @@ const Body = (props: { readonly text: string }) => (
 /** Whether the keyboard has a Command key, to name the shortcut that sends as it is written. */
 const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform);
 
-/** A text box that sends its text with a button or Cmd/Ctrl-Enter. */
+/**
+ * A text box that sends its text at once, with a button or Cmd/Ctrl-Enter, or keeps it to send
+ * later, with another or Cmd/Ctrl-Shift-Enter (REQ-WEB-COMMENT, REQ-WEB-COMMENT-PENDING).
+ */
 export const Composer = (props: {
   readonly label: string;
   readonly action: string;
   readonly placeholder?: string;
-  readonly onSend: (body: string) => void;
+  readonly onSend: (body: string, pending: boolean) => void;
   readonly onCancel: () => void;
 }) => {
   const [body, setBody] = createSignal('');
-  const send = () => {
+  const send = (pending: boolean) => {
     if (body().trim() !== '') {
-      props.onSend(body());
+      props.onSend(body(), pending);
       setBody('');
     }
   };
@@ -101,10 +107,10 @@ export const Composer = (props: {
         value={body()}
         onInput={(event) => setBody(event.currentTarget.value)}
         onKeyDown={(event) => {
-          // Cmd- or Ctrl-Enter sends, but not while an input method composes text.
+          // Cmd- or Ctrl-Enter sends, with Shift later, but not while an input method composes text.
           if (event.key === 'Enter' && (event.metaKey || event.ctrlKey) && !event.isComposing) {
             event.preventDefault();
-            send();
+            send(event.shiftKey);
           } else if (event.key === 'Escape' && body().trim() === '') {
             // Escape leaves an empty box; one with text in it stays, so that none is lost.
             event.preventDefault();
@@ -116,17 +122,28 @@ export const Composer = (props: {
       <div class="actions">
         <span class="hint" aria-hidden="true">
           <kbd>{IS_MAC ? '⌘' : 'Ctrl'}</kbd>
-          <kbd>↵</kbd> to send · Markdown
+          <kbd>↵</kbd> send · <kbd>⇧</kbd>
+          <kbd>{IS_MAC ? '⌘' : 'Ctrl'}</kbd>
+          <kbd>↵</kbd> later · Markdown
         </span>
         <button type="button" class="button ghost" onClick={() => props.onCancel()}>
           Cancel
         </button>
         <button
           type="button"
+          class="button"
+          disabled={body().trim() === ''}
+          title={`Keep to send later with the others pending (${IS_MAC ? 'Shift+Cmd+Enter' : 'Shift+Ctrl+Enter'})`}
+          onClick={() => send(true)}
+        >
+          Send later
+        </button>
+        <button
+          type="button"
           class="button primary"
           disabled={body().trim() === ''}
           title={IS_MAC ? 'Cmd+Enter' : 'Ctrl+Enter'}
-          onClick={send}
+          onClick={() => send(false)}
         >
           {props.action}
         </button>
@@ -134,6 +151,17 @@ export const Composer = (props: {
     </div>
   );
 };
+
+/** The mark of an outdated thread (REQ-WEB-COMMENT-OUTDATED): a clock, as written a while ago. */
+export const OutdatedTag = () => (
+  <span class="tag outdated" title="The lines it was written on have changed since">
+    <svg viewBox="0 0 16 16" aria-hidden="true">
+      <circle cx="8" cy="8" r="5.75" />
+      <path d="M8 4.75V8l2.25 1.5" />
+    </svg>
+    Outdated
+  </span>
+);
 
 /** A bin, for the buttons that delete. */
 const BinIcon = () => (
@@ -164,17 +192,37 @@ const Avatar = (props: { readonly author: 'user' | 'agent' }) => (
   </span>
 );
 
-/** A message of a thread: who wrote it, and its text; `tools` at the right of the name. */
+/**
+ * A message of a thread: who wrote it, and its text; `tools` at the right of the name. One kept to
+ * send later says so, with a way to send it now (REQ-WEB-COMMENT-PENDING).
+ */
 const Message = (props: {
   readonly author: 'user' | 'agent';
   readonly text: string;
   readonly flashing?: boolean;
+  readonly pending?: boolean;
+  readonly onSend?: () => void;
   readonly tools?: JSX.Element;
 }) => (
-  <div classList={{ message: true, [props.author]: true, flashing: props.flashing === true }}>
+  <div
+    classList={{
+      message: true,
+      [props.author]: true,
+      pending: props.pending === true,
+      flashing: props.flashing === true,
+    }}
+  >
     <Avatar author={props.author} />
     <div class="message-head">
       <span class="author">{props.author === 'agent' ? 'Agent' : 'You'}</span>
+      <Show when={props.pending === true}>
+        <span class="tag pending" title="Not sent to the agent yet">
+          Pending
+        </span>
+        <button type="button" class="send-now" onClick={() => props.onSend?.()}>
+          Send now
+        </button>
+      </Show>
       {props.tools}
     </div>
     <Body text={props.text} />
@@ -221,7 +269,7 @@ export const Thread = (
       <Show when={props.standalone !== true && outdated()}>
         <div class="thread-head">
           <span class="place">{placeOf(props.comment)}</span>
-          <span class="tag outdated">Outdated</span>
+          <OutdatedTag />
         </div>
       </Show>
       <Show when={props.standalone === true || outdated()}>
@@ -241,6 +289,8 @@ export const Thread = (
         <Message
           author="user"
           text={props.comment.body}
+          pending={props.comment.pending}
+          onSend={() => props.onSend(props.comment.id)}
           tools={
             // As on a reply, shown while the comment is pointed at; it deletes the whole thread.
             <div class="message-tools">
@@ -262,6 +312,8 @@ export const Thread = (
               author={reply.author}
               text={reply.body}
               flashing={arrivedReplies().has(replyKey(props.comment.id, reply.at))}
+              pending={reply.pending === true}
+              onSend={() => props.onSend(props.comment.id, reply.at)}
               tools={
                 // Only the reviewer's own replies can be deleted: the agent still has its replies
                 // in its session. Shown while the reply is pointed at, so that a bin on each does
@@ -304,9 +356,9 @@ export const Thread = (
           label="Reply"
           action="Reply"
           placeholder="Reply…"
-          onSend={(body) => {
+          onSend={(body, pending) => {
             setReplying(false);
-            props.onReply(props.comment.id, body);
+            props.onReply(props.comment.id, body, pending);
           }}
           onCancel={() => setReplying(false)}
         />
@@ -361,3 +413,16 @@ export const Unresolved = (props: { readonly count: number; readonly always?: bo
     </span>
   </Show>
 );
+
+/** How many comments and replies are kept to send later (REQ-WEB-COMMENT-PENDING). */
+export const pendingCount = (comments: readonly Comment[]): number =>
+  comments.reduce(
+    (sum, comment) =>
+      sum +
+      (comment.pending ? 1 : 0) +
+      comment.replies.filter((reply) => reply.pending === true).length,
+    0,
+  );
+
+/** Whether a thread holds something kept to send later. */
+export const hasPending = (comment: Comment): boolean => pendingCount([comment]) > 0;

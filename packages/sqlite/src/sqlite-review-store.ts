@@ -79,8 +79,10 @@ INSERT INTO workspace_comment_replies (workspace, comment_id, reply)
   ORDER BY r.seq;
 `;
 
-type StoredComment = Omit<Comment, 'resolved' | 'replies' | 'readUpTo'> & {
+type StoredComment = Omit<Comment, 'resolved' | 'pending' | 'replies' | 'readUpTo'> & {
   readonly resolved?: unknown;
+  /** `draft` while it is kept to send later; `sent`, or absent, once sent. */
+  readonly state?: unknown;
   readonly readUpTo?: unknown;
 };
 
@@ -211,6 +213,7 @@ export class SqliteReviewStore implements ReviewStore {
           body: stored.body,
           origin: stored.origin,
           resolved: stored.resolved === true,
+          pending: stored.state === 'draft',
           replies: replies.get(stored.id) ?? [],
           readUpTo: typeof stored.readUpTo === 'number' ? stored.readUpTo : 0,
         })),
@@ -218,19 +221,25 @@ export class SqliteReviewStore implements ReviewStore {
   }
 
   /**
-   * Fields of a stored comment that this version does not know are kept, for newer versions. The
-   * comment is stored with `state: 'sent'`, which versions that kept unsent drafts require. What
-   * was read is kept as it is stored, so that a comment read since it was loaded is not set back.
+   * Fields of a stored comment that this version does not know are kept, for newer versions. A
+   * pending comment is stored with `state: 'draft'` and a sent one with `state: 'sent'`, as the
+   * versions that kept unsent drafts wrote and require them. What was read is kept as it is
+   * stored, so that a comment read since it was loaded is not set back.
    */
   saveComment(workspace: string, comment: Comment, now: number): Promise<void> {
-    const { replies: _replies, readUpTo: _readUpTo, ...stored } = comment;
+    const { replies: _replies, readUpTo: _readUpTo, pending, ...stored } = comment;
     this.#db
       .prepare(
         `INSERT INTO workspace_comments (workspace, id, comment, last_used) VALUES (?, ?, ?, ?)
          ON CONFLICT (workspace, id) DO UPDATE
            SET comment = json_patch(workspace_comments.comment, excluded.comment), last_used = excluded.last_used`,
       )
-      .run(workspace, comment.id, JSON.stringify({ ...stored, state: 'sent' }), now);
+      .run(
+        workspace,
+        comment.id,
+        JSON.stringify({ ...stored, state: pending ? 'draft' : 'sent' }),
+        now,
+      );
     return Promise.resolve();
   }
 
@@ -277,6 +286,17 @@ export class SqliteReviewStore implements ReviewStore {
         .prepare('DELETE FROM workspace_comment_replies WHERE workspace = ? AND comment_id = ?')
         .run(workspace, id);
     });
+    return Promise.resolve();
+  }
+
+  markReplySent(workspace: string, id: string, at: number): Promise<void> {
+    this.#db
+      .prepare(
+        `UPDATE workspace_comment_replies SET reply = json_remove(reply, '$.pending')
+          WHERE workspace = ? AND comment_id = ?
+            AND json_extract(reply, '$.author') = 'user' AND json_extract(reply, '$.at') = ?`,
+      )
+      .run(workspace, id, at);
     return Promise.resolve();
   }
 
