@@ -117,11 +117,6 @@ body {
   margin: 0;
   background: var(--bg);
 }
-/* The page places a collapsing file itself (keepInViewOnCollapse in app.tsx); the browser's
-   scroll anchoring would move the view first, to wherever it anchored. */
-html {
-  overflow-anchor: none;
-}
 button {
   font: inherit;
   cursor: pointer;
@@ -214,6 +209,14 @@ button {
   stroke-linecap: round;
   stroke-linejoin: round;
 }
+/* What stays in place while the page scrolls is never what the browser keeps in view as lines
+   come or go above it (scroll anchoring, REQ-WEB-FOLLOW): it does not move with the lines. */
+.toolbar,
+.sidebar,
+.resizer,
+.file-header {
+  overflow-anchor: none;
+}
 .toolbar {
   position: sticky;
   top: 0;
@@ -237,16 +240,6 @@ button {
 }
 .toolbar button:hover {
   background: var(--accent-tint);
-}
-.toolbar .outdated {
-  /* Stands out from the toolbar, without the alarm of an error (REQ-WEB-OUTDATED). */
-  padding: 2px 10px;
-  border: 1px solid var(--accent);
-  border-radius: 999px;
-  background: var(--accent-tint);
-  color: var(--accent);
-  font-size: 13px;
-  white-space: nowrap;
 }
 /* What is kept to send later, and the way to send it all (REQ-WEB-COMMENT-PENDING). */
 .toolbar .send-pending {
@@ -525,22 +518,39 @@ button {
   font-size: 12px;
   font-weight: normal;
 }
-table {
+/*
+ * A diff's lines, each a row of the same columns, laid out as a grid rather than as a table: the
+ * browser keeps in view a line that lines come or go above (scroll anchoring, REQ-WEB-FOLLOW), and
+ * it does not look inside a table for that line.
+ */
+.file-body > table {
+  display: block;
   width: 100%;
   font-size: 12px;
-  border-collapse: collapse;
-  table-layout: fixed;
+}
+.file-body > table > tbody {
+  display: block;
+}
+.file-body > table > tbody > tr {
+  display: grid;
+  /*
+   * The left edge of a row (the comment gutter), the two line numbers as wide as the file's largest
+   * one (--line-digits, in the code's font) and no wider, and the text.
+   */
+  grid-template-columns:
+    11px repeat(2, calc(var(--line-digits, 4) * 1ch + 8px))
+    minmax(0, 1fr);
+}
+.file-body > table > tbody > tr:is(.hunk, .add, .del, .context) {
+  font-family: var(--code-font);
 }
 td {
   padding: 0 6px;
-  vertical-align: top;
   /* Room between the lines of a wrapped line, as between the rows. */
   line-height: 20px;
 }
-/* As wide as the file's largest line number (--line-digits), and no wider. */
-col.line {
-  width: calc(var(--line-digits, 4) * 1ch + 8px);
-  font-family: var(--code-font);
+.file-body > table > tbody > tr > td[colspan='4'] {
+  grid-column: 1 / -1;
 }
 /*
  * The left edge of a row: a change line's bar (REQ-WEB-LINE-VISUAL), a dark green once reviewed
@@ -548,13 +558,11 @@ col.line {
  * from the file list's border as the blocks' bars are apart. The comment button lies over it and
  * the line numbers while shown.
  */
-col.gutter {
-  width: 11px;
-}
 td.comment-gutter {
   position: relative;
   padding: 0;
   text-align: center;
+  font-family: var(--sans-font);
 }
 td.comment-gutter::before {
   content: '';
@@ -586,7 +594,6 @@ td.line {
   padding: 0 2px 0 6px;
   color: var(--muted);
   text-align: right;
-  font-family: var(--code-font);
   user-select: none;
 }
 td.text {
@@ -795,6 +802,22 @@ tr.composer .composer {
 }
 .thread .composer {
   margin-top: 10px;
+}
+/* A comment being written on lines no longer in the diff, at the top of its file (REQ-WEB-FOLLOW),
+   stands as a thread does there. */
+.outdated-draft .composer {
+  max-width: 80ch;
+  box-sizing: border-box;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  box-shadow: var(--card-shadow);
+}
+.composer .blocked {
+  margin: 0 0 8px;
+  color: var(--muted);
+  font-size: 13px;
 }
 /* A thread stands out from the code as a card. */
 .thread {

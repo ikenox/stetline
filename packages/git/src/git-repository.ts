@@ -23,8 +23,8 @@ export class MainlineUnknownError extends Error {
 
 /**
  * Options that make `git diff` output the same regardless of the user's configuration: `a/` and
- * `b/` prefixes, no colors or external tools, rename detection, unquoted UTF-8 paths, and paths
- * relative to the repository root.
+ * `b/` prefixes, no colors or external tools, rename detection, unquoted UTF-8 paths, paths
+ * relative to the repository root, and the full names of the sides' blobs.
  */
 export const DIFF_ARGS = [
   '-c',
@@ -38,6 +38,7 @@ export const DIFF_ARGS = [
   '--src-prefix=a/',
   '--dst-prefix=b/',
   '--unified=3',
+  '--full-index',
 ] as const;
 
 /**
@@ -368,34 +369,16 @@ export class GitRepository implements LocalRepository {
     return (await this.#run(['cat-file', '-e', `${sha}^{commit}`])).exitCode === 0;
   }
 
-  async readFile(revision: string, path: string, maxBytes: number): Promise<FileContent> {
-    // `ls-tree` names the entry and its size without reading the content. The path is taken
-    // literally, unquoted (`-z`), and from the root rather than the current directory.
-    const listed = await this.#run([
-      '--literal-pathspecs',
-      'ls-tree',
-      '-z',
-      '-l',
-      '--full-tree',
-      revision,
-      '--',
-      path,
-    ]);
-    if (listed.exitCode !== 0) {
-      // The revision is not an object of this repository.
+  async readBlob(blob: string, maxBytes: number): Promise<FileContent> {
+    // The type first: `-s` and `blob` would take another object, or a name git expands.
+    const type = await this.#run(['cat-file', '-t', '--end-of-options', blob]);
+    if (type.exitCode !== 0 || type.stdout.trim() !== 'blob') {
       return { kind: 'missing' };
     }
-    const entry = listed.stdout
-      .split('\0')
-      .map((record) => /^\d+ (\w+) ([0-9a-f]+) +(-|\d+)\t([\s\S]*)$/.exec(record))
-      .find((match) => match?.[4] === path);
-    if (entry === undefined || entry === null || entry[1] !== 'blob') {
-      return { kind: 'missing' };
-    }
-    if (Number(entry[3]) > maxBytes) {
+    if (Number(await this.#git(['cat-file', '-s', '--end-of-options', blob])) > maxBytes) {
       return { kind: 'too-large' };
     }
-    return { kind: 'text', text: await this.#git(['cat-file', 'blob', entry[2] ?? '']) };
+    return { kind: 'text', text: await this.#git(['cat-file', 'blob', '--end-of-options', blob]) };
   }
 
   /**

@@ -64,16 +64,6 @@ const openComments = async (): Promise<Locator> => {
   return list;
 };
 
-/**
- * Loads the target again once the toolbar says that it changed (REQ-WEB-OUTDATED), as the reviewer
- * does after an edit.
- */
-const reload = async (): Promise<void> => {
-  const button = page.getByRole('button', { name: 'Changed · Reload' });
-  await button.click({ timeout: 10_000 });
-  await button.waitFor({ state: 'detached' });
-};
-
 const backgroundOf = (locator: Locator): Promise<unknown> =>
   locator.evaluate((element) => getComputedStyle(element).backgroundColor);
 
@@ -118,7 +108,6 @@ describe('Web UI', { timeout: 30_000 }, () => {
     // c.ts is on the mainline, so that only the edit to it is a change of the branch.
     repo.setMainline(repo.commit('add c', { 'c.ts': [...comment, 'const y = 1;'] }));
     repo.write({ 'c.ts': [...comment.slice(0, 6), 'X6', ...comment.slice(7), 'const y = 2;'] });
-    await reload();
     await page.locator('.file-header', { hasText: 'c.ts' }).waitFor();
     await expect(page.locator('tr.hunk code').first().textContent()).resolves.toMatch(/^@@ -4,/);
     const tokenColor = (locator: Locator, text: string) =>
@@ -135,7 +124,6 @@ describe('Web UI', { timeout: 30_000 }, () => {
 
     // A file whose name names no language is shown plain.
     repo.write({ 'd.unknown-language': ['d1'] });
-    await reload();
     await page.locator('nav.files button', { hasText: 'd.unknown-language' }).click();
     await row('add', 'd1').waitFor();
     await expect(row('add', 'd1').locator('td.text span').count()).resolves.toBe(0);
@@ -147,7 +135,6 @@ describe('Web UI', { timeout: 30_000 }, () => {
       repo.commit('add e', { 'e.ts': ['const value = compute(a, b);', '', 'return first;'] }),
     );
     repo.write({ 'e.ts': ['const total = compute(a, c);', '', 'throw new Error();'] });
-    await reload();
     const changed = (locator: Locator) => locator.locator('span.changed').allTextContents();
     await row('add', 'total').locator('span.changed').first().waitFor();
     await expect(changed(row('del', 'value'))).resolves.toEqual(['value', 'b']);
@@ -187,7 +174,6 @@ describe('Web UI', { timeout: 30_000 }, () => {
 
     // The progress is a pie, read out in percent.
     repo.write({ 'e.ts': ['e1', '', 'e2', 'e3'] });
-    await reload();
     const pie = page.locator('.file-header', { hasText: 'e.ts' }).locator('.progress [role=img]');
     await expect(pie.getAttribute('aria-label')).resolves.toBe('0% reviewed');
     await row('add', 'e1').click();
@@ -269,7 +255,6 @@ describe('Web UI', { timeout: 30_000 }, () => {
     // A file read from inside collapses with its header at the top of the view, above the next
     // file (long enough for the page to scroll there).
     repo.write({ 'e.ts': lines('e', 100), 'f.ts': lines('f', 100) });
-    await reload();
     await row('add', 'e100').scrollIntoViewIfNeeded();
     const eSection = page.locator('.file-section', {
       has: page.locator('.file-header', { hasText: 'e.ts' }),
@@ -287,7 +272,6 @@ describe('Web UI', { timeout: 30_000 }, () => {
     repo.setMainline(repo.commit('add c', { 'c.ts': lines('c', 10) }));
     repo.git('mv', 'c.ts', 'moved.ts');
     repo.write({ 'e.ts': ['e1'] });
-    await reload();
     const header = page.locator('.file-header', { hasText: 'moved.ts' });
     for (const path of [
       header.locator('.path'),
@@ -310,7 +294,6 @@ describe('Web UI', { timeout: 30_000 }, () => {
   test('REQ-WEB-MODE, REQ-WEB-RENAME: shows a change of mode, and says when it is the only change', async () => {
     // a.ts is on the mainline and edited by the branch; its mode changes too.
     chmodSync(join(repo.dir, 'a.ts'), 0o755);
-    await reload();
     const header = page.locator('.file-header', { hasText: 'a.ts' });
     await expect(header.locator('.mode-change').textContent()).resolves.toBe('100644 → 100755');
     await row('add', 'A2').waitFor();
@@ -318,7 +301,6 @@ describe('Web UI', { timeout: 30_000 }, () => {
     // A file whose only change is its mode.
     repo.setMainline(repo.commit('add s', { 's.sh': ['echo s'] }));
     chmodSync(join(repo.dir, 's.sh'), 0o755);
-    await reload();
     const script = page.locator('.file-header', { hasText: 's.sh' });
     await expect(script.locator('.mode-change').textContent()).resolves.toBe('100644 → 100755');
     await page
@@ -329,7 +311,6 @@ describe('Web UI', { timeout: 30_000 }, () => {
 
   test('REQ-WEB-GENERATED: marks a generated file and leaves out its diff until asked for', async () => {
     repo.write({ '.gitattributes': ['g.ts linguist-generated'], 'g.ts': ['g1', '', 'g2'] });
-    await reload();
     const section = page.locator('section.diff', {
       has: page.locator('.file-header', { hasText: 'g.ts' }),
     });
@@ -360,7 +341,6 @@ describe('Web UI', { timeout: 30_000 }, () => {
 
   test('REQ-WEB-CLICK: toggles a block on a click on its change lines, and a whole hunk on its header', async () => {
     repo.write({ 'e.ts': ['e1', 'e2', '', 'e3'] });
-    await reload();
     await page.locator('nav.files button', { hasText: 'e.ts' }).click();
     await row('add', 'e1').click();
     await expect.poll(() => fileProgress('e.ts')).toBe('3/4');
@@ -382,14 +362,12 @@ describe('Web UI', { timeout: 30_000 }, () => {
 
     // A shift-click on a row toggles its whole hunk.
     repo.write({ 'g.ts': ['g1', '', 'g2'] });
-    await reload();
     await row('add', 'g2').click({ modifiers: ['Shift'] });
     await expect.poll(() => fileProgress('g.ts')).toBe('3/3');
   });
 
   test('REQ-WEB-LINE-VISUAL: marks reviewed and unreviewed change lines with bars of their own', async () => {
     repo.write({ 'e.ts': ['e1', '', 'e2'] });
-    await reload();
     await row('add', 'e1').click();
     const reviewed = page.locator('tr.add.reviewed', { hasText: 'e1' });
     await reviewed.waitFor();
@@ -425,17 +403,110 @@ describe('Web UI', { timeout: 30_000 }, () => {
 
   test.todo('REQ-WEB-LINE-VISUAL: marks untrackable lines and does not let them be checked');
 
-  test('REQ-WEB-OUTDATED: tells that the working tree changed, and shows the edits only when reloaded', async () => {
+  test('REQ-WEB-FOLLOW: shows the edits as they are made, keeping what was opened or closed by hand', async () => {
     await row('add', 'A2').waitFor();
-    const reload = page.getByRole('button', { name: 'Changed · Reload' });
-    await expect(reload.count()).resolves.toBe(0);
+    // b.ts closed by hand stays closed.
+    await page
+      .locator('.file-header', { hasText: 'b.ts' })
+      .getByRole('button', { name: 'Collapse file' })
+      .click();
     repo.write({ 'c.ts': ['c1'] });
-    await reload.waitFor({ timeout: 10_000 });
-    await expect(row('add', 'c1').count()).resolves.toBe(0);
+    await row('add', 'c1').waitFor({ timeout: 10_000 });
+    await expect(page.getByRole('button', { name: /Reload/ }).count()).resolves.toBe(0);
+    await expect(row('add', 'b1').count()).resolves.toBe(0);
+    // a.ts keeps its rows as the same elements of the page.
+    await row('add', 'A2').evaluate((element) => element.setAttribute('data-kept', 'yes'));
+    repo.write({ 'c.ts': ['c1', 'c2'] });
+    await row('add', 'c2').waitFor({ timeout: 10_000 });
+    await expect(row('add', 'A2').getAttribute('data-kept')).resolves.toBe('yes');
+  });
 
-    await reload.click();
-    await row('add', 'c1').waitFor();
-    await expect(reload.count()).resolves.toBe(0);
+  test('REQ-WEB-FOLLOW: does not read again the sides of a file whose content did not change', async () => {
+    repo.write({ 'e.ts': ['const e = 1;'] });
+    const keyword = row('add', 'const e').locator('td.text span', { hasText: 'const' });
+    await keyword.waitFor({ timeout: 10_000 });
+    const reads: string[] = [];
+    page.on('request', (request) => {
+      if (request.url().endsWith('/rpc/source/read')) {
+        reads.push(request.postData() ?? '');
+      }
+    });
+    repo.write({ 'c.ts': ['const c = 1;'] });
+    await row('add', 'const c')
+      .locator('td.text span', { hasText: 'const' })
+      .waitFor({ timeout: 10_000 });
+    // Only c.ts, the one side that is new, was read: the files whose content stayed (a.ts, b.ts,
+    // e.ts) were not, and their colors stayed as they were.
+    expect(reads).toHaveLength(1);
+    expect(reads[0]).toContain(repo.git('hash-object', 'c.ts').trim());
+    await expect(keyword.count()).resolves.toBe(1);
+  });
+
+  test('REQ-WEB-FOLLOW: keeps the lines in view where they are when lines come above them', async () => {
+    repo.write({ 'e.ts': lines('e', 100) });
+    const line = row('add', 'e60');
+    await line.waitFor({ timeout: 10_000 });
+    await line.evaluate((element) => element.scrollIntoView({ block: 'center' }));
+    const top = () => line.evaluate((element) => Math.round(element.getBoundingClientRect().top));
+    const before = await top();
+    // Lines added above it in its file, and a file added before it.
+    repo.write({ '0.ts': lines('z', 30), 'e.ts': ['e0', 'e0b', ...lines('e', 100), 'e101'] });
+    await row('add', 'e0b').waitFor({ timeout: 10_000 });
+    await page.locator('.file-header', { hasText: '0.ts' }).waitFor();
+    await expect(top()).resolves.toBe(before);
+  });
+
+  test('REQ-WEB-FOLLOW: keeps a comment being written on its lines, and at the top of its file once they are rewritten', async () => {
+    await row('add', 'A2').hover();
+    await commentOn(row('add', 'A2')).click();
+    const box = page.getByLabel('Comment', { exact: true });
+    await box.pressSequentially('Half wri');
+    // Lines added above it: the comment stays on its line, as it was, still being written.
+    repo.write({ 'a.ts': ['a0', 'a1', 'A2', ...lines('a', 10).slice(2)] });
+    await row('add', 'a0').waitFor({ timeout: 10_000 });
+    await expect(box.inputValue()).resolves.toBe('Half wri');
+    await expect(box.evaluate((element) => element === document.activeElement)).resolves.toBe(true);
+    await expect(
+      page
+        .locator('tr.composer')
+        .evaluate((element) => element.previousElementSibling?.textContent),
+    ).resolves.toContain('A2');
+    await box.pressSequentially('tten');
+
+    // Its line rewritten: the comment goes to the top of the file, and waits for lines to be chosen.
+    repo.write({ 'a.ts': ['a0', 'a1', 'B2', ...lines('a', 10).slice(2)] });
+    const atTop = page.locator('.outdated-draft');
+    await atTop.waitFor({ timeout: 10_000 });
+    await expect(atTop.getByLabel('Comment', { exact: true }).inputValue()).resolves.toBe(
+      'Half written',
+    );
+    await expect(
+      atTop.getByRole('button', { name: 'Comment', exact: true }).isDisabled(),
+    ).resolves.toBe(true);
+    await row('add', 'B2').hover();
+    await commentOn(row('add', 'B2')).click();
+    await expect(atTop.count()).resolves.toBe(0);
+    await page.getByRole('button', { name: 'Comment', exact: true }).click();
+    await page
+      .locator('tr.comment', { hasText: 'Half written' })
+      .evaluate((element) => element.previousElementSibling?.textContent)
+      .then((text) => expect(text).toContain('B2'));
+  });
+
+  test('REQ-WEB-FOLLOW: keeps a reply being written when its thread moves', async () => {
+    await writeComment(row('add', 'A2'), 'Why?');
+    const thread = page.getByRole('group', { name: 'Comment thread' }).filter({ hasText: 'Why?' });
+    await thread.getByRole('button', { name: 'Reply', exact: true }).click();
+    await thread.getByLabel('Reply').pressSequentially('Half a reply');
+    repo.write({ 'a.ts': ['a0', 'a1', 'A2', ...lines('a', 10).slice(2)] });
+    await row('add', 'a0').waitFor({ timeout: 10_000 });
+    await expect(thread.getByLabel('Reply').inputValue()).resolves.toBe('Half a reply');
+    // Once its lines are rewritten, the thread is shown at the top of its file, the reply with it.
+    repo.write({ 'a.ts': ['a0', 'a1', 'B2', ...lines('a', 10).slice(2)] });
+    await page.locator('.outdated-threads').getByText('Why?').waitFor({ timeout: 10_000 });
+    await expect(page.locator('.outdated-threads').getByLabel('Reply').inputValue()).resolves.toBe(
+      'Half a reply',
+    );
   });
 
   test('REQ-WEB-FOOTER: shows how many files are reviewed and leads to the first one left', async () => {
@@ -464,7 +535,6 @@ describe('Web UI', { timeout: 30_000 }, () => {
     const pageBackground = () =>
       page.locator('body').evaluate((element) => getComputedStyle(element).backgroundColor);
     repo.write({ 'e.ts': ['const e = 1;'] });
-    await reload();
     const keyword = row('add', 'const e').locator('td.text span', { hasText: 'const' });
     await keyword.waitFor();
     const colorOf = () => keyword.evaluate((element) => getComputedStyle(element).color);
@@ -481,7 +551,6 @@ describe('Web UI', { timeout: 30_000 }, () => {
 
   test('REQ-WEB-TOOLBAR: keeps the toolbar at the top, with the file headers below it', async () => {
     repo.write({ 'e.ts': lines('e', 200) });
-    await reload();
     await page.locator('nav.files button', { hasText: 'e.ts' }).click();
     await page.locator('nav.files button.active', { hasText: 'e.ts' }).waitFor();
     await row('add', 'e100').scrollIntoViewIfNeeded();
@@ -508,7 +577,6 @@ describe('Web UI', { timeout: 30_000 }, () => {
 
   test('REQ-WEB-TARGET: shows the changes of the branch with the uncommitted ones, with no switch', async () => {
     repo.write({ 'c.ts': ['c1'] });
-    await reload();
     // A committed change of the branch and an uncommitted one, side by side.
     await row('add', 'A2').waitFor();
     await row('add', 'c1').waitFor();
@@ -735,7 +803,6 @@ describe('Web UI', { timeout: 30_000 }, () => {
   test('REQ-WEB-COMMENT-OUTDATED: shows an outdated thread at the top of its file with its rows', async () => {
     await writeComment(row('add', 'A2'), 'Rename this');
     repo.commit('rewrite', { 'a.ts': ['a1', 'B2', ...lines('a', 10).slice(2)], 'b.ts': ['b1'] });
-    await reload();
     const outdated = page
       .locator('.outdated-threads')
       .getByRole('group', { name: 'Comment thread' });

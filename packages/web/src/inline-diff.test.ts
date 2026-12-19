@@ -16,6 +16,7 @@ const rowsOf = (...lines: string[]): Row[] =>
       checkable: kind !== 'context',
       reviewed: false,
       trackable: true,
+      anchor: null,
     };
   });
 

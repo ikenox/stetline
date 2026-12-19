@@ -22,6 +22,8 @@ const addLine: FileDiff = {
   status: 'modified',
   binary: false,
   modeChange: null,
+  oldBlob: null,
+  newBlob: null,
   hunks: [
     {
       oldStart: 0,
@@ -107,7 +109,7 @@ const setup = (
       );
     },
     hasCommit: () => Promise.resolve(true),
-    readFile: () => Promise.resolve({ kind: 'missing' }),
+    readBlob: () => Promise.resolve({ kind: 'missing' }),
     generated: (revision, paths) => {
       generatedCalls.push([revision, paths]);
       return Promise.resolve(new Set(paths.filter((path) => options.generated?.includes(path))));

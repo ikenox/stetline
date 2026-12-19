@@ -10,8 +10,8 @@ import type { KaikoServer } from './index';
 let repo: GitFixture;
 let server: KaikoServer;
 let api: ApiClient;
-/** The revisions of the review the tests' file and row numbers are read from. */
-let revisions: { readonly old: string; readonly new: string };
+/** The version of the file the tests' row numbers are read from. */
+let version: string;
 
 beforeEach(async () => {
   repo = new GitFixture();
@@ -21,7 +21,8 @@ beforeEach(async () => {
   repo.commit('change', { 'a.ts': ['a1', 'A2', 'a3'] });
   server = await startServer({ cwd: repo.dir });
   api = createORPCClient(new RPCLink({ url: `${server.url}rpc` }));
-  ({ revisions } = await api.review.get());
+  const review = await api.review.get();
+  version = review.files[0]?.version ?? '';
 });
 
 afterEach(async () => {
@@ -51,7 +52,7 @@ describe('review API', () => {
       }),
     ]);
     expect(JSON.stringify(review)).not.toContain('A2');
-    const diff = await api.review.file({ revisions, file: 0 });
+    const diff = await api.review.file({ version });
     expect(diff.hunks.map((hunk) => hunk.header)).toEqual(['@@ -1,3 +1,3 @@']);
     expect(diff.rows.filter((row) => row.kind !== 'context').map((row) => row.text)).toEqual([
       'a2',
@@ -60,59 +61,60 @@ describe('review API', () => {
   });
 
   test('a mark returns only the rows it changed, and the change is kept in the database', async () => {
-    const rows = (await api.review.file({ revisions, file: 0 })).rows;
+    const rows = (await api.review.file({ version })).rows;
     const row = rows.findIndex((r) => r.text === 'A2');
-    const after = await api.review.mark({
-      revisions,
-      file: 0,
-      first: row,
-      last: row,
-      reviewed: true,
-    });
-    expect(after.changes).toEqual([{ file: 0, first: row, last: row, reviewed: true }]);
+    const after = await api.review.mark({ version, first: row, last: row, reviewed: true });
+    expect(after.changes).toEqual([{ version, first: row, last: row, reviewed: true }]);
     expect(after.review.files[0]?.progress).toEqual({ reviewed: 1, total: 2 });
 
-    const all = await api.review.mark({
-      revisions,
-      file: 0,
-      first: 0,
-      last: rows.length - 1,
-      reviewed: true,
-    });
-    expect(all.changes).toEqual([{ file: 0, first: row - 1, last: row - 1, reviewed: true }]);
+    const all = await api.review.mark({ version, first: 0, last: rows.length - 1, reviewed: true });
+    expect(all.changes).toEqual([{ version, first: row - 1, last: row - 1, reviewed: true }]);
     const cleared = await api.review.mark({
-      revisions,
-      file: 0,
+      version,
       first: 0,
       last: rows.length - 1,
       reviewed: false,
     });
-    expect(cleared.changes).toEqual([{ file: 0, first: row - 1, last: row, reviewed: false }]);
-    await api.review.mark({ revisions, file: 0, first: row, last: row, reviewed: true });
+    expect(cleared.changes).toEqual([{ version, first: row - 1, last: row, reviewed: false }]);
+    await api.review.mark({ version, first: row, last: row, reviewed: true });
 
     await server.close();
     server = await startServer({ cwd: repo.dir });
     api = createORPCClient(new RPCLink({ url: `${server.url}rpc` }));
-    expect((await api.review.file({ revisions, file: 0 })).rows[row]?.reviewed).toBe(true);
+    expect((await api.review.file({ version })).rows[row]?.reviewed).toBe(true);
   });
 
   test('rejects a mark outside the file or with a reversed range', async () => {
     await expect(
-      api.review.mark({ revisions, file: 0, first: 0, last: 99, reviewed: true }),
+      api.review.mark({ version, first: 0, last: 99, reviewed: true }),
     ).rejects.toMatchObject({ code: 'OUT_OF_RANGE' });
     await expect(
-      api.review.mark({ revisions, file: 0, first: 2, last: 1, reviewed: true }),
+      api.review.mark({ version, first: 2, last: 1, reviewed: true }),
     ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
   });
 
-  test('rejects a file out of range', async () => {
-    await expect(api.review.file({ revisions, file: 5 })).rejects.toMatchObject({
-      code: 'OUT_OF_RANGE',
-    });
+  test('rejects a version no file of the review has', async () => {
+    await expect(api.review.file({ version: 'nothing' })).rejects.toMatchObject({ code: 'STALE' });
+  });
+
+  test('gives each file a version that names its diff, and each row its anchor', async () => {
+    // The same diff loaded again has the same version, and its rows the same anchors.
+    const rows = (await api.review.file({ version })).rows;
+    expect(rows.every((row) => row.anchor !== null)).toBe(true);
+    await server.close();
+    server = await startServer({ cwd: repo.dir });
+    api = createORPCClient(new RPCLink({ url: `${server.url}rpc` }));
+    expect((await api.review.get()).files[0]?.version).toBe(version);
+    expect((await api.review.file({ version })).rows.map((row) => row.anchor)).toEqual(
+      rows.map((row) => row.anchor),
+    );
+    // A review mark is no part of the version.
+    await api.review.mark({ version, first: 0, last: rows.length - 1, reviewed: true });
+    expect((await api.review.get()).files[0]?.version).toBe(version);
   });
 
   test("sends a comment and the reviewer's replies to the feedback queue at once", async () => {
-    const added = await api.comments.add({ revisions, file: 0, first: 1, last: 2, body: 'Why?' });
+    const added = await api.comments.add({ version, first: 1, last: 2, body: 'Why?' });
     const id = added.comments[0]?.id ?? '';
     expect(server.feedback.take()).toEqual([
       { mode: 'submit', text: expect.stringContaining('Why?') as unknown },
@@ -127,7 +129,7 @@ describe('review API', () => {
   });
 
   test('resolves and deletes comments', async () => {
-    const added = await api.comments.add({ revisions, file: 0, first: 1, last: 2, body: 'Why?' });
+    const added = await api.comments.add({ version, first: 1, last: 2, body: 'Why?' });
     const id = added.comments[0]?.id ?? '';
     expect(
       (await api.comments.resolve({ id, resolved: true, readUpTo: 0 })).comments[0]?.resolved,
@@ -136,7 +138,7 @@ describe('review API', () => {
   });
 
   test("an agent's reply shows in the review and tells open Web UIs that the comments changed", async () => {
-    const added = await api.comments.add({ revisions, file: 0, first: 1, last: 2, body: 'Why?' });
+    const added = await api.comments.add({ version, first: 1, last: 2, body: 'Why?' });
     const id = added.comments[0]?.id ?? '';
     const controller = new AbortController();
     const changes = await api.review.changes(undefined, { signal: controller.signal });
@@ -152,34 +154,57 @@ describe('review API', () => {
   });
 
   test('a comment whose rows were rewritten is outdated in the file it was written on', async () => {
-    const added = await api.comments.add({ revisions, file: 0, first: 2, last: 2, body: 'Why?' });
+    const added = await api.comments.add({ version, first: 2, last: 2, body: 'Why?' });
     expect(added.comments[0]?.location).toEqual({
       kind: 'current',
       file: 0,
       firstRow: 2,
       lastRow: 2,
     });
+    const controller = new AbortController();
+    const changes = await api.review.changes(undefined, { signal: controller.signal });
+    const next = changes.next();
     repo.commit('rewrite', { 'a.ts': ['a1', 'B2', 'a3'] });
-    const refreshed = await api.review.refresh();
-    expect(refreshed.comments[0]).toMatchObject({
+    expect(await next).toEqual({ done: false, value: { kind: 'loaded' } });
+    controller.abort();
+    expect((await api.review.get()).comments[0]).toMatchObject({
       location: { kind: 'outdated', file: 0 },
       origin: { path: 'a.ts', excerpt: [{ kind: 'add', text: 'A2' }] },
     });
   });
 
-  test('reads the sides of a file from the revisions of the review', async () => {
-    const { files } = await api.review.get();
-    const [file] = files;
-    expect(revisions.old).toBe(repo.git('rev-parse', 'origin/main'));
-    const read = (revision: string, lines: number) =>
-      api.source.read({ revision, path: file?.path ?? '', lines });
-    await expect(read(revisions.old, 2)).resolves.toEqual({ kind: 'text', text: 'a1\na2' });
-    await expect(read(revisions.new, 3)).resolves.toEqual({ kind: 'text', text: 'a1\nA2\na3' });
-    await expect(
-      api.source.read({ revision: revisions.new, path: 'nothing.ts', lines: 1 }),
-    ).resolves.toEqual({ kind: 'missing' });
+  test('reads the sides of a file from their blobs', async () => {
+    const [file] = (await api.review.get()).files;
+    expect(file?.oldBlob).toBe(repo.git('rev-parse', 'origin/main:a.ts').trim());
+    expect(file?.newBlob).toBe(repo.git('rev-parse', 'HEAD:a.ts').trim());
+    const read = (blob: string, lines: number) => api.source.read({ blob, lines });
+    await expect(read(file?.oldBlob ?? '', 2)).resolves.toEqual({ kind: 'text', text: 'a1\na2' });
+    await expect(read(file?.newBlob ?? '', 3)).resolves.toEqual({
+      kind: 'text',
+      text: 'a1\nA2\na3',
+    });
+    // A commit is no blob.
+    await expect(read(repo.git('rev-parse', 'HEAD').trim(), 1)).resolves.toEqual({
+      kind: 'missing',
+    });
     await expect(read('HEAD', 1)).rejects.toMatchObject({ code: 'BAD_REQUEST' });
-    await expect(read(revisions.new, 0)).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+    await expect(read(file?.newBlob ?? '', 0)).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+  });
+
+  test('names no blob on a side a file is not on', async () => {
+    repo.commit('add b', { 'b.ts': ['b1'] });
+    repo.git('rm', '--quiet', 'a.ts');
+    repo.git('commit', '--quiet', '-m', 'remove a');
+    await server.close();
+    server = await startServer({ cwd: repo.dir });
+    api = createORPCClient(new RPCLink({ url: `${server.url}rpc` }));
+    const files = (await api.review.get()).files;
+    expect(
+      files.map(({ path, oldBlob, newBlob }) => [path, oldBlob === null, newBlob === null]),
+    ).toEqual([
+      ['a.ts', false, true],
+      ['b.ts', true, false],
+    ]);
   });
 
   test('opens another base or target and tells open Web UIs to read it again', async () => {
@@ -187,7 +212,7 @@ describe('review API', () => {
     const changes = await api.review.changes(undefined, { signal: controller.signal });
     const next = changes.next();
     await server.open({ base: 'HEAD', target: { kind: 'worktree' } });
-    expect(await next).toEqual({ done: false, value: { kind: 'reopened' } });
+    expect(await next).toEqual({ done: false, value: { kind: 'loaded' } });
     controller.abort();
     const review = await api.review.get();
     expect(review.base.name).toBe('HEAD');
@@ -210,7 +235,7 @@ describe('review API', () => {
 
   test('rejects invalid input', async () => {
     await expect(
-      api.review.mark({ revisions, file: -1, first: 0, last: 0, reviewed: true }),
+      api.review.mark({ version, first: -1, last: 0, reviewed: true }),
     ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
   });
 });

@@ -10,10 +10,12 @@ export type Token = {
   readonly dark: string | undefined;
 };
 
-/** One side of a file to highlight: lines `1 ..= lines` of `path` of `revision`. */
+/**
+ * One side of a file to highlight: lines `1 ..= lines` of a blob. A blob is named by its content,
+ * so a side that did not change is the same request however the rest of the review changed.
+ */
 export type SourceRequest = {
-  readonly revision: string;
-  readonly path: string;
+  readonly blob: string;
   readonly lines: number;
   readonly language: BundledLanguage;
 };
@@ -42,8 +44,7 @@ export const sameRequest = (a: SourceRequest | undefined, b: SourceRequest | und
   a === b ||
   (a !== undefined &&
     b !== undefined &&
-    a.revision === b.revision &&
-    a.path === b.path &&
+    a.blob === b.blob &&
     a.lines === b.lines &&
     a.language === b.language);
 
@@ -130,7 +131,7 @@ export const highlight = (
   request: SourceRequest,
   read: (request: SourceRequest) => Promise<Source | undefined>,
 ): Promise<Highlighted | undefined> => {
-  const key = JSON.stringify([request.revision, request.path, request.lines, request.language]);
+  const key = JSON.stringify([request.blob, request.lines, request.language]);
   const cached = cache.get(key);
   if (cached !== undefined) {
     return cached;

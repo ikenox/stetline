@@ -104,7 +104,7 @@ export interface Clock {
   now(): Promise<number>;
 }
 
-/** A file of a tree-ish object, as `LocalRepository.readFile` finds it. */
+/** A file's content, as `LocalRepository.readBlob` finds it. */
 export type FileContent =
   | { readonly kind: 'text'; readonly text: string }
   /** The file is longer than the limit it was read with; its content is not read. */
@@ -164,8 +164,8 @@ export interface LocalRepository {
   diff(from: string, to: string): Promise<EdgeDiff>;
   ancestry(a: string, b: string): Promise<Ancestry>;
   hasCommit(sha: string): Promise<boolean>;
-  /** The file at `path` (from the repository root) of a tree-ish object, if it is at most `maxBytes` long. */
-  readFile(revision: string, path: string, maxBytes: number): Promise<FileContent>;
+  /** The content of a blob, by its full object name, if it is at most `maxBytes` long. */
+  readBlob(blob: string, maxBytes: number): Promise<FileContent>;
   /**
    * The paths among `paths` (from the repository root) that the attributes of a tree-ish object
    * mark as generated (`linguist-generated`).

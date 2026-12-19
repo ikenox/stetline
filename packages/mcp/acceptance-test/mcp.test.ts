@@ -132,8 +132,7 @@ describe("Kaiko's MCP server", () => {
       const api: ApiClient = createORPCClient(new RPCLink({ url: `${await openUrl(args)}rpc` }));
       const review = await api.review.get();
       await api.comments.add({
-        revisions: review.revisions,
-        file: 0,
+        version: review.files[0]?.version ?? '',
         first: 0,
         last: 0,
         body: 'x',
@@ -157,8 +156,7 @@ describe("Kaiko's MCP server", () => {
       new RPCLink({ url: `${await openUrl({ cwd: other })}rpc` }),
     );
     await api.comments.add({
-      revisions: (await api.review.get()).revisions,
-      file: 0,
+      version: (await api.review.get()).files[0]?.version ?? '',
       first: 0,
       last: 0,
       body: 'In the other tree',
@@ -179,8 +177,7 @@ describe("Kaiko's MCP server", () => {
     });
     const started = Date.now();
     await api.comments.add({
-      revisions: (await api.review.get()).revisions,
-      file: 0,
+      version: (await api.review.get()).files[0]?.version ?? '',
       first: 1,
       last: 2,
       body: 'Why this change?',
@@ -204,8 +201,7 @@ describe("Kaiko's MCP server", () => {
       new RPCLink({ url: `${await openUrl({ cwd: other })}rpc` }),
     );
     const added = await api.comments.add({
-      revisions: (await api.review.get()).revisions,
-      file: 0,
+      version: (await api.review.get()).files[0]?.version ?? '',
       first: 0,
       last: 0,
       body: 'Rename this',

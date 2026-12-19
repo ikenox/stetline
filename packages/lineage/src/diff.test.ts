@@ -26,6 +26,8 @@ describe('parseUnifiedDiff', () => {
         status: 'modified',
         binary: false,
         modeChange: null,
+        oldBlob: '1111111',
+        newBlob: '2222222',
         hunks: [
           {
             oldStart: 1,
@@ -113,6 +115,9 @@ describe('parseUnifiedDiff', () => {
         status: 'added',
         binary: false,
         modeChange: null,
+        // git's all-zero name stands for the side the file does not exist on.
+        oldBlob: null,
+        newBlob: 'e69de29',
         hunks: [],
       },
     ]);
@@ -160,8 +165,29 @@ describe('parseUnifiedDiff', () => {
         status: 'modified',
         binary: false,
         modeChange: { old: '100644', new: '100755' },
+        // No content changed: the diff names no blob.
+        oldBlob: null,
+        newBlob: null,
         hunks: [],
       },
+    ]);
+  });
+
+  test('reads the full names of the blobs, with or without the mode after them', () => {
+    const old = '1'.repeat(40);
+    const next = '2'.repeat(64);
+    const files = parseUnifiedDiff(
+      join(
+        'diff --git a/a b/a',
+        `index ${old}..${next}`,
+        'diff --git a/b b/b',
+        'deleted file mode 100644',
+        `index ${old}..${'0'.repeat(40)}`,
+      ),
+    );
+    expect(files.map(({ oldBlob, newBlob }) => ({ oldBlob, newBlob }))).toEqual([
+      { oldBlob: old, newBlob: next },
+      { oldBlob: old, newBlob: null },
     ]);
   });
 
