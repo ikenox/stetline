@@ -29,8 +29,8 @@ jobs:
       - run: pnpm --filter @kaiko/web exec playwright install --with-deps chromium
       - run: pnpm test
       - run: pnpm build:packages
-      # Staged publishing needs npm 11.15.0 or later; the npm that comes with Node is older.
-      - run: npm install --global npm@11.21.3
+      # Staged publishing needs npm 11.15.0 or later, which comes with Node 26.
+      - run: npm --version
       - run: npm stage publish
         working-directory: dist/packages/cli
       - run: npm stage publish

@@ -4,7 +4,7 @@ packages:
 
 catalog:
   '@modelcontextprotocol/sdk': ^1.32.2
-  '@types/node': 24.13.6
+  '@types/node': 26.6.12
   '@vitest/coverage-v8': ^4.1.0
   oxfmt: ^0.59.0
   oxlint: ^1.74.0
