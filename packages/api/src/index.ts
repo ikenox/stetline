@@ -241,7 +241,7 @@ export const contract = {
       .input(z.object({ id: z.string(), resolved: z.boolean(), readUpTo }))
       .output(review),
     delete: onComment.input(z.object({ id: z.string() })).output(review),
-    /** Deletes a reply to a comment, the one written at `at`. */
+    /** Deletes a reply of the reviewer's to a comment, the one written at `at`. */
     deleteReply: onComment
       .input(z.object({ id: z.string(), at: z.number().int().nonnegative() }))
       .output(review),

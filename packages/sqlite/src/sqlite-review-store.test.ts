@@ -54,13 +54,17 @@ describe('comments', () => {
     expect((await store.comments('/other')).map((c) => c.id)).toEqual(['3']);
   });
 
-  test('deletes a reply by when it was written, leaving the others', async () => {
+  test('deletes a reply by its author and when it was written, leaving the others', async () => {
     await store.saveComment('/w', comment('1'), 1);
     await store.addReply('/w', '1', { author: 'user', body: 'first', at: 10 }, 10);
+    await store.addReply('/w', '1', { author: 'agent', body: 'same time', at: 10 }, 10);
     await store.addReply('/w', '1', { author: 'agent', body: 'second', at: 20 }, 20);
-    await store.deleteReply('/w', '1', 10);
-    await store.deleteReply('/w', 'missing', 20);
-    expect((await store.comments('/w'))[0]?.replies.map((reply) => reply.body)).toEqual(['second']);
+    await store.deleteReply('/w', '1', 'user', 10);
+    await store.deleteReply('/w', 'missing', 'agent', 20);
+    expect((await store.comments('/w'))[0]?.replies.map((reply) => reply.body)).toEqual([
+      'same time',
+      'second',
+    ]);
   });
 
   test('prunes comments by their own last use', async () => {
