@@ -6,7 +6,7 @@
     "test": "claude plugin test ."
   },
   "devDependencies": {
-    "kaiko": "workspace:*",
+    "@kaiko/cli": "workspace:*",
     "tsx": "catalog:"
   }
 }

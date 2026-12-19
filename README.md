@@ -6,18 +6,18 @@ Kaiko is a review app that runs on your machine. You work through a diff line by
 
 ## Where you can use it
 
-| Where                          | How                   | The review opens in                            |
-| ------------------------------ | --------------------- | ---------------------------------------------- |
-| Claude Code (terminal)         | The plugin's `/kaiko` | Your default browser                           |
-| The Code tab of Claude desktop | The plugin's `/kaiko` | The app's built-in browser, beside the session |
-| Your terminal, with no agent   | `npx kaiko`           | Your default browser                           |
-| Other agents and MCP clients   | `npx kaiko mcp`       | Your default browser                           |
+| Where                          | How                         | The review opens in                            |
+| ------------------------------ | --------------------------- | ---------------------------------------------- |
+| Claude Code (terminal)         | The plugin's `/kaiko`       | Your default browser                           |
+| The Code tab of Claude desktop | The plugin's `/kaiko`       | The app's built-in browser, beside the session |
+| Your terminal, with no agent   | `npx @kaiko-review/cli`     | Your default browser                           |
+| Other agents and MCP clients   | `npx @kaiko-review/cli mcp` | Your default browser                           |
 
 Some ways to use it:
 
 - Review the changes Claude is writing with `/kaiko`, and comment on lines for Claude to fix.
-- Open a large branch, or a teammate's, with `npx kaiko --branch <name>`, and read it over several sittings.
-- Go through all of your branch's changes with `npx kaiko` before you open a PR.
+- Open a large branch, or a teammate's, with `npx @kaiko-review/cli --branch <name>`, and read it over several sittings.
+- Go through all of your branch's changes with `npx @kaiko-review/cli` before you open a PR.
 
 ## Features
 
@@ -31,7 +31,7 @@ Some ways to use it:
 
 ### Install
 
-Kaiko needs Node.js 22.4 or later and git. Install the Claude Code plugin with these commands; `npx kaiko` needs no install.
+Kaiko needs Node.js 22.4 or later and git. Install the Claude Code plugin with these commands; `npx @kaiko-review/cli` needs no install.
 
 ```sh
 claude plugin marketplace add ikenox/kaiko
@@ -42,20 +42,20 @@ claude plugin install kaiko@kaiko
 
 ```sh
 /kaiko [--base <ref>] [--worktree <path> | --branch <name>]      # in a Claude Code session
-npx kaiko [--base <ref>] [--worktree <path> | --branch <name>]   # in your terminal
+npx @kaiko-review/cli [--base <ref>] [--worktree <path> | --branch <name>]   # in your terminal
 ```
 
 - `--base`: the branch, tag or commit to compare with. Defaults to your mainline (such as main).
 - `--worktree` / `--branch`: the working tree or branch to review. Defaults to the working tree you are in.
 
-With `npx kaiko` alone, no agent is connected, so comments are not sent anywhere.
+With `npx @kaiko-review/cli` alone, no agent is connected, so comments are not sent anywhere.
 
 ### As an MCP server
 
-With agents other than Claude Code, add Kaiko to your MCP client's configuration as an MCP server started with `npx kaiko mcp`:
+With agents other than Claude Code, add Kaiko to your MCP client's configuration as an MCP server started with `npx @kaiko-review/cli mcp`:
 
 ```json
-{ "mcpServers": { "kaiko": { "command": "npx", "args": ["kaiko", "mcp"] } } }
+{ "mcpServers": { "kaiko": { "command": "npx", "args": ["@kaiko-review/cli", "mcp"] } } }
 ```
 
 The agent decides which working tree or branch to open when it opens Kaiko (the `kaiko_open` tool).

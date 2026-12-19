@@ -6,18 +6,18 @@ Kaiko は、手元のマシンで動くレビューアプリです。diff を行
 
 ## 使える場所
 
-| 場所                                  | 使い方                | レビューを開く場所                     |
-| ------------------------------------- | --------------------- | -------------------------------------- |
-| Claude Code（ターミナル）             | プラグインの `/kaiko` | 既定のブラウザ                         |
-| Claude desktop の Code タブ           | プラグインの `/kaiko` | セッションの隣の、アプリ内蔵のブラウザ |
-| エージェントなしで、ターミナルから    | `npx kaiko`           | 既定のブラウザ                         |
-| ほかのエージェントや MCP クライアント | `npx kaiko mcp`       | 既定のブラウザ                         |
+| 場所                                  | 使い方                      | レビューを開く場所                     |
+| ------------------------------------- | --------------------------- | -------------------------------------- |
+| Claude Code（ターミナル）             | プラグインの `/kaiko`       | 既定のブラウザ                         |
+| Claude desktop の Code タブ           | プラグインの `/kaiko`       | セッションの隣の、アプリ内蔵のブラウザ |
+| エージェントなしで、ターミナルから    | `npx @kaiko-review/cli`     | 既定のブラウザ                         |
+| ほかのエージェントや MCP クライアント | `npx @kaiko-review/cli mcp` | 既定のブラウザ                         |
 
 使い方の例:
 
 - Claude が書いている最中の変更を `/kaiko` でレビューし、行にコメントして直してもらう。
-- 大きなブランチやチームメイトのブランチを `npx kaiko --branch <name>` で開き、何回かに分けて読み進める。
-- PR を出す前に、自分のブランチの変更を `npx kaiko` で全部見直す。
+- 大きなブランチやチームメイトのブランチを `npx @kaiko-review/cli --branch <name>` で開き、何回かに分けて読み進める。
+- PR を出す前に、自分のブランチの変更を `npx @kaiko-review/cli` で全部見直す。
 
 ## 特徴
 
@@ -31,7 +31,7 @@ Kaiko は、手元のマシンで動くレビューアプリです。diff を行
 
 ### インストール
 
-Node.js 22.4 以降と git が必要です。Claude Code のプラグインは次のコマンドで入れます。`npx kaiko` は、インストールせずに使えます。
+Node.js 22.4 以降と git が必要です。Claude Code のプラグインは次のコマンドで入れます。`npx @kaiko-review/cli` は、インストールせずに使えます。
 
 ```sh
 claude plugin marketplace add ikenox/kaiko
@@ -42,20 +42,20 @@ claude plugin install kaiko@kaiko
 
 ```sh
 /kaiko [--base <ref>] [--worktree <path> | --branch <name>]      # Claude Code のセッションで
-npx kaiko [--base <ref>] [--worktree <path> | --branch <name>]   # ターミナルで
+npx @kaiko-review/cli [--base <ref>] [--worktree <path> | --branch <name>]   # ターミナルで
 ```
 
 - `--base`: 比べる相手のブランチ・タグ・コミット。省くと mainline（main など）です。
 - `--worktree` / `--branch`: レビューする作業ツリーかブランチ。省くと、今いる作業ツリーです。
 
-`npx kaiko` だけで使うときは、エージェントにつながっていないので、コメントはどこにも送られません。
+`npx @kaiko-review/cli` だけで使うときは、エージェントにつながっていないので、コメントはどこにも送られません。
 
 ### MCP サーバーとして使う
 
-Claude Code 以外のエージェントでは、MCP クライアントの設定に、`npx kaiko mcp` で起動する MCP サーバーとして Kaiko を追加します。
+Claude Code 以外のエージェントでは、MCP クライアントの設定に、`npx @kaiko-review/cli mcp` で起動する MCP サーバーとして Kaiko を追加します。
 
 ```json
-{ "mcpServers": { "kaiko": { "command": "npx", "args": ["kaiko", "mcp"] } } }
+{ "mcpServers": { "kaiko": { "command": "npx", "args": ["@kaiko-review/cli", "mcp"] } } }
 ```
 
 どの作業ツリーやブランチを開くかは、エージェントが Kaiko を開くとき（`kaiko_open` ツール）に決めます。

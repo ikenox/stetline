@@ -15,7 +15,8 @@
     "fix": "pnpm run \"/fix:.*/\"",
     "fix:lint": "oxlint --fix",
     "fix:fmt": "oxfmt --write .",
-    "sample": "tsx scripts/sample-repo.ts"
+    "sample": "tsx scripts/sample-repo.ts",
+    "build:packages": "node scripts/build-packages.ts"
   },
   "devDependencies": {
     "@kaiko/application": "workspace:*",

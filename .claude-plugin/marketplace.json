@@ -6,7 +6,7 @@
     {
       "name": "kaiko",
       "source": "./packages/claude-plugin",
-      "description": "Review a diff line by line in Kaiko, and get the review comments into this session."
+      "description": "Review a diff line by line, and get the review comments into this session."
     },
     {
       "name": "kaiko-dev",

@@ -8,9 +8,10 @@ import { DatabaseSync } from 'node:sqlite';
 
 /**
  * Different versions of Kaiko may use the same database at once (the plugin pins one version,
- * `npx kaiko` runs another), so the schema only ever grows: tables and columns with defaults may
- * be added, but none may be removed or change meaning. Queries name their columns, so a version
- * ignores what it does not know. A change that cannot keep this goes to a new database file.
+ * `npx @kaiko-review/cli` runs another), so the schema only ever grows: tables and columns with
+ * defaults may be added, but none may be removed or change meaning. Queries name their columns,
+ * so a version ignores what it does not know. A change that cannot keep this goes to a new database
+ * file.
  */
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS reviewed (key TEXT PRIMARY KEY, last_used INTEGER NOT NULL);

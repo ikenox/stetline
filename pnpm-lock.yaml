@@ -104,7 +104,7 @@ importers:
 
   packages/claude-plugin:
     devDependencies:
-      kaiko:
+      '@kaiko/cli':
         specifier: workspace:*
         version: link:../cli
       tsx:

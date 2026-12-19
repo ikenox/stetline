@@ -1,5 +1,5 @@
 {
-  "name": "kaiko",
+  "name": "@kaiko/cli",
   "private": true,
   "license": "MIT",
   "author": "Naoto Ikeno",
@@ -7,9 +7,6 @@
     "kaiko": "./src/cli.ts"
   },
   "type": "module",
-  "scripts": {
-    "prepack": "cp ../../LICENSE LICENSE"
-  },
   "dependencies": {
     "@modelcontextprotocol/sdk": "catalog:",
     "zod": "catalog:"
