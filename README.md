@@ -2,7 +2,7 @@
 
 English | [日本語](README.ja.md)
 
-Kaiko is a review app that runs on your machine. You work through a diff line by line, marking lines as reviewed as you go. The comments you write on lines reach your coding agent's session (such as Claude Code) right away.
+Kaiko is a review app that runs on your machine. You work through a diff line by line, marking lines as reviewed as you go. The comments you write on lines go straight into your coding agent's session (such as Claude Code) as soon as you write them, with no copying and pasting.
 
 ## Where you can use it
 
