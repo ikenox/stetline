@@ -1,65 +1,65 @@
-# アーキテクチャ
+# Architecture
 
-Kaiko の全体像と、それを成り立たせる制約。各コンポーネントが何をするかは、各パッケージの `REQUIREMENTS.md` に書く。
+The overall picture of Kaiko, and the constraints that make it hold. What each component does is written in each package's `REQUIREMENTS.md`.
 
-## 全体像
+## Overall picture
 
 ```
-入口                                       本体
+Entry points                               App
                                      ┌────────────────────────────────────────┐
-CLI: kaiko  ────────────────────────▶│ アプリサーバー（packages/server）       │
-                                     │  ・HTTP（127.0.0.1、トークン付き）で     │──▶ Web UI（packages/web）
-MCP: kaiko mcp ─▶ MCP の層 ─────────▶│    Web UI を配信し、API を提供する      │     ブラウザペイン / 普段のブラウザ
-   （packages/mcp、標準入出力）      │  ・レビュー（packages/application）     │
-        ▲                            │  ・diff の取得元: 手元の git            │
-        │ MCP のツールの契約          │  ・コメントの送り先: 待ち行列 など      │
-mod（packages/claude-plugin）        └────────────────────────────────────────┘
- Claude Code 向けのアダプタ
- ・/kaiko で Web UI を開く
- ・待ち行列のフィードバックをセッションへ（$.prompt.submit）
- ・ターン終了を伝える
+CLI: kaiko  ────────────────────────▶│ App server (packages/server)           │
+                                     │ - Serves the Web UI and provides the   │──▶ Web UI (packages/web)
+MCP: kaiko mcp ─▶ MCP layer ────────▶│   API over HTTP (127.0.0.1, token)     │     browser pane / usual browser
+   (packages/mcp, stdio)             │ - Review (packages/application)        │
+        ▲                            │ - Diff source: local git               │
+        │ MCP tool contract          │ - Comment destination: queue, etc.     │
+mod (packages/claude-plugin)         └────────────────────────────────────────┘
+ Adapter for Claude Code
+ - /kaiko opens the Web UI
+ - Sends feedback in the queue to the session ($.prompt.submit)
+ - Reports the end of a turn
 ```
 
-| パッケージ               | 役割                                                                                      | 実行環境                 |
-| ------------------------ | ----------------------------------------------------------------------------------------- | ------------------------ |
-| `packages/lineage`       | 行の同一性。git の仕様から導けることだけ                                                  | なし                     |
-| `packages/review`        | Kaiko が決めたレビューのルール。チェック、範囲、コメント、送るメッセージの形              | なし                     |
-| `packages/application`   | ユースケースとポート。lineage と review を外の世界とつなぐ                                | なし                     |
-| `packages/sqlite`        | レビューの状態の保存先のアダプタ（Node.js 組み込みの `node:sqlite`）                      | Node.js                  |
-| `packages/git`           | 手元の git を取得元にするアダプタ                                                         | なし（git はポート経由） |
-| `packages/github`        | GitHub を PR の取得元にするアダプタ（GitHub CLI の `gh`）                                 | なし（gh はポート経由）  |
-| `packages/server`        | アプリサーバー。application と取得元を組み立て、HTTP で Web UI と API を提供する          | Node.js                  |
-| `packages/api`           | アプリサーバーと Web UI の間の API の契約（oRPC と zod）。Web UI はこれの型だけに依存する | なし                     |
-| `packages/web`           | Web UI                                                                                    | ブラウザ                 |
-| `packages/cli`           | 入口のコマンド（`kaiko` と `kaiko mcp`）。npm に `kaiko` として公開する                   | Node.js                  |
-| `packages/mcp`           | MCP サーバー（`kaiko mcp` の中身）とツールの契約。MCP の SDK に依存するのはここだけ       | Node.js                  |
-| `packages/claude-plugin` | Claude Code 向けのアダプタ（mod と `.mcp.json`）                                          | Claude Code の mod       |
+| Package                  | Role                                                                                                        | Runtime                   |
+| ------------------------ | ----------------------------------------------------------------------------------------------------------- | ------------------------- |
+| `packages/lineage`       | Line identity. Only what can be derived from git's specification                                            | None                      |
+| `packages/review`        | The review rules Kaiko decides: checks, ranges, comments, and the shape of the messages it sends            | None                      |
+| `packages/application`   | Use cases and ports. Connects lineage and review to the outside world                                       | None                      |
+| `packages/sqlite`        | Adapter for where the review state is stored (the `node:sqlite` built into Node.js)                         | Node.js                   |
+| `packages/git`           | Adapter that uses the local git as a source                                                                 | None (git through a port) |
+| `packages/github`        | Adapter that uses GitHub as the source of PRs (the GitHub CLI `gh`)                                         | None (gh through a port)  |
+| `packages/server`        | App server. Assembles application and the sources, and provides the Web UI and the API over HTTP            | Node.js                   |
+| `packages/api`           | The API contract between the app server and the Web UI (oRPC and zod). The Web UI depends only on its types | None                      |
+| `packages/web`           | Web UI                                                                                                      | Browser                   |
+| `packages/cli`           | The entry-point commands (`kaiko` and `kaiko mcp`). Published to npm as `kaiko`                             | Node.js                   |
+| `packages/mcp`           | The MCP server (what `kaiko mcp` runs) and the tool contract. The only package that depends on the MCP SDK  | Node.js                   |
+| `packages/claude-plugin` | Adapter for Claude Code (the mod and `.mcp.json`)                                                           | Claude Code mod           |
 
-## 制約
+## Constraints
 
-### 本体と入口
+### The app and its entry points
 
-- **機能はアプリサーバーと Web UI で完結させ、入口とアダプタは機能を持たない。** 入口（CLI・MCP）やアダプタ（mod など）を足しても、本体を変えずに済むようにするため。
-- **mod は MCP のツールの契約だけに依存し、ほかのパッケージのコードを使わない。** mod は Claude Code に固有の任意のアダプタで、mod がなくても、mod の仕組みが変わっても Kaiko が動くようにするため。
-- **アプリサーバーは、MCP のクライアントのセッションと作業ツリーの組ごとに1つ起動される。** MCP のプロセスはセッションに属し、そのセッションが開いた作業ツリーごとにアプリサーバーを持つ。どのアプリサーバーのフィードバックも、そのセッションにだけ届く（REQ-MCP-SESSION-BINDING）。作業ツリーを MCP のプロセスの起動ディレクトリで決めないのは、セッションがワークツリーや `/cd` で作業ディレクトリを移しても、MCP のプロセスの起動ディレクトリは変わらないため。
+- **Features are complete within the app server and the Web UI; entry points and adapters have no features of their own.** This is so that adding an entry point (CLI, MCP) or an adapter (a mod and so on) does not require changing the app.
+- **The mod depends only on the MCP tool contract, and uses no code from other packages.** The mod is an optional adapter specific to Claude Code, and Kaiko must work without the mod and when the mod mechanism changes.
+- **One app server is started per pair of an MCP client session and a working tree.** The MCP process belongs to a session, and has an app server for each working tree that session opened. Feedback from any of its app servers reaches only that session (REQ-MCP-SESSION-BINDING). The working tree is not determined by the directory the MCP process started in, because that directory does not change when the session moves its working directory with a worktree or `/cd`.
 
-### パッケージ
+### Packages
 
-- **パッケージは、独立した意味（何から導かれるか）と、実行環境・依存の違いで分ける。** 公開の入口と、使える型と依存を、パッケージごとに機械的に制限できるようにするため。各パッケージの `tsconfig.json` には、共通の設定からの実行環境の違い（`types`、`lib`）だけを書く。
-- **`lineage`・`review`・`application` は、実行環境にも外部のシステムにも依存しない。** DOM・Node.js・git を知らず、外の世界とは `application` のポートでつながる。取得元や入口が増えても、これらを変えずに済むようにするため。
-- **`lineage` には、git の仕様から導けることだけを置く。** 設計原則（場当たり的な対応を一切しない）が厳密に効く部分を、Kaiko が決めた振る舞い（`review`）から分けておくため。理論は [packages/lineage/docs/line-identity.md](../packages/lineage/docs/line-identity.md)。
-- **各パッケージは、公開の入口（`src/index.ts`）だけを `exports` に出す。** ほかのパッケージと要件のテストは、その入口からだけ使う。
-- **取得元のアダプタは、取得元ごとのパッケージにする。** アダプタは `application` のポートを実装し、`review` は使わない。
-- **内部パッケージは、ビルドせずにソースのまま参照する。** エディタで依存先のソースに飛べ、パッケージをまたいで名前を変えられ、依存先を変えたら型チェック・テスト・lint がビルドなしで追従するようにするため。
-- **パッケージの外のファイルを、相対パスで import しない。** `package.json` に書いた依存だけがパッケージをまたぐ経路になるようにするため。
-- **レビューの状態は、リポジトリ全体で1つのデータベース（`git rev-parse --git-common-dir` の下の `kaiko/kaiko.db`）に保存する。** レビューキーはコミットと行の誕生で決まり、どの作業ツリーから見ても同じ変更は同じキーになるため。作業スペースに属するもの（コメント）は作業スペースで、作業ツリーに属するもの（スナップショットの記録）は作業ツリーの根のパスで区別する。作業ツリーを汚さず、リポジトリを消せば一緒に消える。
-- **npm に公開するのは `packages/cli`（npm の名前は `kaiko`）だけで、ほかのパッケージ（`packages/mcp` を含む）はそこにバンドルする。**
+- **Packages are split by independent meaning (what they are derived from) and by differences in runtime and dependencies.** This is so that the public entry point, the types that can be used and the dependencies can be restricted mechanically per package. Each package's `tsconfig.json` contains only how its runtime differs from the shared settings (`types`, `lib`).
+- **`lineage`, `review` and `application` depend on no runtime and no external system.** They know nothing of the DOM, Node.js or git, and connect to the outside world through the ports of `application`. This is so that adding sources or entry points does not require changing them.
+- **`lineage` holds only what can be derived from git's specification.** This keeps the part where the design principle (no ad hoc handling at all) applies strictly apart from the behavior Kaiko decides (`review`). The theory is in [packages/lineage/docs/line-identity.md](../packages/lineage/docs/line-identity.md).
+- **Each package puts only its public entry point (`src/index.ts`) in `exports`.** Other packages and requirement tests use it only through that entry point.
+- **Each source adapter is its own package, one per source.** An adapter implements the ports of `application` and does not use `review`.
+- **Internal packages are referenced as source, without building.** This is so that the editor can jump to the source of a dependency, names can be changed across packages, and type checking, tests and lint follow a change in a dependency without a build.
+- **Files outside a package are not imported by relative path.** This is so that the dependencies written in `package.json` are the only paths across packages.
+- **The review state is stored in one database for the whole repository (`kaiko/kaiko.db` under `git rev-parse --git-common-dir`).** A review key is determined by the commit and the birth of the line, so the same change has the same key from any working tree. What belongs to a workspace (comments) is told apart by workspace, and what belongs to a working tree (the record of snapshots) by the path of the working tree's root. It does not dirty the working tree, and it goes away with the repository.
+- **Only `packages/cli` (named `kaiko` on npm) is published to npm; the other packages (`packages/mcp` included) are bundled into it.**
 
-### 開発のときに読み直すパッケージ
+### Packages reloaded during development
 
-Kaiko を開発するときの `kaiko mcp --dev` は、プロセスを起動し直さずに、MCP のツールの処理とアプリサーバーのコードを読み直す（#56）。読み直す対象は、`packages/mcp/src/loaded.ts` から読み込むもの: MCP のツールの契約と処理（`tools.ts`、`tool-handlers.ts`）と、`packages/server` とそれが使うワークスペースのパッケージ（`api`・`application`・`git`・`github`・`lineage`・`review`・`sqlite`）。読み直さないのは、MCP の接続や待ち行列、アプリサーバーの URL を持ち続ける殻（`packages/mcp` の `mcp.ts`、`mcp-loader.ts`）と `packages/cli`。lint は `packages/mcp` 全体にかける。これらのパッケージは、同じプロセスで何度読み込まれ、何度アプリサーバーを起動して閉じても、前の分が残らないように書く。
+When developing Kaiko, `kaiko mcp --dev` reloads the MCP tool handling and the app server code without restarting the process (#56). What it reloads is what `packages/mcp/src/loaded.ts` imports: the MCP tool contract and handling (`tools.ts`, `tool-handlers.ts`), and `packages/server` with the workspace packages it uses (`api`, `application`, `git`, `github`, `lineage`, `review`, `sqlite`). What it does not reload is the shell that keeps the MCP connection, the queue and the app server URLs (`mcp.ts` and `mcp-loader.ts` in `packages/mcp`), and `packages/cli`. Lint covers all of `packages/mcp`. These packages are written so that nothing from earlier loads remains, however many times they are loaded in the same process and however many times an app server is started and closed.
 
-- **資源（サーバー、接続、監視、タイマー）は `startServer` が作ったものの中に持ち、すべて `close()` で片付ける。** 読み直すときは古いものを `close()` してから新しいものを起動するため。`packages/server/src/close.test.ts` が、アプリサーバーを起動して `close()` したあと、プロセスが自分で終われる（何も残っていない）ことを確かめる。
-- **モジュールの一番外側に状態を持たず、読み込むだけで何かをしない。** `let`・`var` や、そこで作った `Map`・`Set` など、そこでの呼び出しや代入は、読み直したあとも古いモジュールに残り、新しいモジュールとは食い違う。lint（`kaiko/no-module-state`、`scripts/oxlint-plugin.ts`）が禁じる。一番外側の `const` のオブジェクトや配列を後から書き換えるものと、`const` の値の中の呼び出しは、lint では拾えない。
-- **プロセス全体に掛かるものを使わない。** `process.on` などのリスナー、`process.exit`・`process.exitCode`・`process.chdir`、`globalThis` は、読み直しをまたいで残るか、MCP サーバーごと巻き込む。lint（`no-restricted-properties`、`no-restricted-globals`）が禁じる。`process.env` や `process.pid` のように読むだけのものは使ってよい。
-- **読み直しをまたいで残すもの（フィードバックの待ち行列、作業ツリーごとのポートとトークン）は、読み直さない側が持ち、引数で渡す。** 今の `FeedbackQueue` を `startServer` に渡す形と同じ。
+- **Resources (servers, connections, watchers, timers) are held in what `startServer` creates, and are all cleaned up by `close()`.** This is because reloading calls `close()` on the old one before starting the new one. `packages/server/src/close.test.ts` checks that after starting an app server and calling `close()`, the process can exit on its own (nothing is left).
+- **Modules hold no state at the top level, and loading them does nothing.** A `let` or `var`, a `Map` or `Set` created there, and calls or assignments there remain in the old module after a reload and disagree with the new module. Lint (`kaiko/no-module-state`, `scripts/oxlint-plugin.ts`) forbids them. Lint cannot catch later mutation of a top-level `const` object or array, or calls inside the value of a `const`.
+- **Nothing that affects the whole process is used.** Listeners such as `process.on`, `process.exit`, `process.exitCode`, `process.chdir` and `globalThis` either remain across reloads or take down the whole MCP server. Lint (`no-restricted-properties`, `no-restricted-globals`) forbids them. Read-only things such as `process.env` and `process.pid` may be used.
+- **What remains across reloads (the feedback queue, the port and token per working tree) is held by the side that is not reloaded and passed in as arguments.** This is the same as how the current `FeedbackQueue` is passed to `startServer`.

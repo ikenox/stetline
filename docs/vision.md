@@ -1,58 +1,58 @@
-# 展望
+# Vision
 
-Kaiko は、diff を行単位でレビュー済みにしながら少しずつ消化していくための、**ローカルで動くレビューアプリ**である。行の同一性を git の履歴で追跡し、diff が更新されても変わった行だけを未レビューに戻す（[line-identity.md](../packages/lineage/docs/line-identity.md)）。
+Kaiko is a **review app that runs locally**, for working through a diff a little at a time by marking it reviewed line by line. It tracks the identity of lines through git's history, and when the diff is updated, only the lines that changed go back to unreviewed ([line-identity.md](../packages/lineage/docs/line-identity.md)).
 
-今は Claude Code で、Claude が書いた変更をレビューしてフィードバックすることに焦点を当てている。将来は、レビューの入口・diff の取得元・コメントの送り先を広げ、AI エージェントの変更に限らず、他の人のコードのレビューにも使えるようにしたい。
+Today it focuses on reviewing, in Claude Code, the changes Claude writes, and feeding the review back. Later we want to widen where a review is opened from, where diffs come from and where comments go, so that it serves not only changes made by AI agents but also reviews of other people's code.
 
-## 全体像
+## The big picture
 
 ```
-                ┌──────────── Kaiko 本体（npm パッケージ）────────────┐
-入口            │  行の同一性・レビュー状態・コメント                  │
-・CLI           │  アプリサーバー（HTTP ＋ Web UI）                     │
+                ┌──────────── Kaiko itself (npm package) ─────────────┐
+Entry points    │  line identity, review state, comments                │
+- CLI           │  app server (HTTP + Web UI)                           │
   kaiko      ──▶│                                                       │
-・MCP           │  diff の取得元              コメントの送り先           │
-  kaiko mcp  ──▶│  ・手元の git               ・待ち行列                 │
-・Claude の mod │  ・GitHub の PR（将来）     ・Claude のセッション      │
-                │                             ・GitHub の PR（将来）     │
-                │                             ・Markdown（将来）         │
+- MCP           │  diff sources               comment destinations      │
+  kaiko mcp  ──▶│  - local git                - queue                   │
+- Claude mod    │  - GitHub PRs (future)      - Claude session          │
+                │                             - GitHub PRs (future)     │
+                │                             - Markdown (future)       │
                 └───────────────────────────────────────────────────────┘
 ```
 
-## 入口
+## Entry points
 
-| 入口                     | 使い方                                                                                                   | 状況 |
-| ------------------------ | -------------------------------------------------------------------------------------------------------- | ---- |
-| CLI                      | `npx @kaiko-review/cli` で、手元のリポジトリのレビュー画面を開く。エージェントがなくても使える           | 予定 |
-| MCP                      | `npx @kaiko-review/cli mcp` を MCP サーバーとして登録する。エージェントが Kaiko を開き、コメントを読める | 予定 |
-| Claude Code のプラグイン | MCP に加え、mod が `/kaiko` で開き、コメントをそのままセッションに送る                                   | 予定 |
+| Entry point        | How it is used                                                                                     | Status  |
+| ------------------ | -------------------------------------------------------------------------------------------------- | ------- |
+| CLI                | `npx @kaiko-review/cli` opens the review screen for a local repository. Works without an agent     | Planned |
+| MCP                | Register `npx @kaiko-review/cli mcp` as an MCP server. An agent opens Kaiko and reads the comments | Planned |
+| Claude Code plugin | On top of MCP, a mod opens Kaiko with `/kaiko` and sends comments straight to the session          | Planned |
 
-## diff の取得元
+## Diff sources
 
-| 取得元       | 内容                                                           | 状況     |
-| ------------ | -------------------------------------------------------------- | -------- |
-| 手元の git   | 未コミットの変更、ブランチの変更、コミット範囲                 | 実装済み |
-| GitHub の PR | 他の人の PR を取得してレビューする。取得元のアダプタとして足す | 将来     |
+| Source     | What it provides                                                    | Status      |
+| ---------- | ------------------------------------------------------------------- | ----------- |
+| Local git  | Uncommitted changes, a branch's changes, a commit range             | Implemented |
+| GitHub PRs | Fetch other people's PRs and review them. Added as a source adapter | Future      |
 
-## コメントの送り先
+## Comment destinations
 
-| 送り先              | 内容                                                                                              | 状況 |
-| ------------------- | ------------------------------------------------------------------------------------------------- | ---- |
-| 待ち行列            | アプリサーバーに溜め、エージェントやアダプタが取りに来る                                          | 予定 |
-| Claude のセッション | mod がそのまま送る。エージェントは MCP でコメントに返信する                                       | 予定 |
-| GitHub の PR        | 行単位のレビューコメントとして投稿する。他の人のコードを Kaiko でレビューし、結果を GitHub に返す | 将来 |
-| Markdown            | ファイルやクリップボードに書き出す                                                                | 将来 |
+| Destination    | What it does                                                                                                 | Status  |
+| -------------- | ------------------------------------------------------------------------------------------------------------ | ------- |
+| Queue          | Comments pile up in the app server; agents and adapters come to collect them                                 | Planned |
+| Claude session | A mod sends them straight in. The agent replies to comments through MCP                                      | Planned |
+| GitHub PRs     | Posted as line-level review comments. Review other people's code in Kaiko and send the result back to GitHub | Future  |
+| Markdown       | Written out to a file or the clipboard                                                                       | Future  |
 
-## 将来の使い方の例
+## Examples of future use
 
-- Claude が書いた変更を、未コミットのうちから行単位で消化し、コメントをそのままセッションに返す（今の焦点）。
-- 他の人の PR を Kaiko で開き、大きな diff を行単位で消化しながらレビューする。追加のコミットが来ても、変わった行だけを見直せばよい。コメントは GitHub の PR に投稿する。
-- Claude 以外のエージェントからも、MCP 経由で同じように使う。
+- Work through the changes Claude wrote line by line while they are still uncommitted, and send comments straight back to the session (today's focus).
+- Open someone else's PR in Kaiko and review a large diff by working through it line by line. When more commits arrive, only the lines that changed need another look. Comments are posted to the GitHub PR.
+- Use it the same way through MCP from agents other than Claude.
 
-## 今の設計で押さえていること
+## What the current design keeps in place
 
-将来の拡張を安く済ませるため、今の設計では次を守る。
+To keep future extensions cheap, the current design holds to the following.
 
-- アプリサーバー（HTTP ＋ Web UI ＋ レビューの振る舞い）を本体とし、CLI・MCP・mod はその入口にする。
-- diff の取得元とコメントの送り先をポートにし、差し替えられるようにする。
-- コメントには、GitHub のレビューコメントとして投稿できるだけの情報（コミット、パス、行、新旧どちら側か）を持たせる。
+- The app server (HTTP + Web UI + the behavior of a review) is Kaiko itself; the CLI, MCP and the mod are entry points to it.
+- Diff sources and comment destinations are ports, so they can be swapped.
+- A comment carries enough to be posted as a GitHub review comment (the commit, the path, the line, and whether it is on the old or new side).

@@ -1,12 +1,12 @@
-# 開発の手順
+# Development
 
-Kaiko を開発するときの手順。Kaiko の変更は、Kaiko 自身でレビューしながら進める。
+How to develop Kaiko. Changes to Kaiko are reviewed in Kaiko itself as you go.
 
-## Kaiko で Kaiko を開発する
+## Developing Kaiko with Kaiko
 
-### 最初に一度だけ
+### Once, at the start
 
-メインのチェックアウトで依存を入れ、そのチェックアウトをマーケットプレイスとして登録して、`kaiko` と開発用の `kaiko-dev` を入れる。
+In the main checkout, install the dependencies, register the checkout as a marketplace, and install `kaiko` and the development plugin `kaiko-dev`.
 
 ```sh
 pnpm install
@@ -15,104 +15,104 @@ claude plugin install kaiko@kaiko
 claude plugin install kaiko-dev@kaiko
 ```
 
-インストールした `kaiko` は、npm で公開した最新のリリース（`@kaiko-review/claude-plugin`、[release.md](release.md)）で、リポジトリのコードでは動かない。書いているコードで動かすときは、下の `/kaiko-dev attach` を使う。`kaiko-dev` は、コピーではなくメインのチェックアウトのフォルダから読まれる。
+The installed `kaiko` is the latest release published on npm (`@kaiko-review/claude-plugin`, [release.md](release.md)); it does not run the code in the repository. To run the code you are writing, use `/kaiko-dev attach` below. `kaiko-dev` is loaded from the folder of the main checkout, not from a copy.
 
-### 新しいリリースが出たら
+### When a new release comes out
 
-インストールした `kaiko` を更新する。動いているセッションには、新しく始めるまで反映されない。
+Update the installed `kaiko`. Running sessions do not pick it up until you start a new one.
 
 ```sh
 claude plugin update kaiko@kaiko
 ```
 
-`kaiko-dev` は、メインのチェックアウトを最新にすると、新しく始めるセッションから反映される（動いているセッションでは `/reload-plugins`）。
+`kaiko-dev` picks up changes once the main checkout is up to date, from the next new session (in a running session, use `/reload-plugins`).
 
-### 1つの作業の流れ
+### The flow of one task
 
-1. ワークツリーのセッションで作業を始める。ワークツリーには `pnpm install` をしておく（リポジトリの SessionStart フックが入れるのは、メインのチェックアウトだけ）。
-2. `/kaiko-dev attach` を実行する。次のターンから、このセッションの `kaiko` が、ワークツリーの `packages/claude-plugin` に替わる（mod も MCP サーバーも、そのワークツリーのソースで動く）。
-3. `/kaiko` で Web UI を開き、変更をレビューする。コメントはセッションにプロンプトとして届き、エージェントは `kaiko_reply` で返信する。
-4. 書いているコードは、保存すると次のように反映される。
-   - Web UI（`packages/web`）: HMR で開いている画面に反映される。
-   - mod（`packages/claude-plugin/hooks`）: 読み直される。
-   - アプリサーバー（`packages/server` とそれが使うパッケージ）: 同じプロセスのまま読み直され、同じ URL で起動し直す。
-   - MCP のツールの契約と処理（`packages/mcp` の `tools.ts`、`tool-handlers.ts`）: 読み直され、ツールが登録し直される。すでにあるツールの説明の変更は、そのセッションのモデルには届かないことがある。
-   - MCP サーバーの殻（`packages/mcp` の `mcp.ts`、`mcp-loader.ts`）と `packages/cli`: `/mcp` で `kaiko` を再接続する。URL が変わるので `/kaiko` で開き直す。
-5. 終わったら `/kaiko-dev detach` でインストールした `kaiko` に戻す（セッションを閉じるなら要らない）。
+1. Start the work in a session in a worktree. Run `pnpm install` in the worktree (the repository's SessionStart hook installs only in the main checkout).
+2. Run `/kaiko-dev attach`. From the next turn, this session's `kaiko` is replaced by the worktree's `packages/claude-plugin` (both the mod and the MCP server run from that worktree's source).
+3. Open the Web UI with `/kaiko` and review the changes. Comments reach the session as prompts, and the agent replies with `kaiko_reply`.
+4. When you save the code you are writing, it takes effect as follows.
+   - Web UI (`packages/web`): reflected in the open page by HMR.
+   - mod (`packages/claude-plugin/hooks`): reloaded.
+   - App server (`packages/server` and the packages it uses): reloaded in the same process, and restarted at the same URL.
+   - MCP tool contracts and handlers (`tools.ts` and `tool-handlers.ts` in `packages/mcp`): reloaded, and the tools are registered again. A change to the description of an existing tool may not reach the session's model.
+   - The MCP server shell (`mcp.ts` and `mcp-loader.ts` in `packages/mcp`) and `packages/cli`: reconnect `kaiko` with `/mcp`. The URL changes, so open it again with `/kaiko`.
+5. When you are done, switch back to the installed `kaiko` with `/kaiko-dev detach` (not needed if you close the session).
 
-気をつけること:
+Things to watch out for:
 
-- `/kaiko-dev attach` は**そのブランチのコードを実行する**。自分で書いているブランチでだけ使う。他の人の変更は、ワークツリーにチェックアウトして、インストールした `kaiko` の `/kaiko` で見る。
-- 比べる基準（base）は、`--base` を付けなければ mainline（`origin/HEAD`、または `git config kaiko.mainline`）。main ではないブランチから切ったブランチでは、元のブランチの変更も一緒に出る。元のブランチでレビュー済みにした行はチェックが付いて見える。
+- `/kaiko-dev attach` **runs the code of that branch**. Use it only on branches you are writing yourself. To look at someone else's changes, check them out in a worktree and view them with `/kaiko` of the installed `kaiko`.
+- The base to compare against is the mainline (`origin/HEAD`, or `git config kaiko.mainline`) unless you pass `--base`. On a branch cut from a branch other than main, the changes of the original branch show up too. Lines reviewed on the original branch show as checked.
 
 ```sh
 pnpm install
-pnpm test    # 全テストを回す
-pnpm check   # lint・フォーマット・要件とテストの対応
+pnpm test    # run all the tests
+pnpm check   # lint, formatting, and the mapping between requirements and tests
 ```
 
-## 動作確認用のリポジトリを作る
+## Creating a repository for manual testing
 
-画面で動きを確かめるための git リポジトリを、一時ディレクトリに作る。テストで使う `GitFixture`（`@kaiko/git/test-support`）で作り、消さずに残してパスを表示する。
+Creates a git repository in a temporary directory for checking behavior on screen. It is made with `GitFixture` (`@kaiko/git/test-support`), which the tests use, and is kept rather than deleted, with its path printed.
 
 ```sh
 pnpm sample
 ```
 
-ブランチ `feature` が mainline（`origin/main`）に対して、次の変更を持つ。中身は `scripts/sample-repo.ts`。確かめたい種類の差分があれば、そこに足す。
+The branch `feature` has the following changes against the mainline (`origin/main`). The contents are in `scripts/sample-repo.ts`. If there is a kind of diff you want to check, add it there.
 
-- ファイル: 編集、追加、削除、中身の変わらない移動、変更を伴う移動、バイナリの変更と削除、モード変更、実行権限付きの追加、空ファイル、シンボリックリンク、3000行のファイル、生成ファイル（`linguist-generated`）、末尾の改行がなくなるファイル。
-- 行: ハイライトされる TypeScript と Python、行の中の一部だけの変更、折り返す長い行、タブ、日本語。
-- 履歴: 分岐のあとに進んだ mainline のマージ、まだコミットしていない編集、追跡していないファイル。
-- コメント: 双方の返信、未読のエージェントの返信、解決済みのスレッド、複数行のスレッド、Outdated のスレッド。リポジトリの中のデータベース（`.git/kaiko`）に入れるので、ふだん使っている Kaiko のデータには触れない。
+- Files: an edit, an addition, a deletion, a move without content changes, a move with changes, a binary change and deletion, a mode change, an addition with execute permission, an empty file, a symbolic link, a 3000-line file, a generated file (`linguist-generated`), a file that loses its trailing newline.
+- Lines: highlighted TypeScript and Python, a change to only part of a line, long lines that wrap, tabs, Japanese.
+- History: a merge of a mainline that advanced after the fork, uncommitted edits, untracked files.
+- Comments: replies from both sides, an unread agent reply, a resolved thread, a multi-line thread, an Outdated thread. They are put in the database inside the repository (`.git/kaiko`), so the data of the Kaiko you normally use is not touched.
 
-表示された手順のとおり、そのディレクトリで `kaiko`（ソースの `packages/cli/src/cli.ts`）を起動するか、Claude に `kaiko_open` をそのディレクトリを `cwd` にして呼ばせて開く。終わったら `rm -rf` で消す。
+As the printed instructions say, start `kaiko` (the source `packages/cli/src/cli.ts`) in that directory, or have Claude call `kaiko_open` with that directory as `cwd` to open it. When you are done, delete it with `rm -rf`.
 
-## Web UI とアプリサーバー
+## Web UI and app server
 
-作業ツリーで `pnpm dev` を動かしておく。出てきた URL を開けば、あとは保存するだけで反映される。
+Keep `pnpm dev` running in the working tree. Open the URL it prints; after that, saving is all it takes for changes to show.
 
 ```sh
 pnpm dev
 ```
 
-- Web UI（`packages/web`）は、アプリサーバーが Vite でソースから配信する（`--dev`）。保存すると開いている画面に HMR で反映される。
-- アプリサーバーなど（`packages/server` ほか）は、保存すると自動で起動し直す。起動し直すと URL（ポートとトークン）が変わるので、出し直された URL を開く。
+- The app server serves the Web UI (`packages/web`) from source with Vite (`--dev`). Saving reflects changes in the open page by HMR.
+- The app server and the rest (`packages/server` and others) restart automatically on save. A restart changes the URL (port and token), so open the newly printed URL.
 
-`--dev` なしでは、アプリサーバーはビルドした Web UI（`packages/web/dist`）を配信する。ソースのほうが新しければ、起動するときにビルドし直す。
+Without `--dev`, the app server serves the built Web UI (`packages/web/dist`). If the source is newer, it rebuilds on startup.
 
-## MCP サーバー
+## MCP server
 
-MCP サーバー（`packages/cli/src/cli.ts mcp`）は標準入出力で話すので、手で起動するだけでは試せない。
+The MCP server (`packages/cli/src/cli.ts mcp`) talks over standard input and output, so just starting it by hand is not enough to try it.
 
-- テスト: [packages/mcp/acceptance-test/mcp.test.ts](../packages/mcp/acceptance-test/mcp.test.ts) が MCP のクライアントからツールを呼ぶ。ツールを変えるときはここにテストを足して `pnpm vitest packages/mcp` で回す。MCP サーバーの中身は `packages/mcp`、`kaiko mcp` で標準入出力につなぐのは `packages/cli`。
-- 手で呼ぶ: MCP Inspector の画面からツールを呼べる。
+- Tests: [packages/mcp/acceptance-test/mcp.test.ts](../packages/mcp/acceptance-test/mcp.test.ts) calls the tools from an MCP client. When you change a tool, add a test here and run it with `pnpm vitest packages/mcp`. The MCP server itself is in `packages/mcp`; `packages/cli` connects it to standard input and output with `kaiko mcp`.
+- Calling by hand: you can call the tools from the MCP Inspector UI.
   ```sh
   npx @modelcontextprotocol/inspector node_modules/.bin/tsx packages/cli/src/cli.ts mcp
   ```
 
-`tsx watch` では動かせない。tsx は標準入力の改行で起動し直し、ログを標準出力に出すため、MCP の通信が壊れる。変更は MCP サーバーを起動し直して反映する。
+It cannot run under `tsx watch`. tsx restarts on a newline on standard input and writes logs to standard output, which breaks the MCP communication. To pick up changes, restart the MCP server.
 
-## Claude Code のプラグイン（`/kaiko`）
+## The Claude Code plugin (`/kaiko`)
 
-プラグイン（`packages/claude-plugin`）は、mod（`hooks/register.ts`）と、CLI を `kaiko mcp --dev` で起動する `.mcp.json` でできている。リポジトリの中のプラグインはソースを動かすので、いつも `--dev`（Web UI は Vite で配信）で起動する。公開するプラグインは、`pnpm build:packages` がバンドルとビルド済みの Web UI から別に組み立てる（[release.md](release.md)）。
+The plugin (`packages/claude-plugin`) consists of a mod (`hooks/register.ts`) and a `.mcp.json` that starts the CLI with `kaiko mcp --dev`. The plugin in the repository runs the source, so it always starts with `--dev` (the Web UI is served by Vite). The published plugin is assembled separately by `pnpm build:packages` from bundles and the built Web UI ([release.md](release.md)).
 
-プラグインのテストは `pnpm test:plugin`（`claude plugin test`）で回す。
+Run the plugin tests with `pnpm test:plugin` (`claude plugin test`).
 
-mod が `'claude-code'` から import する plugin API の型は、npm では公開されていない。Claude Code がプラグインをフォルダから読み込むたびに、`packages/claude-plugin/.claude-plugin/types/` に書き出す（git には入れない）。そのため、clone したばかりのワークツリーには型がない。一度 `/kaiko-dev attach` でプラグインを読み込むと書き出される。型がないあいだは、`pnpm check` の lint が2つのプラグイン（`packages/claude-plugin` と `packages/claude-plugin-dev`）で型エラーになる。CI にも型はないので、`check:lint` は環境変数 `CI` があるとき2つのプラグインを対象から外す。プラグインの lint と型チェックは手元でだけ行われる。
+The types of the plugin API that the mod imports from `'claude-code'` are not published on npm. Claude Code writes them to `packages/claude-plugin/.claude-plugin/types/` (not in git) each time it loads the plugin from a folder. So a freshly cloned worktree has no types. Loading the plugin once with `/kaiko-dev attach` writes them. While the types are missing, the lint in `pnpm check` fails with type errors in the two plugins (`packages/claude-plugin` and `packages/claude-plugin-dev`). CI has no types either, so `check:lint` leaves out the two plugins when the environment variable `CI` is set. Lint and type checking of the plugins happen only locally.
 
-## 作業ツリーの kaiko で動かす（`/kaiko-dev attach`）
+## Running the working tree's kaiko (`/kaiko-dev attach`)
 
-何もしなければ、セッションで動くのはインストールした `kaiko`（npm で公開した最新のリリース）。書いている Kaiko を試すときは、開発用のプラグイン `kaiko-dev`（`packages/claude-plugin-dev`）を使う。
+By default, what runs in a session is the installed `kaiko` (the latest release published on npm). To try the Kaiko you are writing, use the development plugin `kaiko-dev` (`packages/claude-plugin-dev`).
 
-- `/kaiko-dev attach`: 次のターンから、このセッションで動く `kaiko` を、セッションの作業ツリーの `packages/claude-plugin` に替える。mod も MCP サーバーも、その作業ツリーのソースで動く。そのあと `/kaiko` で Web UI を開く。
-- `/kaiko-dev detach`: インストールした `kaiko` に戻す。
-- `/kaiko-dev`: このセッションで、どの `kaiko` が動いているかを表示する。
+- `/kaiko-dev attach`: from the next turn, replaces the `kaiko` running in this session with the `packages/claude-plugin` of the session's working tree. Both the mod and the MCP server run from that working tree's source. Then open the Web UI with `/kaiko`.
+- `/kaiko-dev detach`: switches back to the installed `kaiko`.
+- `/kaiko-dev`: shows which `kaiko` is running in this session.
 
-切り替えたあと、保存した変更がどう反映されるかは、上の「1つの作業の流れ」のとおり。
+After switching, saved changes take effect as described in "The flow of one task" above.
 
-しくみ: `/kaiko-dev attach` は、作業ツリーの `packages/claude-plugin` へのリンクを、セッションの mods フォルダ（`~/.claude/dev-mods/<セッション ID>/kaiko`）に置く。Claude Code は、mod 作成用のスキル（plugin-authoring）が読み込まれたセッションでこのフォルダを監視し、中のプラグインをそのセッションのプラグインとして読み込む。同じ名前のインストール済みのプラグインは置き換えられる。そのため `/kaiko-dev attach` は、スキルも読み込む（本文は会話に入らない）。許可モードが auto や bypass でなければ、最初の1回、mod を有効にするかを聞かれる。
+How it works: `/kaiko-dev attach` puts a link to the working tree's `packages/claude-plugin` in the session's mods folder (`~/.claude/dev-mods/<session ID>/kaiko`). In a session where the skill for making mods (plugin-authoring) is loaded, Claude Code watches this folder and loads the plugins in it as that session's plugins. An installed plugin with the same name is replaced. That is why `/kaiko-dev attach` also loads the skill (its body does not enter the conversation). Unless the permission mode is auto or bypass, you are asked the first time whether to enable the mod.
 
-`kaiko-dev` の mod は、リンクを置くだけで Kaiko のコードを持たないので、どのチェックアウトから読まれてもよい。この仕組みが使えないときは、作業ツリーでターミナルのセッションを `claude --plugin-dir ./packages/claude-plugin` で始めても同じことになる。
+The `kaiko-dev` mod only puts a link and holds none of Kaiko's code, so it can be loaded from any checkout. When this mechanism is not available, starting a terminal session in the working tree with `claude --plugin-dir ./packages/claude-plugin` does the same.
 
-**そのブランチのコードを実行する**ので、自分で書いているブランチでだけ使う。他の人の変更は、ワークツリーにチェックアウトして、インストールした `kaiko` の `/kaiko` で見る。`kaiko-dev` は、リポジトリの設定では有効にしない。使う人が自分で入れる。
+It **runs the code of that branch**, so use it only on branches you are writing yourself. To look at someone else's changes, check them out in a worktree and view them with `/kaiko` of the installed `kaiko`. `kaiko-dev` is not enabled in the repository's settings. Each person installs it themselves.

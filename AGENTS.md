@@ -14,9 +14,9 @@ Write all of the project's natural language in English. This covers:
 
 This is about what goes into the repository and onto GitHub. Talk with the developer in whatever language they use.
 
-Text that is Japanese on purpose stays as it is, such as test fixtures that check how non-ASCII text is handled.
+Text that is Japanese on purpose stays as it is: test fixtures that check how non-ASCII text is handled, the Japanese sample content that `scripts/sample-repo.ts` writes, and `README.ja.md`, the Japanese translation of `README.md`. When you change `README.md`, change `README.ja.md` to match.
 
-Some documents and open issues are still in Japanese ([#93](https://github.com/ikenox/kaiko/issues/93) tracks translating them). When you change one of them without translating it, keep the change in the document's current language so that one document does not mix two languages. Anything new is written in English.
+Some older open issues are still in Japanese. Anything new on GitHub is written in English.
 
 ## Where to read next
 

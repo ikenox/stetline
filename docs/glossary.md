@@ -1,21 +1,21 @@
-# 用語
+# Glossary
 
-| 用語                  | 意味                                                                                                                                                |
-| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 変更行                | diff 上の追加行（`+`）または削除行（`-`）。チェック対象はこれだけ                                                                                   |
-| 文脈行                | 変更のない行（` `）                                                                                                                                 |
-| ハンク                | `@@ -a,b +c,d @@` で始まる diff の単位                                                                                                              |
-| 表示 diff             | ペインに表示中の diff。古い側の状態 O と新しい側の状態 T の差分                                                                                     |
-| 状態                  | コミット、または作業ツリーのスナップショット。追跡グラフの頂点                                                                                      |
-| base                  | 表示 diff の基準になるコミット。開くときに名前で指定し、省略時は mainline                                                                           |
-| target                | レビューするもの。作業ツリー（未コミットの変更を含む）か、ブランチ（ローカルかリモート追跡。先端のコミットまで）。省略時はカレントの作業ツリー      |
-| 作業スペース          | 対象の付属物（コメントなど）を分ける単位。ブランチ（ref の完全な名前）。detached HEAD の作業ツリーなら、その作業ツリー                              |
-| mainline              | base の既定値。git の設定 `kaiko.mainline`、なければ `refs/remotes/origin/HEAD`                                                                     |
-| 対象のコミット        | target のコミットのうち、base から分かれた後のもの（`merge-base(base, H)..H`。H は、作業ツリーなら HEAD、ブランチなら先端）                         |
-| base 側ノード         | 対象のコミットの親のうちそれらに含まれないもの、および O。base から辿れる                                                                           |
-| スナップショット      | 作業ツリーのある時点の内容を git の tree オブジェクトにしたもの（[line-identity.md](../packages/lineage/docs/line-identity.md) のスナップショット） |
-| 追跡グラフ            | 状態を頂点、「親 → 子」の diff を辺とするグラフ（[line-identity.md](../packages/lineage/docs/line-identity.md) の追跡グラフ）                       |
-| 行の誕生              | ある行が追跡グラフ上で最初に現れた状態と、そこでのパス・行番号。行の同一性そのもの                                                                  |
-| レビューキー          | チェック状態を保存するキー。`(符号, 行の誕生)`（[line-identity.md](../packages/lineage/docs/line-identity.md) のレビューキー）                      |
-| 追跡できない行        | 行の誕生を決められない行。チェックできない（REQ-APP-UNTRACKABLE）                                                                                   |
-| 1番目の親 / 2番目の親 | マージコミットの親。1番目はマージを実行したブランチの先端、2番目は取り込んだブランチの先端                                                          |
+| Term                         | Meaning                                                                                                                                                                      |
+| ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Changed line                 | An added line (`+`) or a removed line (`-`) in a diff. Only these are checked                                                                                                |
+| Context line                 | An unchanged line (` `)                                                                                                                                                      |
+| Hunk                         | A unit of a diff that starts with `@@ -a,b +c,d @@`                                                                                                                          |
+| Displayed diff               | The diff shown in the pane: the difference between the old-side state O and the new-side state T                                                                             |
+| State                        | A commit, or a snapshot of the working tree. A vertex of the tracking graph                                                                                                  |
+| base                         | The commit the displayed diff is taken against. Named when the review is opened; the mainline when omitted                                                                   |
+| target                       | What is reviewed: a working tree (uncommitted changes included) or a branch (local or remote-tracking, up to its tip commit). The current working tree when omitted          |
+| Workspace                    | The unit that keeps a target's attachments (comments and so on) apart: a branch (the full name of its ref), or, for a working tree on a detached HEAD, that working tree     |
+| mainline                     | The default base: the git config `kaiko.mainline`, or `refs/remotes/origin/HEAD` when it is not set                                                                          |
+| Target commits               | The target's commits made after it forked from base (`merge-base(base, H)..H`, where H is HEAD for a working tree and the tip for a branch)                                  |
+| Base-side nodes              | The parents of the target commits that are not among them, and O. They are reachable from base                                                                               |
+| Snapshot                     | The contents of the working tree at some moment, made into a git tree object (the snapshot in [line-identity.md](../packages/lineage/docs/line-identity.md))                 |
+| Tracking graph               | The graph whose vertices are states and whose edges are the diffs from parent to child (the tracking graph in [line-identity.md](../packages/lineage/docs/line-identity.md)) |
+| Birth of a line              | The state where a line first appears in the tracking graph, with its path and line number there. It is the identity of the line itself                                       |
+| Review key                   | The key the checked state is stored under: `(sign, birth of the line)` (the review key in [line-identity.md](../packages/lineage/docs/line-identity.md))                     |
+| Untrackable line             | A line whose birth cannot be determined. It cannot be checked (REQ-APP-UNTRACKABLE)                                                                                          |
+| First parent / second parent | The parents of a merge commit. The first is the tip of the branch the merge was run on; the second is the tip of the branch merged in                                        |
