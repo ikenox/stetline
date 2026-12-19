@@ -61,6 +61,11 @@ export interface ReviewStore {
   /** Deletes a comment and its replies. */
   deleteComment(workspace: string, id: string): Promise<void>;
   /**
+   * Records that the reviewer's reply to a comment written at `at` was sent
+   * (REQ-APP-COMMENT-PENDING). A comment or a reply that is not there is ignored.
+   */
+  markReplySent(workspace: string, id: string, at: number): Promise<void>;
+  /**
    * Deletes the replies of `author` to a comment written at `at`. A comment or a reply that is not
    * there is ignored.
    */

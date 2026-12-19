@@ -44,6 +44,7 @@ describe('createComment', () => {
       anchors: ['c1', 'd2', 'a2'],
       body: 'why?',
       resolved: false,
+      pending: false,
       replies: [],
       readUpTo: 0,
       origin: {

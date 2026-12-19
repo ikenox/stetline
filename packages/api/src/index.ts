@@ -79,6 +79,8 @@ export type Reply = {
   readonly body: string;
   /** Milliseconds since the epoch. */
   readonly at: number;
+  /** Whether the reviewer's reply is kept to send later (REQ-APP-COMMENT-PENDING). */
+  readonly pending?: boolean;
 };
 
 /** A comment and its replies: a thread. */
@@ -86,6 +88,8 @@ export type Comment = {
   readonly id: string;
   readonly body: string;
   readonly resolved: boolean;
+  /** Whether it is kept to send later (REQ-APP-COMMENT-PENDING). */
+  readonly pending: boolean;
   readonly replies: readonly Reply[];
   /** Whether the agent replied after what the reviewer has read (REQ-APP-COMMENT-READ). */
   readonly unread: boolean;
@@ -224,17 +228,39 @@ export const contract = {
     ),
   },
   comments: {
+    /** Adds a comment, sent to the agent at once or, with `pending`, kept to send later. */
     add: onRows
       .input(
-        z.object({ revisions, file: index, first: index, last: index, body: z.string().min(1) }),
+        z.object({
+          revisions,
+          file: index,
+          first: index,
+          last: index,
+          body: z.string().min(1),
+          pending: z.boolean().optional(),
+        }),
       )
       .output(review),
     /**
-     * Adds a reply of the reviewer's, which is sent to the agent, and reads the agent's replies up to
-     * `readUpTo`.
+     * Adds a reply of the reviewer's, which is sent to the agent or, with `pending`, kept to send
+     * later, and reads the agent's replies up to `readUpTo`.
      */
     reply: onComment
-      .input(z.object({ id: z.string(), body: z.string().min(1), readUpTo }))
+      .input(
+        z.object({
+          id: z.string(),
+          body: z.string().min(1),
+          readUpTo,
+          pending: z.boolean().optional(),
+        }),
+      )
+      .output(review),
+    /**
+     * Sends what is pending (REQ-APP-COMMENT-PENDING): everything, a thread's (`id`), or a thread's
+     * up to its reply written at `at`.
+     */
+    send: onComment
+      .input(z.object({ id: z.string().optional(), at: z.number().int().nonnegative().optional() }))
       .output(review),
     /** Resolves a comment or opens it again; resolving it reads the agent's replies up to `readUpTo`. */
     resolve: onComment

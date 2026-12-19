@@ -155,9 +155,16 @@ export class ReviewSession {
 
   /**
    * Adds a comment on rows `first ..= last` of a file (REQ-APP-COMMENT-RANGE) and sends it at once
-   * (REQ-APP-COMMENT-SEND). Returns its ID.
+   * (REQ-APP-COMMENT-SEND), or keeps it to send later when `pending` (REQ-APP-COMMENT-PENDING).
+   * Returns its ID.
    */
-  async addComment(fileIndex: number, first: number, last: number, body: string): Promise<string> {
+  async addComment(
+    fileIndex: number,
+    first: number,
+    last: number,
+    body: string,
+    pending = false,
+  ): Promise<string> {
     const now = await this.#deps.clock.now();
     // Unique across the sessions that write to one workspace, even at the same time.
     const id = `${now.toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
@@ -168,23 +175,29 @@ export class ReviewSession {
       last,
       body,
       state: this.#loaded.ends.new,
+      pending,
     });
     this.#comments = [...this.#comments, comment];
     await this.#deps.store.saveComment(this.#loaded.workspace, comment, now);
-    await this.#deps.feedback.send(formatComment(comment, this.#elsewhere));
+    if (!pending) {
+      await this.#deps.feedback.send(formatComment(comment, this.#elsewhere));
+    }
     return id;
   }
 
   /**
-   * Adds a reply to a comment of the workspace (REQ-APP-COMMENT-THREAD). The reviewer's replies are sent to the agent; the agent's are not.
-   * Neither resolves the comment. The reviewer's reply reads the agent's replies up to `readUpTo`,
-   * those the Web UI showed with the comment (REQ-APP-COMMENT-READ).
+   * Adds a reply to a comment of the workspace (REQ-APP-COMMENT-THREAD). The reviewer's replies are
+   * sent to the agent, after the comment when it is still pending, or kept to send later when
+   * `pending` (REQ-APP-COMMENT-PENDING); the agent's are not. Neither resolves the comment. The
+   * reviewer's reply reads the agent's replies up to `readUpTo`, those the Web UI showed with the
+   * comment (REQ-APP-COMMENT-READ).
    */
   async reply(
     id: string,
     author: ReplyAuthor,
     body: string,
     readUpTo: number | null = null,
+    pending = false,
   ): Promise<void> {
     const comment = (await this.#deps.store.comments(this.#loaded.workspace)).find(
       (candidate) => candidate.id === id,
@@ -193,15 +206,69 @@ export class ReviewSession {
       throw new CommentNotFoundError(`there is no comment ${id} in ${this.#loaded.workspace}`);
     }
     const now = await this.#deps.clock.now();
-    const reply: Reply = { author, body, at: now };
+    const kept = author === 'user' && pending;
+    const reply: Reply = kept
+      ? { author, body, at: now, pending: true }
+      : { author, body, at: now };
     await this.#deps.store.addReply(this.#loaded.workspace, id, reply, now);
     if (readUpTo !== null) {
       await this.#read([{ id, upTo: readUpTo }], now);
     }
-    this.#comments = await commentsOf(this.#deps, this.#loaded);
-    if (author === 'user') {
+    if (author === 'user' && !kept) {
+      // Nothing arrives before what it continues: what of the thread is pending goes first.
+      await this.#sendThread(comment, now);
       await this.#deps.feedback.send(formatReply(comment, reply, this.#elsewhere));
     }
+    this.#comments = await commentsOf(this.#deps, this.#loaded);
+  }
+
+  /**
+   * REQ-APP-COMMENT-PENDING: sends what is pending, in the order it was written: everything, a
+   * thread's pending comment and replies (`id`), or a thread's pending comment and replies up to
+   * the reply written at `at`, so that nothing arrives before what it continues. Returns how many
+   * messages were sent.
+   */
+  async sendPending(target?: { readonly id: string; readonly at?: number }): Promise<number> {
+    const comments = await this.#deps.store.comments(this.#loaded.workspace);
+    if (target !== undefined && !comments.some((comment) => comment.id === target.id)) {
+      throw new CommentNotFoundError(
+        `there is no comment ${target.id} in ${this.#loaded.workspace}`,
+      );
+    }
+    let sent = 0;
+    for (const comment of comments) {
+      if (target === undefined || comment.id === target.id) {
+        sent += await this.#sendThread(comment, target?.at ?? Infinity);
+      }
+    }
+    this.#comments = await commentsOf(this.#deps, this.#loaded);
+    return sent;
+  }
+
+  /**
+   * Sends what of a thread is pending, its comment and then its replies written up to `upTo`, and
+   * records them as sent. Returns how many messages were sent.
+   */
+  async #sendThread(comment: Comment, upTo: number): Promise<number> {
+    let sent = 0;
+    if (comment.pending) {
+      const now = await this.#deps.clock.now();
+      await this.#deps.store.saveComment(
+        this.#loaded.workspace,
+        { ...comment, pending: false },
+        now,
+      );
+      await this.#deps.feedback.send(formatComment(comment, this.#elsewhere));
+      sent++;
+    }
+    for (const reply of comment.replies) {
+      if (reply.pending === true && reply.at <= upTo) {
+        await this.#deps.store.markReplySent(this.#loaded.workspace, comment.id, reply.at);
+        await this.#deps.feedback.send(formatReply(comment, reply, this.#elsewhere));
+        sent++;
+      }
+    }
+    return sent;
   }
 
   /**

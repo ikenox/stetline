@@ -18,6 +18,7 @@ const comment = (id: string, body = 'b'): Comment => ({
   anchors: ['x'],
   body,
   resolved: false,
+  pending: false,
   replies: [],
   readUpTo: 0,
   origin: { path: 'a.ts', oldLines: null, newLines: [1, 1], excerpt: [], state: 's' },
@@ -52,6 +53,19 @@ describe('comments', () => {
     await store.deleteComment('/w', '1');
     expect((await store.comments('/w')).map((c) => c.id)).toEqual(['2']);
     expect((await store.comments('/other')).map((c) => c.id)).toEqual(['3']);
+  });
+
+  test('keeps a pending comment and reply as pending, and records them as sent', async () => {
+    await store.saveComment('/w', { ...comment('1'), pending: true }, 1);
+    await store.addReply('/w', '1', { author: 'user', body: 'r', at: 10, pending: true }, 10);
+    expect(await store.comments('/w')).toMatchObject([
+      { id: '1', pending: true, replies: [{ body: 'r', pending: true }] },
+    ]);
+    await store.saveComment('/w', { ...comment('1'), pending: false }, 2);
+    await store.markReplySent('/w', '1', 10);
+    const [sent] = await store.comments('/w');
+    expect(sent?.pending).toBe(false);
+    expect(sent?.replies).toEqual([{ author: 'user', body: 'r', at: 10 }]);
   });
 
   test('deletes a reply by its author and when it was written, leaving the others', async () => {
