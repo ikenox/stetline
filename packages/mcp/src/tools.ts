@@ -35,6 +35,12 @@ export const OPEN = {
           'What to diff against: a branch, tag or commit, named as git names revisions. Defaults to the mainline.',
         ),
       open_browser: z.boolean().optional().describe('Also open the URL in the default browser.'),
+      embedded: z
+        .boolean()
+        .optional()
+        .describe(
+          'Return the URL for a browser embedded in an app, such as a pane of an editor or an agent app, which opens new tabs inside it: the Web UI then opens its links in the default browser.',
+        ),
     },
   },
 } as const;

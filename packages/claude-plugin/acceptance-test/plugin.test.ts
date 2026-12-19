@@ -108,6 +108,10 @@ test('REQ-PLUGIN-OPEN: /kaiko opens the Web UI in the browser pane', async ($, o
   const result = await runKaiko($);
   expect(seen.opened).toEqual([URL]);
   expect(JSON.stringify(result)).toContain(URL);
+  // The URL for a browser embedded in an app, whose links open in the default browser.
+  expect(seen.calls.filter((call) => call.tool === 'kaiko_open')).toEqual([
+    { tool: 'kaiko_open', args: { cwd: '/repo', embedded: true } },
+  ]);
 });
 
 test('REQ-PLUGIN-OPEN: without the browser pane, /kaiko has the server open the default browser', async ($, on) => {
@@ -150,8 +154,11 @@ test('REQ-PLUGIN-OPEN: /kaiko passes the base and the target it was given to kai
   await runKaiko($, '--base origin/main --branch=origin/feature');
   await runKaiko($, '--worktree "../my tree"');
   expect(seen.calls.filter((call) => call.tool === 'kaiko_open')).toEqual([
-    { tool: 'kaiko_open', args: { cwd: '/repo', base: 'origin/main', branch: 'origin/feature' } },
-    { tool: 'kaiko_open', args: { cwd: '/repo', worktree: '../my tree' } },
+    {
+      tool: 'kaiko_open',
+      args: { cwd: '/repo', base: 'origin/main', branch: 'origin/feature', embedded: true },
+    },
+    { tool: 'kaiko_open', args: { cwd: '/repo', worktree: '../my tree', embedded: true } },
   ]);
 });
 
@@ -169,7 +176,10 @@ test('REQ-PLUGIN-WORKTREE: /kaiko shows the working tree the session works in', 
   const seen = engine(on, { browserPane: true, cwd: worktree });
   await start($);
   await runKaiko($);
-  expect(seen.calls).toContainEqual({ tool: 'kaiko_open', args: { cwd: worktree } });
+  expect(seen.calls).toContainEqual({
+    tool: 'kaiko_open',
+    args: { cwd: worktree, embedded: true },
+  });
 });
 
 test('REQ-PLUGIN-SUBMIT: each piece of feedback is sent to the session as a prompt', async ($, on) => {

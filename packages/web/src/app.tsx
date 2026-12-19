@@ -49,6 +49,15 @@ export const titleOf = (review: Review | undefined): string => {
 };
 
 /**
+ * Whether the page was opened in a browser embedded in an app, as the URL it was opened with says
+ * (the app server's `embeddedUrl`): such a browser opens new tabs inside it, over the review, so
+ * links open in the default browser instead (REQ-WEB-LINK). Which browser shows the page is never
+ * guessed.
+ */
+const opensLinksOutside =
+  new URLSearchParams(window.location.search).get('links') === 'default-browser';
+
+/**
  * What the pull request is looked up by (REQ-WEB-PULL-REQUEST): the target's branch and the base,
  * so that it is looked up again only when one of them is another.
  */
@@ -307,11 +316,15 @@ export const App = () => {
   };
 
   /**
-   * Opens a page outside Kaiko in the user's default browser, whatever browser shows the Web UI
-   * (REQ-WEB-LINK): the app server opens it, as a page cannot open another browser. A failure is
-   * shown, as following the link did nothing.
+   * Opens a page outside Kaiko (REQ-WEB-LINK): in a new tab or, in a browser embedded in an app, in
+   * the user's default browser. The app server opens that one, as a page cannot open another
+   * browser; a failure is shown, as following the link did nothing.
    */
   const openLink = async (url: string): Promise<void> => {
+    if (!opensLinksOutside) {
+      window.open(url, '_blank', 'noopener,noreferrer');
+      return;
+    }
     const result = await api.browser.open({ url });
     if (!result.isSuccess) {
       fail(result);

@@ -79,6 +79,22 @@ const toolbarBottom = (): Promise<number> =>
     .locator('header.toolbar')
     .evaluate((element) => Math.round(element.getBoundingClientRect().bottom));
 
+/**
+ * Records the tabs the page opens, rather than loading them: each as its URL, target and features
+ * (REQ-WEB-LINK).
+ */
+const recordTabs = async (): Promise<() => Promise<string | null>> => {
+  await page.evaluate(() => {
+    const tabs: string[] = [];
+    window.open = (...args: (string | URL | undefined)[]) => {
+      tabs.push(args.map(String).join(' '));
+      document.body.dataset['tabs'] = tabs.join('\n');
+      return null;
+    };
+  });
+  return () => page.locator('body').getAttribute('data-tabs');
+};
+
 /** Opens a file that collapsed once all of it was reviewed (REQ-WEB-FILE-COLLAPSE). */
 const expand = (path: string) =>
   page
@@ -666,19 +682,25 @@ describe('Web UI', { timeout: 30_000 }, () => {
     await expect(link.getAttribute('href')).resolves.toBe(pullRequest.url);
     await expect(link.getAttribute('title')).resolves.toBe('Add b.ts (open)');
     expect(asked).toEqual(['feature..main']);
-    // Opened in the default browser, not in the page.
+    // In a new tab; in a browser embedded in an app, in the default browser instead.
+    const tabs = await recordTabs();
+    await link.click();
+    await expect.poll(tabs).toBe(`${pullRequest.url} _blank noopener,noreferrer`);
+    await page.goto(server.embeddedUrl);
     const shown = page.url();
     await link.click();
     await expect.poll(() => opened).toEqual([pullRequest.url]);
     expect(page.url()).toBe(shown);
     expect(page.context().pages()).toHaveLength(1);
+    expect(opened).toEqual([pullRequest.url]);
 
     // A base that is not a branch has none, nor one that cannot be looked up.
     await server.open({ base: 'HEAD~1', target: { kind: 'worktree' } });
     await expect.poll(() => page.getByLabel('Base').textContent()).toBe('HEAD~1');
     await expect.poll(() => link.count()).toBe(0);
     await server.open({ base: 'other', target: { kind: 'worktree' } });
-    await expect.poll(() => asked).toEqual(['feature..main', 'feature..other']);
+    // Looked up again for the page opened anew at the embedded URL.
+    await expect.poll(() => asked).toEqual(['feature..main', 'feature..main', 'feature..other']);
     await expect.poll(() => page.getByLabel('Base').textContent()).toBe('other');
     await expect(link.count()).resolves.toBe(0);
   });
@@ -700,7 +722,7 @@ describe('Web UI', { timeout: 30_000 }, () => {
       },
     });
     page = await browser.newPage();
-    await page.goto(server.url);
+    await page.goto(server.embeddedUrl);
     const shown = page.url();
     await page.getByRole('link', { name: 'Pull request #12, open' }).click();
     await page.locator('.error').waitFor();
@@ -848,12 +870,19 @@ describe('Web UI', { timeout: 30_000 }, () => {
     expect(await server.reply(id, 'See [the docs](https://example.com/docs).')).toBe(true);
     const link = thread.locator('.message.agent .markdown a', { hasText: 'the docs' });
     await expect(link.getAttribute('href')).resolves.toBe('https://example.com/docs');
-    // Opened in the default browser, not in the page.
-    const shown = page.url();
+    // In a new tab, as the page was not opened in a browser embedded in an app.
+    const tabs = await recordTabs();
     await link.click();
+    await expect.poll(tabs).toBe('https://example.com/docs _blank noopener,noreferrer');
+    expect(opened).toEqual([]);
+    // In one, in the default browser.
+    await page.goto(server.embeddedUrl);
+    await openComments();
+    await page
+      .getByRole('group', { name: 'Comment thread' })
+      .locator('.message.agent .markdown a')
+      .click();
     await expect.poll(() => opened).toEqual(['https://example.com/docs']);
-    expect(page.url()).toBe(shown);
-    expect(page.context().pages()).toHaveLength(1);
   });
 
   test('REQ-WEB-COMMENT-RESOLVE: takes a resolved thread out of the diff, to the comment list, where it is unresolved', async () => {

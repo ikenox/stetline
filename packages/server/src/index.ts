@@ -24,6 +24,12 @@ export type { PullRequest, PullRequests, TargetSpec } from '@kaiko/application';
 export type KaikoServer = {
   /** The Web UI's URL, including the per-launch token. */
   readonly url: string;
+  /**
+   * The Web UI's URL for a browser embedded in an app, such as the Claude desktop app's browser
+   * pane, which opens new tabs inside it: the page opens its links in the default browser
+   * (REQ-WEB-LINK).
+   */
+  readonly embeddedUrl: string;
   /** Feedback sent from the Web UI, waiting for an adapter or an agent. */
   readonly feedback: FeedbackQueue;
   /**
@@ -211,6 +217,8 @@ export const startServer = async (options: ServerOptions): Promise<KaikoServer> 
   }
   return {
     url: `http://${host}/${token}/`,
+    // Read by the Web UI (packages/web/src/app.tsx, `opensLinksOutside`).
+    embeddedUrl: `http://${host}/${token}/?links=default-browser`,
     feedback,
     reply: api.reply,
     open: api.open,
