@@ -211,7 +211,24 @@ const noLinesNotice = (file: FileSummary): string =>
     ? 'Binary file not shown.'
     : file.status === 'renamed'
       ? 'File renamed without changes.'
-      : 'No changed lines.';
+      : file.modeChange !== null
+        ? 'Only the file mode changed.'
+        : 'No changed lines.';
+
+/** A file's mode before and after, when it changed (REQ-WEB-MODE). */
+const ModeChange = (props: { readonly file: FileSummary }) => (
+  <Show when={props.file.modeChange}>
+    {(mode) => (
+      <span
+        class="mode-change"
+        aria-label={`File mode changed from ${mode().old} to ${mode().new}`}
+        title={`File mode changed from ${mode().old} to ${mode().new}`}
+      >
+        {mode().old} → {mode().new}
+      </span>
+    )}
+  </Show>
+);
 
 /** Marks a generated file (REQ-WEB-GENERATED). */
 export const Generated = (props: { readonly file: FileSummary }) => (
@@ -272,6 +289,7 @@ export const DiffView = (props: Props) => {
     onReply: (id, body) => props.onReply(id, body),
     onResolve: (id, resolved) => props.onResolve(id, resolved),
     onDelete: (id) => props.onDelete(id),
+    onDeleteReply: (id, at) => props.onDeleteReply(id, at),
     watchRead: (element, comment) => props.watchRead(element, comment),
   };
   /** The hunk header or the row under the pointer. */
@@ -384,6 +402,7 @@ export const DiffView = (props: Props) => {
           <FilePath file={props.file} />
         </span>
         <Generated file={props.file} />
+        <ModeChange file={props.file} />
         <LineStat additions={props.file.additions} deletions={props.file.deletions} />
         <Unresolved count={unresolved()} />
       </h2>
@@ -522,6 +541,7 @@ export const DiffView = (props: Props) => {
                               <Composer
                                 label="Comment"
                                 action="Comment"
+                                placeholder="Leave a comment"
                                 onSend={props.onCommentAdd}
                                 onCancel={props.onCommentCancel}
                               />

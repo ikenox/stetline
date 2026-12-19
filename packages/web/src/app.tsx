@@ -422,6 +422,7 @@ export const App = () => {
     onResolve: (id, resolved) =>
       void run(() => api.comments.resolve({ id, resolved, readUpTo: shownUpTo(id) })),
     onDelete: (id) => void run(() => api.comments.delete({ id })),
+    onDeleteReply: (id, at) => void run(() => api.comments.deleteReply({ id, at })),
     watchRead: readTracker.watch,
   };
 
@@ -530,7 +531,7 @@ export const App = () => {
     }
   };
 
-  /** Loads the target again (REQ-WEB-REFRESH). */
+  /** Loads the target again, once it is outdated (REQ-WEB-OUTDATED). */
   const refresh = () => void run(() => api.review.refresh(), { reload: true });
 
   const startOrExtendComment = (file: number, row: number, shift: boolean) => {
@@ -615,16 +616,6 @@ export const App = () => {
             </Show>
           </button>
         </div>
-        <strong class="brand">Kaiko</strong>
-        <button
-          type="button"
-          class="refresh"
-          aria-label="Refresh"
-          title="Refresh"
-          onClick={refresh}
-        >
-          ↻
-        </button>
         {/* The working tree or a branch moved since the diff was loaded: say so, and leave when to
             reload to the reviewer, so that what they are reading does not move under them
             (REQ-WEB-OUTDATED). */}

@@ -21,6 +21,9 @@ export type Hunk = {
 
 export type FileStatus = 'added' | 'deleted' | 'modified' | 'renamed';
 
+/** A file's mode before and after, e.g. `100644` and `100755`, when the diff changes it. */
+export type ModeChange = { readonly old: string; readonly new: string };
+
 export type FileDiff = {
   /** Path in the old state; `null` for an added file. */
   readonly oldPath: string | null;
@@ -28,6 +31,8 @@ export type FileDiff = {
   readonly newPath: string | null;
   readonly status: FileStatus;
   readonly binary: boolean;
+  /** The change of the file's mode, or `null` when it keeps its mode (or is added or deleted). */
+  readonly modeChange: ModeChange | null;
   readonly hunks: readonly Hunk[];
 };
 
@@ -70,6 +75,8 @@ const parseFile = (lines: readonly string[], start: number): { file: FileDiff; n
   let isNew = false;
   let isDeleted = false;
   let binary = false;
+  let oldMode: string | undefined;
+  let newMode: string | undefined;
   let index = start + 1;
 
   for (; index < lines.length; index++) {
@@ -81,6 +88,10 @@ const parseFile = (lines: readonly string[], start: number): { file: FileDiff; n
       isNew = true;
     } else if (line.startsWith('deleted file mode ')) {
       isDeleted = true;
+    } else if (line.startsWith('old mode ')) {
+      oldMode = line.slice('old mode '.length);
+    } else if (line.startsWith('new mode ')) {
+      newMode = line.slice('new mode '.length);
     } else if (line.startsWith('rename from ')) {
       renameFrom = unquote(line.slice('rename from '.length));
     } else if (line.startsWith('rename to ')) {
@@ -118,7 +129,15 @@ const parseFile = (lines: readonly string[], start: number): { file: FileDiff; n
         ? 'renamed'
         : 'modified';
   return {
-    file: { oldPath: resolvedOld, newPath: resolvedNew, status, binary, hunks },
+    file: {
+      oldPath: resolvedOld,
+      newPath: resolvedNew,
+      status,
+      binary,
+      modeChange:
+        oldMode === undefined || newMode === undefined ? null : { old: oldMode, new: newMode },
+      hunks,
+    },
     next: index,
   };
 };

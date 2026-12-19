@@ -45,6 +45,7 @@ const toSummary = (session: ReviewSession, file: DisplayedFile, index: number): 
   newPath: file.newPath,
   status: file.status,
   binary: file.binary,
+  modeChange: file.modeChange,
   generated: session.generated(index),
   rowCount: file.rows.length,
   additions: file.rows.filter((row) => row.kind === 'add').length,
@@ -394,6 +395,9 @@ export const createReviewApi = (
       ),
       delete: os.comments.delete.handler(async ({ input, errors }) =>
         onComment(errors, (reviewing) => reviewing.deleteComment(input.id)),
+      ),
+      deleteReply: os.comments.deleteReply.handler(async ({ input, errors }) =>
+        onComment(errors, (reviewing) => reviewing.deleteReply(input.id, input.at)),
       ),
       read: os.comments.read.handler(async ({ input, errors }) => {
         const reviewing = await loading(errors, loaded);

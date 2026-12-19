@@ -258,6 +258,15 @@ export class ReviewSession {
     await this.#deps.store.deleteComment(this.#loaded.workspace, id);
   }
 
+  /** REQ-APP-COMMENT-DELETE: deletes a reply to a comment, by when it was written. */
+  async deleteReply(id: string, at: number): Promise<void> {
+    if (!this.#comments.some((comment) => comment.id === id)) {
+      throw new CommentNotFoundError(`there is no comment ${id} in ${this.#loaded.workspace}`);
+    }
+    await this.#deps.store.deleteReply(this.#loaded.workspace, id, at);
+    this.#comments = await commentsOf(this.#deps, this.#loaded);
+  }
+
   /**
    * Whether loading the target again would show something else: whether what it was loaded from
    * moved since (`targetMoved`). Writes and records nothing (REQ-APP-OBSERVE).

@@ -25,6 +25,7 @@ describe('parseUnifiedDiff', () => {
         newPath: 'src/a.ts',
         status: 'modified',
         binary: false,
+        modeChange: null,
         hunks: [
           {
             oldStart: 1,
@@ -106,7 +107,14 @@ describe('parseUnifiedDiff', () => {
       join('diff --git a/empty b/empty', 'new file mode 100644', 'index 0000000..e69de29'),
     );
     expect(files).toEqual([
-      { oldPath: null, newPath: 'empty', status: 'added', binary: false, hunks: [] },
+      {
+        oldPath: null,
+        newPath: 'empty',
+        status: 'added',
+        binary: false,
+        modeChange: null,
+        hunks: [],
+      },
     ]);
   });
 
@@ -146,7 +154,14 @@ describe('parseUnifiedDiff', () => {
       join('diff --git a/run.sh b/run.sh', 'old mode 100644', 'new mode 100755'),
     );
     expect(files).toEqual([
-      { oldPath: 'run.sh', newPath: 'run.sh', status: 'modified', binary: false, hunks: [] },
+      {
+        oldPath: 'run.sh',
+        newPath: 'run.sh',
+        status: 'modified',
+        binary: false,
+        modeChange: { old: '100644', new: '100755' },
+        hunks: [],
+      },
     ]);
   });
 

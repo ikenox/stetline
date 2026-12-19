@@ -24,6 +24,7 @@ const makeFile = (path: string, rows: Row[]): DisplayedFile => ({
   path,
   status: 'modified',
   binary: false,
+  modeChange: null,
   hunks: [{ oldStart: 1, newStart: 1, section: '', firstRow: 0, rowCount: rows.length }],
   rows,
 });

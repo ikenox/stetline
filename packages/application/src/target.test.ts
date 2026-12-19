@@ -21,6 +21,7 @@ const addLine: FileDiff = {
   newPath: 'a.txt',
   status: 'modified',
   binary: false,
+  modeChange: null,
   hunks: [
     {
       oldStart: 0,

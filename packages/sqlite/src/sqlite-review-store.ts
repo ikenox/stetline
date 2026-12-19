@@ -280,6 +280,16 @@ export class SqliteReviewStore implements ReviewStore {
     return Promise.resolve();
   }
 
+  deleteReply(workspace: string, id: string, at: number): Promise<void> {
+    this.#db
+      .prepare(
+        `DELETE FROM workspace_comment_replies
+          WHERE workspace = ? AND comment_id = ? AND json_extract(reply, '$.at') = ?`,
+      )
+      .run(workspace, id, at);
+    return Promise.resolve();
+  }
+
   touchComments(workspace: string, ids: readonly string[], now: number): Promise<void> {
     const touch = this.#db.prepare(
       'UPDATE workspace_comments SET last_used = ? WHERE workspace = ? AND id = ?',
