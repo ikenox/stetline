@@ -1,14 +1,16 @@
-import type { Comment, FileDiff, Review, ReviewChange } from '@kaiko/api';
+import type { Comment, FileDiff, FileSummary, Review, ReviewChange } from '@kaiko/api';
 import type { Accessor } from 'solid-js';
-import { batch, createEffect, createSignal, For, on, onCleanup, Show } from 'solid-js';
+import { batch, createEffect, createMemo, createSignal, For, on, onCleanup, Show } from 'solid-js';
 import { createStore, reconcile } from 'solid-js/store';
 
 import type { Failure, Result } from './api';
 import { api } from './api';
+import type { RowRange } from './block';
 import { blockAt } from './block';
 import { CommentsPanel, isInDiff, openInList } from './comments-panel';
-import type { CommentRange } from './diff-view';
 import { DiffView, FilePath, Generated, isDone, LineStat, Progress } from './diff-view';
+import type { Draft } from './draft';
+import { draftOn, fileKey, placeDraft } from './draft';
 import { createFileTreeLayout } from './file-tree-layout';
 import type { ThreadActions } from './thread';
 import { flashReplies, jumpToThread, pendingCount, Unresolved } from './thread';
@@ -113,8 +115,8 @@ const keepInViewOnCollapse = (
       const element = section();
       // The first run has no state before it (`on` with `defer` would not record one).
       if (now && before === false && element !== undefined) {
-        // Once the collapse is laid out, and again on the next frame, when the page has settled
-        // (style.css turns off the browser's scroll anchoring, which would move the view first).
+        // Once the collapse is laid out, and again on the next frame, when the page has settled:
+        // wherever the browser's scroll anchoring left the view, the header is placed from there.
         const place = () => {
           const { top, height } = element.getBoundingClientRect();
           const start = viewTop();
@@ -129,24 +131,33 @@ const keepInViewOnCollapse = (
   );
 };
 
-type Revisions = Review['revisions'];
-
-const sameRevisions = (a: Revisions | undefined, b: Revisions | undefined): boolean =>
-  a !== undefined && b !== undefined && a.old === b.old && a.new === b.new;
+/** A file's rows, and the version of the file they are of. */
+type Loaded = { readonly version: string; readonly diff: FileDiff };
 
 export const App = () => {
-  // The review without rows, and the rows of the files loaded so far. Both are stores updated in
-  // place, so a call redraws only what it changed.
+  // The review without rows, and the rows of the files loaded so far, by file (`fileKey`). Both
+  // are stores updated in place, so a call redraws only what it changed.
   const [state, setState] = createStore<{ review?: Review }>({});
   const review = () => state.review;
-  const [diffs, setDiffs] = createStore<Record<number, FileDiff | undefined>>({});
+  const [diffs, setDiffs] = createStore<Record<string, Loaded | undefined>>({});
   // Whether each loaded row is reviewed, apart from the rows so that a toggle touches one flag.
-  const [reviewed, setReviewed] = createStore<Record<number, boolean[]>>({});
+  const [reviewed, setReviewed] = createStore<Record<string, boolean[] | undefined>>({});
   const [error, setError] = createSignal<string>();
-  /** The file at the top of the view, highlighted in the file list. */
+  /** The file at the top of the view, by index, highlighted in the file list. */
   const [current, setCurrent] = createSignal(0);
-  /** The range a new comment is being written on: where the "+" was clicked, extended by shift. */
-  const [composing, setComposing] = createSignal<{ readonly file: number } & CommentRange>();
+  /** The comment being written, not sent yet (REQ-WEB-COMMENT). */
+  const [draft, setDraft] = createSignal<Draft>();
+  const [draftSending, setDraftSending] = createSignal(false);
+
+  /** The files by `fileKey`, in the order of the review, and the index of each. */
+  const keys = createMemo(() => (review()?.files ?? []).map(fileKey), [], {
+    equals: (a, b) => a.length === b.length && a.every((key, index) => key === b[index]),
+  });
+  const indexOf = createMemo(() => new Map(keys().map((key, index) => [key, index])));
+  const summaryOf = (key: string): FileSummary | undefined => {
+    const index = indexOf().get(key);
+    return index === undefined ? undefined : review()?.files[index];
+  };
 
   const layout = createFileTreeLayout();
   /**
@@ -189,9 +200,7 @@ export const App = () => {
     const { error } = failure;
     switch (error.code) {
       case 'STALE':
-        // The review was loaded again since this page read it (REQ-SERVER-STALE): show it as it is.
-        void run(() => api.review.get(), { reload: true });
-        return;
+      // The file changed since this page read it (REQ-SERVER-STALE): show the review as it is.
       case 'COMMENT_NOT_FOUND':
         // The comment was deleted elsewhere: show the comments as they are.
         void run(() => api.review.get());
@@ -203,40 +212,75 @@ export const App = () => {
     }
   };
 
+  /** Puts a file's rows of a version in place of those shown. */
+  const putDiff = (key: string, version: string, diff: FileDiff) => {
+    setReviewed(
+      key,
+      diff.rows.map((row) => row.reviewed),
+    );
+    setDiffs(key, { version, diff });
+  };
+
+  /** How many reviews were taken in: a review taken in after another is newer. */
+  let taken = 0;
   /**
-   * Runs a call that returns the review. With `reload`, or when the review's revisions changed
-   * (another target, a refresh, a reset), the target's rows may have changed, so loaded rows are
-   * dropped and loaded again. Returns whether the call succeeded.
+   * Shows a review a call returned (REQ-WEB-FOLLOW). The loaded files whose diff changed are loaded
+   * again first, and then the review and their rows change at once, so that the page never shows
+   * the files of one load with the rows of another. Files kept from the last load stay as they
+   * are. A review taken in later wins over this one.
    */
-  const run = async (
-    call: () => Promise<Result<Review>>,
-    options: { readonly reload?: boolean } = {},
-  ): Promise<boolean> => {
+  const show = async (next: Review): Promise<void> => {
+    const mine = ++taken;
+    notifyArrivals(next.comments);
+    const changed = next.files.flatMap((summary) => {
+      const key = fileKey(summary);
+      const loaded = diffs[key];
+      return loaded !== undefined && loaded.version !== summary.version
+        ? [{ key, version: summary.version }]
+        : [];
+    });
+    const fetched = await Promise.all(
+      changed.map(async ({ key, version }) => ({
+        key,
+        version,
+        result: await api.review.file({ version }),
+      })),
+    );
+    if (mine !== taken) {
+      return;
+    }
+    for (const { result } of fetched) {
+      if (!result.isSuccess) {
+        fail(result);
+        return;
+      }
+    }
+    batch(() => {
+      const present = new Set(next.files.map(fileKey));
+      for (const key of Object.keys(diffs)) {
+        if (!present.has(key)) {
+          setDiffs(key, undefined);
+          setReviewed(key, undefined);
+        }
+      }
+      for (const { key, version, result } of fetched) {
+        if (result.isSuccess) {
+          putDiff(key, version, result.data);
+        }
+      }
+      setState('review', reconcile(next));
+    });
+    setError(undefined);
+  };
+
+  /** Runs a call that returns the review, and shows it. Returns whether the call succeeded. */
+  const run = async (call: () => Promise<Result<Review>>): Promise<boolean> => {
     const result = await call();
     if (!result.isSuccess) {
       fail(result);
       return false;
     }
-    const next = result.data;
-    notifyArrivals(next.comments);
-    const reload = options.reload === true || !sameRevisions(review()?.revisions, next.revisions);
-    if (reload) {
-      setComposing(undefined);
-      loading.clear();
-      setDiffs(reconcile({}));
-      setReviewed(reconcile({}));
-      setChosen(reconcile({}));
-      setRevealed(reconcile({}));
-    }
-    setState('review', reconcile(next));
-    if (reload) {
-      // Files already near the view do not cross its edge again: observe them anew to reload.
-      for (const element of sections.keys()) {
-        nearView.unobserve(element);
-        nearView.observe(element);
-      }
-    }
-    setError(undefined);
+    void show(result.data);
     return true;
   };
 
@@ -248,74 +292,73 @@ export const App = () => {
       return;
     }
     const { review: next, changes } = result.data;
-    notifyArrivals(next.comments);
-    setState('review', reconcile(next));
     batch(() => {
       for (const change of changes) {
+        const summary = next.files.find((file) => file.version === change.version);
+        if (summary === undefined) {
+          continue;
+        }
+        const key = fileKey(summary);
         // A mark changes the file's state, which undoes opening or closing it by hand: a file
         // reviewed again collapses even if it was opened by hand before.
-        setChosen(change.file, undefined);
-        if (reviewed[change.file] === undefined) {
+        setChosen(key, undefined);
+        if (diffs[key]?.version !== change.version) {
           continue;
         }
         for (let row = change.first; row <= change.last; row++) {
-          setReviewed(change.file, row, change.reviewed);
+          setReviewed(key, row, change.reviewed);
         }
       }
     });
-    setError(undefined);
+    await show(next);
   };
 
-  /** Files whose rows are loaded or on their way, since the review was last loaded. */
-  const loading = new Set<number>();
-  /** Loads the rows of a file once per review, when it comes near the view. */
-  const load = (file: number) => {
-    const revisions = review()?.revisions;
+  /** The version of each file whose rows were asked for and have not come yet. */
+  const asked = new Map<string, string>();
+  /** Loads the rows of a file when it comes near the view, unless those shown are current. */
+  const load = (key: string) => {
+    const summary = summaryOf(key);
     if (
-      revisions === undefined ||
-      loading.has(file) ||
-      review()?.files[file] === undefined ||
-      isWithheld(file)
+      summary === undefined ||
+      isWithheld(key) ||
+      diffs[key]?.version === summary.version ||
+      asked.get(key) === summary.version
     ) {
       return;
     }
-    loading.add(file);
-    void api.review.file({ revisions, file }).then((result) => {
+    const { version } = summary;
+    asked.set(key, version);
+    void api.review.file({ version }).then((result) => {
+      if (asked.get(key) === version) {
+        asked.delete(key);
+      }
       if (!result.isSuccess) {
-        loading.delete(file);
         fail(result);
         return;
       }
-      const diff = result.data;
-      if (!loading.has(file) || !sameRevisions(review()?.revisions, revisions)) {
-        return; // The review was loaded again meanwhile.
+      // The rows are shown with the review they were asked for, not with another loaded since.
+      if (summaryOf(key)?.version === version) {
+        putDiff(key, version, result.data);
       }
-      batch(() => {
-        setReviewed(
-          file,
-          diff.rows.map((row) => row.reviewed),
-        );
-        setDiffs(file, diff);
-      });
     });
   };
 
-  const sections = new Map<Element, number>();
+  const sections = new Map<Element, string>();
   // Rows are loaded a little before a file scrolls into view, so that it is ready when seen.
   const nearView = new IntersectionObserver(
     (entries) => {
       for (const entry of entries) {
-        const file = sections.get(entry.target);
-        if (entry.isIntersecting && file !== undefined) {
-          load(file);
+        const key = sections.get(entry.target);
+        if (entry.isIntersecting && key !== undefined) {
+          load(key);
         }
       }
     },
     { rootMargin: '1500px 0px' },
   );
   onCleanup(() => nearView.disconnect());
-  const observe = (element: HTMLElement, file: number) => {
-    sections.set(element, file);
+  const observe = (element: HTMLElement, key: string) => {
+    sections.set(element, key);
     nearView.observe(element);
     onCleanup(() => {
       sections.delete(element);
@@ -327,9 +370,10 @@ export const App = () => {
   const followScroll = () => {
     const start = viewTop();
     let top = 0;
-    for (const [element, file] of sections) {
-      if (element.getBoundingClientRect().top <= start + 1 && file > top) {
-        top = file;
+    for (const [element, key] of sections) {
+      const index = indexOf().get(key) ?? 0;
+      if (element.getBoundingClientRect().top <= start + 1 && index > top) {
+        top = index;
       }
     }
     setCurrent(top);
@@ -347,21 +391,26 @@ export const App = () => {
   window.addEventListener('scroll', onScroll, { passive: true });
   onCleanup(() => window.removeEventListener('scroll', onScroll));
 
+  /** The key of the file at an index of the review. */
+  const keyAt = (index: number | null): string | undefined =>
+    index === null ? undefined : keys()[index];
+
   /**
    * Opens the file a thread is shown in, if it is collapsed, and brings the thread into view
    * (REQ-WEB-COMMENT-JUMP).
    */
   const goToComment = (comment: Comment) => {
     const file = comment.location.file;
-    const summary = file === null ? undefined : review()?.files[file];
-    if (file === null || summary === undefined) {
+    const key = keyAt(file);
+    const summary = key === undefined ? undefined : summaryOf(key);
+    if (file === null || key === undefined || summary === undefined) {
       return;
     }
-    if (isCollapsed(file)) {
-      setChosen(file, { collapsed: false, done: isDone(summary) });
+    if (isCollapsed(key)) {
+      setChosen(key, { collapsed: false, done: isDone(summary) });
     }
-    if (isWithheld(file)) {
-      reveal(file);
+    if (isWithheld(key)) {
+      reveal(key);
     }
     scrollToFile(file);
     jumpToThread(comment.id);
@@ -374,11 +423,11 @@ export const App = () => {
    * The threads shown in a file: unresolved ones on its rows, or outdated ones written on it. A
    * resolved thread is shown only in the comment list (REQ-WEB-COMMENT-RESOLVE).
    */
-  const commentsOf = (file: number) =>
+  const commentsOf = (key: string) =>
     (review()?.comments ?? []).filter(
-      (comment) => isInDiff(comment) && comment.location.file === file,
+      (comment) => isInDiff(comment) && keyAt(comment.location.file) === key,
     );
-  const unresolvedIn = (file: number) => commentsOf(file).length;
+  const unresolvedIn = (key: string) => commentsOf(key).length;
   const unresolvedCount = () =>
     (review()?.comments ?? []).filter((comment) => !comment.resolved).length;
   /** How many comments and replies are kept to send later (REQ-WEB-COMMENT-PENDING). */
@@ -421,7 +470,7 @@ export const App = () => {
   const threadActions: ThreadActions = {
     // Replying and resolving read the agent's replies the thread shows (REQ-APP-COMMENT-READ).
     onReply: (id, body, pending) =>
-      void run(() => api.comments.reply({ id, body, readUpTo: shownUpTo(id), pending })),
+      run(() => api.comments.reply({ id, body, readUpTo: shownUpTo(id), pending })),
     onSend: (id, at) => void run(() => api.comments.send({ id, at })),
     onResolve: (id, resolved) =>
       void run(() => api.comments.resolve({ id, resolved, readUpTo: shownUpTo(id) })),
@@ -446,7 +495,7 @@ export const App = () => {
       openInList(comment.id);
     }
   };
-  const isRowReviewed = (file: number, row: number) => reviewed[file]?.[row] ?? false;
+  const isRowReviewed = (key: string, row: number) => reviewed[key]?.[row] ?? false;
 
   /**
    * Files opened or closed by hand, with whether they were reviewed then. A file is collapsed
@@ -454,110 +503,136 @@ export const App = () => {
    * the choice.
    */
   const [chosen, setChosen] = createStore<
-    Record<number, { readonly collapsed: boolean; readonly done: boolean } | undefined>
+    Record<string, { readonly collapsed: boolean; readonly done: boolean } | undefined>
   >({});
-  const isCollapsed = (file: number): boolean => {
-    const summary = review()?.files[file];
+  const isCollapsed = (key: string): boolean => {
+    const summary = summaryOf(key);
     if (summary === undefined) {
       return false;
     }
     const done = isDone(summary);
-    const choice = chosen[file];
+    const choice = chosen[key];
     return choice !== undefined && choice.done === done ? choice.collapsed : done;
   };
 
   /** Generated files whose diff was asked for; the others' diffs are left out (REQ-WEB-GENERATED). */
-  const [revealed, setRevealed] = createStore<Record<number, boolean | undefined>>({});
-  const isWithheld = (file: number): boolean =>
-    review()?.files[file]?.generated === true && revealed[file] !== true;
-  const reveal = (file: number) => {
-    setRevealed(file, true);
-    load(file);
+  const [revealed, setRevealed] = createStore<Record<string, boolean | undefined>>({});
+  const isWithheld = (key: string): boolean =>
+    summaryOf(key)?.generated === true && revealed[key] !== true;
+  const reveal = (key: string) => {
+    setRevealed(key, true);
+    load(key);
   };
 
   /** Marks every change line of a file reviewed, or clears them all when all are. */
-  const toggleFile = (file: number) => {
-    const shown = review();
-    const summary = shown?.files[file];
-    if (shown === undefined || summary === undefined || summary.rowCount === 0) {
+  const toggleFile = (key: string) => {
+    const summary = summaryOf(key);
+    if (summary === undefined || summary.rowCount === 0) {
       return;
     }
     const reviewedNow = !isDone(summary);
-    const { revisions } = shown;
+    const { version } = summary;
     void toggle(() =>
-      api.review.mark({
-        revisions,
-        file,
-        first: 0,
-        last: summary.rowCount - 1,
-        reviewed: reviewedNow,
-      }),
+      api.review.mark({ version, first: 0, last: summary.rowCount - 1, reviewed: reviewedNow }),
     );
   };
 
   /** Clears rows whose change lines are all reviewed, and marks every change line otherwise. */
-  const toggleRows = (file: number, first: number, last: number) => {
-    const rows = diffs[file]?.rows;
-    const revisions = review()?.revisions;
-    if (rows === undefined || revisions === undefined) {
+  const toggleRows = (key: string, first: number, last: number) => {
+    const loaded = diffs[key];
+    if (loaded === undefined) {
       return;
     }
+    const { rows } = loaded.diff;
     let allReviewed = true;
     let anyCheckable = false;
     for (let row = first; row <= last; row++) {
       if (rows[row]?.checkable === true && rows[row]?.trackable === true) {
         anyCheckable = true;
-        allReviewed &&= isRowReviewed(file, row);
+        allReviewed &&= isRowReviewed(key, row);
       }
     }
     const reviewedNow = !(anyCheckable && allReviewed);
-    void toggle(() => api.review.mark({ revisions, file, first, last, reviewed: reviewedNow }));
+    const { version } = loaded;
+    void toggle(() => api.review.mark({ version, first, last, reviewed: reviewedNow }));
   };
 
-  const toggleHunk = (file: number, hunkIndex: number) => {
-    const hunk = diffs[file]?.hunks[hunkIndex];
+  const toggleHunk = (key: string, hunkIndex: number) => {
+    const hunk = diffs[key]?.diff.hunks[hunkIndex];
     if (hunk !== undefined) {
-      toggleRows(file, hunk.firstRow, hunk.firstRow + hunk.rowCount - 1);
+      toggleRows(key, hunk.firstRow, hunk.firstRow + hunk.rowCount - 1);
     }
   };
 
   /** A click on a change line toggles its block; one on an unchanged line does nothing. */
-  const clickRow = (file: number, row: number) => {
-    const rows = diffs[file]?.rows;
-    const hunk = diffs[file]?.hunks.find(
+  const clickRow = (key: string, row: number) => {
+    const diff = diffs[key]?.diff;
+    const hunk = diff?.hunks.find(
       (candidate) => row >= candidate.firstRow && row < candidate.firstRow + candidate.rowCount,
     );
-    if (rows !== undefined && hunk !== undefined) {
-      const block = blockAt(rows, hunk, row);
+    if (diff !== undefined && hunk !== undefined) {
+      const block = blockAt(diff.rows, hunk, row);
       if (block !== undefined) {
-        toggleRows(file, block.first, block.last);
+        toggleRows(key, block.first, block.last);
       }
     }
   };
 
-  /** Loads the target again, once it is outdated (REQ-WEB-OUTDATED). */
-  const refresh = () => void run(() => api.review.refresh(), { reload: true });
+  /** Where the comment being written is in the rows of its file shown now (REQ-WEB-FOLLOW). */
+  const draftRows = (written: Draft): RowRange | undefined => {
+    const loaded = diffs[written.file];
+    return loaded === undefined ? undefined : placeDraft(written, loaded.version, loaded.diff.rows);
+  };
 
-  const startOrExtendComment = (file: number, row: number, shift: boolean) => {
-    const started = composing();
-    if (shift && started !== undefined && started.file === file) {
-      setComposing({
-        file,
-        first: Math.min(started.first, row),
-        last: Math.max(started.last, row),
-      });
-    } else {
-      setComposing({ file, first: row, last: row });
+  /**
+   * Starts a comment on a row, or with Shift extends the one being written to it. What was written
+   * goes with it to the rows chosen.
+   */
+  const startOrExtendComment = (key: string, row: number, shift: boolean) => {
+    const loaded = diffs[key];
+    if (loaded === undefined || draftSending()) {
+      return;
+    }
+    const started = draft();
+    const place = started !== undefined && started.file === key ? draftRows(started) : undefined;
+    const range =
+      shift && place !== undefined
+        ? { first: Math.min(place.first, row), last: Math.max(place.last, row) }
+        : { first: row, last: row };
+    setDraft(draftOn(key, loaded.version, loaded.diff.rows, range, started?.body ?? ''));
+  };
+
+  /** Sends the comment being written, at once or to send later; it stays until it is taken. */
+  const addComment = async (pending: boolean) => {
+    const written = draft();
+    const loaded = written === undefined ? undefined : diffs[written.file];
+    const place = written === undefined ? undefined : draftRows(written);
+    if (written === undefined || loaded === undefined || place === undefined) {
+      return;
+    }
+    setDraftSending(true);
+    const sent = await run(() =>
+      api.comments.add({
+        version: loaded.version,
+        first: place.first,
+        last: place.last,
+        body: written.body,
+        pending,
+      }),
+    );
+    setDraftSending(false);
+    if (sent) {
+      setDraft(undefined);
     }
   };
+
   // The target and base the app server was opened with (REQ-WEB-TARGET); the page has no way to
   // switch them.
-  void run(() => api.review.get(), { reload: true });
+  void run(() => api.review.get());
 
   // Reads the review again when it changes apart from this page's own calls: when the agent replies
-  // (REQ-WEB-COMMENT-THREAD); when the target or base is opened anew, whose rows are then loaded
-  // again; or when it became outdated or current again (REQ-WEB-OUTDATED), whose rows stay as they
-  // are. A broken stream is opened again after a while.
+  // (REQ-WEB-COMMENT-THREAD), and when it was loaded again or opened anew (REQ-WEB-FOLLOW). A broken
+  // stream is opened again after a while.
   const following = new AbortController();
   onCleanup(() => following.abort());
   void (async () => {
@@ -569,8 +644,8 @@ export const App = () => {
         if (error !== null) {
           throw error;
         }
-        for await (const change of changes) {
-          await run(() => api.review.get(), { reload: change.kind === 'reopened' });
+        for await (const _change of changes) {
+          await run(() => api.review.get());
         }
       } catch {
         // The server went away or the stream broke: try again below.
@@ -620,19 +695,6 @@ export const App = () => {
             </Show>
           </button>
         </div>
-        {/* The working tree or a branch moved since the diff was loaded: say so, and leave when to
-            reload to the reviewer, so that what they are reading does not move under them
-            (REQ-WEB-OUTDATED). */}
-        <Show when={review()?.outdated === true}>
-          <button
-            type="button"
-            class="outdated"
-            title="The working tree or a branch changed since this diff was loaded"
-            onClick={refresh}
-          >
-            Changed · Reload
-          </button>
-        </Show>
         {/* What is kept to send later, with the way to send it all, wherever the reviewer is
             (REQ-WEB-COMMENT-PENDING). */}
         <Show when={pending() > 0}>
@@ -679,25 +741,30 @@ export const App = () => {
               }
             >
               <nav class="files">
-                <For each={review()?.files ?? []}>
-                  {(file, index) => (
-                    <button
-                      type="button"
-                      classList={{
-                        file: true,
-                        active: index() === current(),
-                        done:
-                          file.progress.total > 0 && file.progress.reviewed === file.progress.total,
-                      }}
-                      onClick={() => scrollToFile(index())}
-                    >
-                      <Progress progress={file.progress} />
-                      <span class="path">
-                        <FilePath file={file} />
-                      </span>
-                      <Generated file={file} />
-                      <Unresolved count={unresolvedIn(index())} />
-                    </button>
+                <For each={keys()}>
+                  {(key) => (
+                    <Show when={summaryOf(key)}>
+                      {(file) => (
+                        <button
+                          type="button"
+                          classList={{
+                            file: true,
+                            active: indexOf().get(key) === current(),
+                            done:
+                              file().progress.total > 0 &&
+                              file().progress.reviewed === file().progress.total,
+                          }}
+                          onClick={() => scrollToFile(indexOf().get(key) ?? 0)}
+                        >
+                          <Progress progress={file().progress} />
+                          <span class="path">
+                            <FilePath file={file()} />
+                          </span>
+                          <Generated file={file()} />
+                          <Unresolved count={unresolvedIn(key)} />
+                        </button>
+                      )}
+                    </Show>
                   )}
                 </For>
               </nav>
@@ -713,65 +780,70 @@ export const App = () => {
         </Show>
         <div class="diffs">
           <Show when={review()?.files.length !== 0} fallback={<p class="empty">No changes.</p>}>
-            <For each={review()?.files ?? []}>
-              {(file, index) => {
+            {/* By the files' identities, so that a file kept from one load to the next is the same
+                element of the page (REQ-WEB-FOLLOW). */}
+            <For each={keys()}>
+              {(key) => {
                 let section: HTMLDivElement | undefined;
                 keepInViewOnCollapse(
                   () => section,
-                  () => isCollapsed(index()),
+                  () => isCollapsed(key),
                 );
+                const index = () => indexOf().get(key) ?? 0;
+                const loaded = () => diffs[key];
                 return (
-                  <div
-                    id={`file-${index()}`}
-                    class="file-section"
-                    ref={(element) => {
-                      section = element;
-                      observe(element, index());
-                    }}
-                    style={
-                      diffs[index()] === undefined && !isCollapsed(index()) && !isWithheld(index())
-                        ? { 'min-height': `${file.rowCount * 20 + 40}px` }
-                        : undefined
-                    }
-                  >
-                    <DiffView
-                      file={file}
-                      revisions={review()?.revisions ?? { old: '', new: '' }}
-                      diff={diffs[index()]}
-                      isReviewed={(row) => isRowReviewed(index(), row)}
-                      collapsed={isCollapsed(index())}
-                      withheld={isWithheld(index())}
-                      onReveal={() => reveal(index())}
-                      onCollapsedChange={(collapsed) =>
-                        setChosen(index(), { collapsed, done: isDone(file) })
-                      }
-                      onFileToggle={() => toggleFile(index())}
-                      onRowClick={(row) => clickRow(index(), row)}
-                      onHunkToggle={(hunk) => toggleHunk(index(), hunk)}
-                      comments={commentsOf(index())}
-                      composing={composing()?.file === index() ? composing() : undefined}
-                      onCommentClick={(row, shift) => startOrExtendComment(index(), row, shift)}
-                      onCommentCancel={() => setComposing(undefined)}
-                      onCommentAdd={(body, pending) => {
-                        const range = composing();
-                        const revisions = review()?.revisions;
-                        if (range !== undefined && revisions !== undefined) {
-                          setComposing(undefined);
-                          void run(() =>
-                            api.comments.add({
-                              revisions,
-                              file: range.file,
-                              first: range.first,
-                              last: range.last,
-                              body,
-                              pending,
-                            }),
-                          );
+                  <Show when={summaryOf(key)}>
+                    {(file) => (
+                      <div
+                        id={`file-${index()}`}
+                        class="file-section"
+                        ref={(element) => {
+                          section = element;
+                          observe(element, key);
+                        }}
+                        style={
+                          loaded() === undefined && !isCollapsed(key) && !isWithheld(key)
+                            ? { 'min-height': `${file().rowCount * 20 + 40}px` }
+                            : undefined
                         }
-                      }}
-                      {...threadActions}
-                    />
-                  </div>
+                      >
+                        <DiffView
+                          file={file()}
+                          revisions={review()?.revisions ?? { old: '', new: '' }}
+                          diff={loaded()?.diff}
+                          version={loaded()?.version}
+                          isReviewed={(row) => isRowReviewed(key, row)}
+                          collapsed={isCollapsed(key)}
+                          withheld={isWithheld(key)}
+                          onReveal={() => reveal(key)}
+                          onCollapsedChange={(collapsed) =>
+                            setChosen(key, { collapsed, done: isDone(file()) })
+                          }
+                          onFileToggle={() => toggleFile(key)}
+                          onRowClick={(row) => clickRow(key, row)}
+                          onHunkToggle={(hunk) => toggleHunk(key, hunk)}
+                          comments={commentsOf(key)}
+                          draft={((written) =>
+                            written === undefined || written.file !== key
+                              ? undefined
+                              : {
+                                  body: written.body,
+                                  sending: draftSending(),
+                                  rows: draftRows(written),
+                                })(draft())}
+                          onCommentClick={(row, shift) => startOrExtendComment(key, row, shift)}
+                          onDraftInput={(body) =>
+                            setDraft((written) =>
+                              written === undefined ? undefined : { ...written, body },
+                            )
+                          }
+                          onCommentAdd={(pending) => void addComment(pending)}
+                          onCommentCancel={() => setDraft(undefined)}
+                          {...threadActions}
+                        />
+                      </div>
+                    )}
+                  </Show>
                 );
               }}
             </For>

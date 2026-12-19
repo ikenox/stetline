@@ -33,6 +33,11 @@ export type Row = {
   readonly reviewed: boolean;
   /** Whether the line could be tracked; untrackable change lines cannot be checked. */
   readonly trackable: boolean;
+  /**
+   * The line's identity, the same in every load that shows the line, which comments are placed by
+   * (REQ-APP-COMMENT-ANCHOR); `null` when the line is untrackable. Opaque.
+   */
+  readonly anchor: string | null;
 };
 
 export type Hunk = {
@@ -45,6 +50,12 @@ export type Hunk = {
 
 /** A changed file as the file list shows it, without its rows. */
 export type FileSummary = {
+  /**
+   * Names the file's diff as shown (REQ-SERVER-STALE): its paths, hunks and rows, apart from which
+   * rows are reviewed. The same version always has the same rows; a file whose diff changed has
+   * another. Opaque.
+   */
+  readonly version: string;
   /** The new path, or the old path of a deleted file. */
   readonly path: string;
   readonly oldPath: string | null;
@@ -68,7 +79,8 @@ export type FileDiff = { readonly hunks: readonly Hunk[]; readonly rows: readonl
 
 /** Rows `first ..= last` of a file whose review state a call changed to `reviewed`. */
 export type RowChange = {
-  readonly file: number;
+  /** The version of the file the rows are of. */
+  readonly version: string;
   readonly first: number;
   readonly last: number;
   readonly reviewed: boolean;
@@ -139,11 +151,6 @@ export type Review = {
   readonly comments: readonly Comment[];
   /** Why lines cannot be tracked, and broken invariants. */
   readonly errors: readonly string[];
-  /**
-   * Whether the working tree or a branch moved since the review was loaded, so that loading it
-   * again would show something else (REQ-SERVER-WATCH). It is loaded again only when asked.
-   */
-  readonly outdated: boolean;
 };
 
 /** What a mark changed: the review after it, and the rows whose state changed. */
@@ -157,10 +164,10 @@ const index = z.number().int().nonnegative();
 const objectName = z.string().regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/);
 
 /**
- * The revisions of the review a call's file and row numbers were read from: the same revisions
- * always have the same files and rows (REQ-SERVER-STALE).
+ * The version of the file a call's row numbers were read from (REQ-SERVER-STALE): the same version
+ * always has the same rows.
  */
-const revisions = z.object({ old: objectName, new: objectName });
+const version = z.string().min(1);
 
 /**
  * The errors of the API's own, each declared on the calls that raise it, so that a client knows
@@ -171,8 +178,8 @@ const errors = {
   /** The target cannot be shown, e.g. the mainline is unknown or a branch does not exist. */
   TARGET_UNAVAILABLE: {},
   /**
-   * The review was loaded again and its diff is no longer the one the call's numbers were read
-   * from; the review is to be read again (REQ-SERVER-STALE).
+   * No file of the review has the version the call's row numbers were read from: the file changed
+   * or left the diff since; the review is to be read again (REQ-SERVER-STALE).
    */
   STALE: {},
   /** A file or rows the review's diff does not have. */
@@ -183,7 +190,7 @@ const errors = {
 
 /** A call on the review, which opens the default target when none is open yet. */
 const onReview = oc.errors({ TARGET_UNAVAILABLE: errors.TARGET_UNAVAILABLE });
-/** A call that names files and rows by number. */
+/** A call that names a file by its version, and its rows by number. */
 const onRows = onReview.errors({ STALE: errors.STALE, OUT_OF_RANGE: errors.OUT_OF_RANGE });
 /**
  * The time of the last of the agent's replies to a comment that the Web UI showed, up to which the
@@ -199,41 +206,36 @@ const onComment = onReview.errors({ COMMENT_NOT_FOUND: errors.COMMENT_NOT_FOUND 
 /**
  * The API between the app server and the Web UI. Calls return the review as it is after the
  * call, without rows; marks return only the rows they changed, so a call stays small however
- * large the diff is. Calls that name files and rows by number name the review's `revisions` too.
+ * large the diff is. Calls that name rows by number name the version of their file too.
  */
 export const contract = {
   review: {
     get: onReview.output(review),
-    refresh: onReview.output(review),
-    /** The rows of one file of the review. */
-    file: onRows.input(z.object({ revisions, file: index })).output(fileDiff),
+    /** The rows of one file of the review, by its version. */
+    file: onRows.input(z.object({ version })).output(fileDiff),
     /** Marks the change lines among rows `first ..= last` of a file as reviewed, or clears them. */
     mark: onRows
       .input(
         z
-          .object({ revisions, file: index, first: index, last: index, reviewed: z.boolean() })
+          .object({ version, first: index, last: index, reviewed: z.boolean() })
           .refine((range) => range.first <= range.last, 'first must not be after last'),
       )
       .output(change),
     reset: onReview.output(review),
     /**
      * An event each time the review changes apart from the Web UI's own calls, to read it again.
-     * `reopened`: the target or the base was opened anew (its rows may have changed). `comments`:
-     * only the comments changed, e.g. the agent replied. `outdated`: whether the review is
-     * outdated changed (REQ-SERVER-WATCH); its files and rows stay as they are until it is loaded
-     * again.
+     * `loaded`: the review was loaded again (REQ-SERVER-WATCH), or the target or the base was
+     * opened anew, so its files and rows may have changed. `comments`: only the comments changed,
+     * e.g. the agent replied.
      */
-    changes: oc.output(
-      eventIterator(z.object({ kind: z.enum(['reopened', 'comments', 'outdated']) })),
-    ),
+    changes: oc.output(eventIterator(z.object({ kind: z.enum(['loaded', 'comments']) }))),
   },
   comments: {
     /** Adds a comment, sent to the agent at once or, with `pending`, kept to send later. */
     add: onRows
       .input(
         z.object({
-          revisions,
-          file: index,
+          version,
           first: index,
           last: index,
           body: z.string().min(1),

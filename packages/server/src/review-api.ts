@@ -19,6 +19,7 @@ import { MainlineUnknownError } from '@kaiko/git';
 import type { DisplayedFile, DisplayedHunk } from '@kaiko/lineage';
 import { InvalidRangeError, RowOutOfRangeError } from '@kaiko/review';
 import { EventPublisher, implement } from '@orpc/server';
+import { createHash } from 'node:crypto';
 
 import type { Watcher } from './working-tree-watcher';
 
@@ -39,7 +40,36 @@ const hunkHeader = (file: DisplayedFile, hunk: DisplayedHunk): string => {
   return `@@ -${hunk.oldStart},${oldCount} +${hunk.newStart},${newCount} @@${section}`;
 };
 
-const toSummary = (session: ReviewSession, file: DisplayedFile, index: number): FileSummary => ({
+/** The version of a file's diff (REQ-SERVER-STALE). */
+type VersionOf = (file: DisplayedFile) => string;
+
+/**
+ * Tells the version of a file's diff (REQ-SERVER-STALE): a hash of everything its rows are made
+ * of, apart from which are reviewed, so that the same version always has the same rows. It names
+ * the paths too, so that no two files of a diff have the same version. Each file is hashed once.
+ */
+const createVersions = (): VersionOf => {
+  const versions = new WeakMap<DisplayedFile, string>();
+  return (file) => {
+    let version = versions.get(file);
+    if (version === undefined) {
+      const { oldPath, newPath, status, binary, modeChange, hunks, rows } = file;
+      version = createHash('sha256')
+        .update(JSON.stringify({ oldPath, newPath, status, binary, modeChange, hunks, rows }))
+        .digest('base64url');
+      versions.set(file, version);
+    }
+    return version;
+  };
+};
+
+const toSummary = (
+  versionOf: VersionOf,
+  session: ReviewSession,
+  file: DisplayedFile,
+  index: number,
+): FileSummary => ({
+  version: versionOf(file),
   path: file.path,
   oldPath: file.oldPath,
   newPath: file.newPath,
@@ -69,13 +99,14 @@ const toFileDiff = (session: ReviewSession, file: DisplayedFile): FileDiff => ({
     checkable: row.key !== null,
     reviewed: row.key !== null && session.reviewed.has(row.key),
     trackable: row.trackable,
+    anchor: row.anchor,
   })),
 });
 
 /** The runs of rows of a file whose review state differs between two reviewed sets. */
 const rowChanges = (
+  versionOf: VersionOf,
   file: DisplayedFile,
-  index: number,
   before: ReadonlySet<string>,
   after: ReadonlySet<string>,
 ): RowChange[] => {
@@ -89,7 +120,7 @@ const rowChanges = (
     if (last !== undefined && last.last === rowIndex - 1 && last.reviewed === reviewed) {
       changes[changes.length - 1] = { ...last, last: rowIndex };
     } else {
-      changes.push({ file: index, first: rowIndex, last: rowIndex, reviewed });
+      changes.push({ version: versionOf(file), first: rowIndex, last: rowIndex, reviewed });
     }
   });
   return changes;
@@ -123,21 +154,20 @@ const toComment = (comment: CommentView, files: readonly DisplayedFile[]): Comme
   };
 };
 
-const toReview = (session: ReviewSession, outdated: boolean): Review => ({
+const toReview = (versionOf: VersionOf, session: ReviewSession): Review => ({
   target: session.target,
   base: session.base,
   label: session.label,
   revisions: session.revisions,
-  files: session.files.map((file, index) => toSummary(session, file, index)),
+  files: session.files.map((file, index) => toSummary(versionOf, session, file, index)),
   comments: session.comments.map((comment) => toComment(comment, session.files)),
   errors: session.errors,
-  outdated,
 });
 
 export type ReviewApiOptions = {
   /**
    * Watches what a review is loaded from, calling `onChange` after a change (REQ-SERVER-WATCH).
-   * Without it, a review is loaded again only when asked.
+   * Without it, a review is not loaded again.
    */
   readonly watch?: (onChange: () => Promise<void>) => Watcher;
   /** Where a failure apart from a call is told, e.g. one while following a change. */
@@ -156,68 +186,54 @@ export const createReviewApi = (
   let spec = initial;
   let current: ReviewSession | undefined;
   /** Tells open Web UIs that the review changed apart from their own calls. */
-  const changes = new EventPublisher<{
-    review: { readonly kind: 'comments' | 'reopened' | 'outdated' };
-  }>();
+  const changes = new EventPublisher<{ review: { readonly kind: 'loaded' | 'comments' } }>();
   /** Watches what the review is loaded from, once one is. */
   let watcher: Watcher | undefined;
   /** Whether the API was closed: a review loaded after does not start watching. */
   let closed = false;
-  /** How many times a review was loaded, so that a look begun before a load is not taken after. */
-  let loads = 0;
 
   const os = implement(contract);
 
   /**
-   * Whether the working tree or a branch moved since the review shown was loaded. The review is
-   * not loaded again on its own (REQ-SERVER-WATCH): the reviewer does, when they choose.
+   * The end of the last call on the review. Calls run one after another, so that loading the
+   * review again never interleaves with a call that reads or changes it: a call sees one load of
+   * the review from its start to its end.
    */
-  let outdated = false;
-  const setOutdated = (next: boolean): void => {
-    if (next !== outdated) {
-      outdated = next;
-      changes.publish('review', { kind: 'outdated' });
-    }
+  let last: Promise<unknown> = Promise.resolve();
+  const serially = <T>(call: () => Promise<T>): Promise<T> => {
+    const next = last.then(call);
+    last = next.catch(() => undefined);
+    return next;
   };
-  /** Notes that the review shown was loaded (again): it is current. */
-  const reloaded = (): void => {
-    loads++;
-    setOutdated(false);
-  };
+
   /** The review as the API answers it. */
-  const view = (session: ReviewSession): Review => toReview(session, outdated);
+  const versionOf = createVersions();
+  const view = (session: ReviewSession): Review => toReview(versionOf, session);
 
   /**
-   * Tells whether the review shown is outdated after a change, and tells open Web UIs when that
-   * changes (REQ-SERVER-WATCH). An edit undone makes it current again. A failure (e.g. git holds
-   * a lock) is logged and left for the next change, or for a refresh to show.
+   * Loads the review again after a change, when that would show something else, and tells open
+   * Web UIs (REQ-SERVER-WATCH). A failure (e.g. git holds a lock) is logged and left for the next
+   * change.
    */
   const follow = async (): Promise<void> => {
     try {
-      // A look begun before the review was loaded again would compare with what it replaced: it
-      // is looked again.
-      for (;;) {
+      await serially(async () => {
         const reviewing = current;
-        const load = loads;
-        if (reviewing === undefined || closed) {
+        if (reviewing === undefined || closed || !(await reviewing.moved())) {
           return;
         }
-        const moved = await reviewing.moved();
-        if (load === loads) {
-          setOutdated(moved);
-          return;
-        }
-      }
+        await reviewing.refresh();
+        changes.publish('review', { kind: 'loaded' });
+      });
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      options.log?.(`could not tell whether the review is outdated: ${message}`);
+      options.log?.(`could not load the review again: ${message}`);
     }
   };
 
   /** Makes a session the review shown, and watches what it is loaded from. */
   const show = (session: ReviewSession): ReviewSession => {
     current = session;
-    reloaded();
     if (!closed) {
       watcher ??= options.watch?.(follow);
     }
@@ -232,11 +248,12 @@ export const createReviewApi = (
    * Opens a target with its base in place of the current one (REQ-MCP-OPEN), and tells open Web
    * UIs to read it. A target that cannot be shown is thrown, and the current one stays.
    */
-  const open = async (next: TargetSpec): Promise<void> => {
-    show(await ReviewSession.open(deps, next));
-    spec = next;
-    changes.publish('review', { kind: 'reopened' });
-  };
+  const open = (next: TargetSpec): Promise<void> =>
+    serially(async () => {
+      show(await ReviewSession.open(deps, next));
+      spec = next;
+      changes.publish('review', { kind: 'loaded' });
+    });
 
   /**
    * Runs a call that loads the target, raising a target that cannot be shown as the contract's
@@ -258,20 +275,26 @@ export const createReviewApi = (
   };
 
   /**
-   * The session, provided its diff is the one a call's file and row numbers were read from
-   * (REQ-SERVER-STALE): after a refresh they may name other files and rows.
+   * The session, and the index of the file of a version (REQ-SERVER-STALE): a file that changed or
+   * left the diff since the call's row numbers were read from it has the version no more.
    */
-  const sessionOf = async (
-    revisions: { readonly old: string; readonly new: string },
+  const fileOf = async (
+    version: string,
     errors: { readonly TARGET_UNAVAILABLE: Raise; readonly STALE: Raise },
-  ): Promise<ReviewSession> => {
+  ): Promise<{
+    readonly reviewing: ReviewSession;
+    readonly file: DisplayedFile;
+    readonly index: number;
+  }> => {
     const reviewing = await loading(errors, loaded);
-    if (reviewing.revisions.old !== revisions.old || reviewing.revisions.new !== revisions.new) {
+    const index = reviewing.files.findIndex((file) => versionOf(file) === version);
+    const file = reviewing.files[index];
+    if (file === undefined) {
       throw errors.STALE({
-        message: 'The review was loaded again since it was read; read it again.',
+        message: 'The file changed or left the diff since it was read; read the review again.',
       });
     }
-    return reviewing;
+    return { reviewing, file, index };
   };
 
   /** Runs a call on files and rows, raising ones the diff does not have as the contract's error. */
@@ -305,26 +328,27 @@ export const createReviewApi = (
     const file = reviewing.files[fileIndex];
     return {
       review: view(reviewing),
-      changes: file === undefined ? [] : rowChanges(file, fileIndex, before, reviewing.reviewed),
+      changes: file === undefined ? [] : rowChanges(versionOf, file, before, reviewing.reviewed),
     };
   };
 
   /** Runs a call on a comment by its ID, raising an unknown ID as the contract's error. */
-  const onComment = async (
+  const onComment = (
     errors: { readonly TARGET_UNAVAILABLE: Raise; readonly COMMENT_NOT_FOUND: Raise },
     call: (reviewing: ReviewSession) => Promise<void>,
-  ): Promise<Review> => {
-    const reviewing = await loading(errors, loaded);
-    try {
-      await call(reviewing);
-    } catch (error) {
-      if (error instanceof CommentNotFoundError) {
-        throw errors.COMMENT_NOT_FOUND({ message: error.message });
+  ): Promise<Review> =>
+    serially(async () => {
+      const reviewing = await loading(errors, loaded);
+      try {
+        await call(reviewing);
+      } catch (error) {
+        if (error instanceof CommentNotFoundError) {
+          throw errors.COMMENT_NOT_FOUND({ message: error.message });
+        }
+        throw error;
       }
-      throw error;
-    }
-    return view(reviewing);
-  };
+      return view(reviewing);
+    });
 
   /**
    * The agent's reply to a comment (REQ-MCP-REPLY). Returns false when the workspace has no
@@ -332,7 +356,7 @@ export const createReviewApi = (
    */
   const reply = async (id: string, body: string): Promise<boolean> => {
     try {
-      await (await loaded()).reply(id, 'agent', body);
+      await serially(async () => (await loaded()).reply(id, 'agent', body));
     } catch (error) {
       if (error instanceof CommentNotFoundError) {
         return false;
@@ -345,31 +369,30 @@ export const createReviewApi = (
 
   const router = os.router({
     review: {
-      get: os.review.get.handler(async ({ errors }) => view(await loading(errors, loaded))),
-      refresh: os.review.refresh.handler(async ({ errors }) => {
-        const reviewing = await loading(errors, loaded);
-        await loading(errors, () => reviewing.refresh());
-        reloaded();
-        return view(reviewing);
-      }),
-      file: os.review.file.handler(async ({ input, errors }) => {
-        const reviewing = await sessionOf(input.revisions, errors);
-        const file = reviewing.files[input.file];
-        if (file === undefined) {
-          throw errors.OUT_OF_RANGE({ message: `file ${input.file} is out of range` });
-        }
-        return toFileDiff(reviewing, file);
-      }),
-      mark: os.review.mark.handler(async ({ input, errors }) =>
-        change(await sessionOf(input.revisions, errors), input.file, errors, (reviewing) =>
-          reviewing.mark(input.file, input.first, input.last, input.reviewed),
-        ),
+      get: os.review.get.handler(({ errors }) =>
+        serially(async () => view(await loading(errors, loaded))),
       ),
-      reset: os.review.reset.handler(async ({ errors }) => {
-        const reviewing = await loading(errors, loaded);
-        await reviewing.reset();
-        return view(reviewing);
-      }),
+      file: os.review.file.handler(({ input, errors }) =>
+        serially(async () => {
+          const { reviewing, file } = await fileOf(input.version, errors);
+          return toFileDiff(reviewing, file);
+        }),
+      ),
+      mark: os.review.mark.handler(({ input, errors }) =>
+        serially(async () => {
+          const { reviewing, index } = await fileOf(input.version, errors);
+          return change(reviewing, index, errors, (session) =>
+            session.mark(index, input.first, input.last, input.reviewed),
+          );
+        }),
+      ),
+      reset: os.review.reset.handler(({ errors }) =>
+        serially(async () => {
+          const reviewing = await loading(errors, loaded);
+          await reviewing.reset();
+          return view(reviewing);
+        }),
+      ),
       changes: os.review.changes.handler(async function* ({ signal }) {
         for await (const change of changes.subscribe('review', { signal })) {
           yield change;
@@ -377,33 +400,35 @@ export const createReviewApi = (
       }),
     },
     comments: {
-      add: os.comments.add.handler(async ({ input, errors }) => {
-        const reviewing = await sessionOf(input.revisions, errors);
-        await inRange(errors, () =>
-          reviewing.addComment(
-            input.file,
-            input.first,
-            input.last,
-            input.body,
-            input.pending === true,
-          ),
-        );
-        return view(reviewing);
-      }),
-      reply: os.comments.reply.handler(async ({ input, errors }) =>
+      add: os.comments.add.handler(({ input, errors }) =>
+        serially(async () => {
+          const { reviewing, index } = await fileOf(input.version, errors);
+          await inRange(errors, () =>
+            reviewing.addComment(
+              index,
+              input.first,
+              input.last,
+              input.body,
+              input.pending === true,
+            ),
+          );
+          return view(reviewing);
+        }),
+      ),
+      reply: os.comments.reply.handler(({ input, errors }) =>
         onComment(errors, (reviewing) =>
           reviewing.reply(input.id, 'user', input.body, input.readUpTo, input.pending === true),
         ),
       ),
-      resolve: os.comments.resolve.handler(async ({ input, errors }) =>
+      resolve: os.comments.resolve.handler(({ input, errors }) =>
         onComment(errors, (reviewing) =>
           reviewing.resolve(input.id, input.resolved, input.readUpTo),
         ),
       ),
-      delete: os.comments.delete.handler(async ({ input, errors }) =>
+      delete: os.comments.delete.handler(({ input, errors }) =>
         onComment(errors, (reviewing) => reviewing.deleteComment(input.id)),
       ),
-      send: os.comments.send.handler(async ({ input, errors }) =>
+      send: os.comments.send.handler(({ input, errors }) =>
         onComment(errors, async (reviewing) => {
           const { id, at } = input;
           await reviewing.sendPending(
@@ -411,14 +436,16 @@ export const createReviewApi = (
           );
         }),
       ),
-      deleteReply: os.comments.deleteReply.handler(async ({ input, errors }) =>
+      deleteReply: os.comments.deleteReply.handler(({ input, errors }) =>
         onComment(errors, (reviewing) => reviewing.deleteReply(input.id, input.at)),
       ),
-      read: os.comments.read.handler(async ({ input, errors }) => {
-        const reviewing = await loading(errors, loaded);
-        await reviewing.markRead(input.reads);
-        return view(reviewing);
-      }),
+      read: os.comments.read.handler(({ input, errors }) =>
+        serially(async () => {
+          const reviewing = await loading(errors, loaded);
+          await reviewing.markRead(input.reads);
+          return view(reviewing);
+        }),
+      ),
     },
     source: {
       read: os.source.read.handler(({ input }) =>

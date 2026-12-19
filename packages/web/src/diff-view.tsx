@@ -1,6 +1,6 @@
 import type { Comment, FileDiff, FileSummary, Hunk, Row } from '@kaiko/api';
 import type { Accessor } from 'solid-js';
-import { createMemo, createResource, createSignal, For, Index, Show } from 'solid-js';
+import { createMemo, createResource, createSignal, For, Show, untrack } from 'solid-js';
 
 import { api } from './api';
 import type { RowRange } from './block';
@@ -10,11 +10,14 @@ import type { Highlighted, SourceRequest, Token } from './highlight';
 import { highlight, languageOf, sameRequest, tokensOfLine } from './highlight';
 import type { CharRange } from './inline-diff';
 import { inlineChanges, piecesToShow } from './inline-diff';
-import type { ThreadActions } from './thread';
+import type { ThreadActions, Writing } from './thread';
 import { Composer, flashingThread, Thread, Unresolved } from './thread';
 
-/** Rows `first ..= last` of the file being commented on. */
-export type CommentRange = { readonly first: number; readonly last: number };
+/**
+ * The comment being written on the file (REQ-WEB-COMMENT): on rows `first ..= last`, or, with no
+ * rows, on lines no longer in the diff (REQ-WEB-FOLLOW).
+ */
+export type DraftShown = Writing & { readonly rows: RowRange | undefined };
 
 /** Whether the click ended a text selection, which should not change the review. */
 const isSelecting = (): boolean => window.getSelection()?.isCollapsed === false;
@@ -23,8 +26,9 @@ type Props = ThreadActions & {
   readonly file: FileSummary;
   /** The commits or trees the diff is between, to read the file's sides from. */
   readonly revisions: { readonly old: string; readonly new: string };
-  /** The file's rows, once loaded. */
+  /** The file's rows, once loaded, and the version they are of. */
   readonly diff: FileDiff | undefined;
+  readonly version: string | undefined;
   /** Whether a row is reviewed now (the rows carry the state they were loaded with). */
   readonly isReviewed: (row: number) => boolean;
   /**
@@ -32,8 +36,8 @@ type Props = ThreadActions & {
    * its top (REQ-WEB-COMMENT-OUTDATED).
    */
   readonly comments: readonly Comment[];
-  /** The range a new comment is being written on, if it is in this file. */
-  readonly composing: CommentRange | undefined;
+  /** The comment being written on the file, if there is one. */
+  readonly draft: DraftShown | undefined;
   /** Whether only the header is shown. */
   readonly collapsed: boolean;
   readonly onCollapsedChange: (collapsed: boolean) => void;
@@ -45,8 +49,55 @@ type Props = ThreadActions & {
   readonly onRowClick: (row: number) => void;
   readonly onHunkToggle: (hunk: number) => void;
   readonly onCommentClick: (row: number, shift: boolean) => void;
-  readonly onCommentAdd: (body: string, pending: boolean) => void;
+  readonly onDraftInput: (body: string) => void;
+  readonly onCommentAdd: (pending: boolean) => void;
   readonly onCommentCancel: () => void;
+};
+
+/**
+ * What the table of a file's diff shows, one line after another: a hunk's header, a row, a thread
+ * under the last row it is on, and the comment being written under its last row.
+ */
+type Line =
+  | { readonly kind: 'hunk'; readonly hunk: number }
+  | { readonly kind: 'row'; readonly row: number }
+  | { readonly kind: 'thread'; readonly comment: Comment }
+  | { readonly kind: 'draft' };
+
+/**
+ * The lines of the table, by a key that names the same line in every version of the file
+ * (REQ-WEB-FOLLOW): a row by its anchor, a hunk by its first row, a thread by its ID. A line kept
+ * from one version to the next is the same element of the page, so that what is in it stays and
+ * the browser keeps the view where it is (scroll anchoring) when lines come or go above it. A row
+ * without an anchor (an untrackable one) is the same line only within its version.
+ */
+const linesOf = (
+  diff: FileDiff,
+  version: string,
+  threadsEndingAt: (row: number) => readonly Comment[],
+  draftLast: number | undefined,
+): Map<string, Line> => {
+  const lines = new Map<string, Line>();
+  const rowKey = (row: number): string => {
+    const anchor = diff.rows[row]?.anchor;
+    const key = anchor === null || anchor === undefined ? `#${version}:${row}` : `=${anchor}`;
+    // An anchor names one line of a file; were one found twice, the row would be keyed by its
+    // position, so that no row is left out.
+    return lines.has(`r${key}`) ? `r#${version}:${row}` : `r${key}`;
+  };
+  diff.hunks.forEach((hunk, hunkIndex) => {
+    lines.set(`h${rowKey(hunk.firstRow)}`, { kind: 'hunk', hunk: hunkIndex });
+    for (let row = hunk.firstRow; row < hunk.firstRow + hunk.rowCount; row++) {
+      lines.set(rowKey(row), { kind: 'row', row });
+      for (const comment of threadsEndingAt(row)) {
+        lines.set(`t${comment.id}`, { kind: 'thread', comment });
+      }
+      if (draftLast === row) {
+        lines.set('d', { kind: 'draft' });
+      }
+    }
+  });
+  return lines;
 };
 
 /** Whether every change line of a file that has any is reviewed. */
@@ -279,7 +330,7 @@ const wholeHunk = (hunk: Hunk): RowRange => ({
 
 /** A file's diff in the unified layout: two line-number columns, the sign and the text. */
 export const DiffView = (props: Props) => {
-  const commentsEndingAt = (row: number) =>
+  const threadsEndingAt = (row: number) =>
     props.comments.filter(
       (comment) => comment.location.kind === 'current' && comment.location.lastRow === row,
     );
@@ -293,8 +344,14 @@ export const DiffView = (props: Props) => {
     onDeleteReply: (id, at) => props.onDeleteReply(id, at),
     watchRead: (element, comment) => props.watchRead(element, comment),
   };
-  /** The hunk header or the row under the pointer. */
-  const [hovered, setHovered] = createSignal<{ readonly hunk: Hunk; readonly row?: number }>();
+  const lines = createMemo(() =>
+    props.diff === undefined || props.version === undefined
+      ? new Map<string, Line>()
+      : linesOf(props.diff, props.version, threadsEndingAt, props.draft?.rows?.last),
+  );
+  const keys = createMemo(() => [...lines().keys()]);
+  /** The hunk header or the row under the pointer, by index. */
+  const [hovered, setHovered] = createSignal<{ readonly hunk: number; readonly row?: number }>();
   /**
    * The rows a click would toggle, shown while the pointer is over a row or a hunk header: the
    * row's block, or the whole hunk on its header or with Shift held.
@@ -302,12 +359,13 @@ export const DiffView = (props: Props) => {
   const pointed = createMemo((): RowRange | undefined => {
     const target = hovered();
     const rows = props.diff?.rows;
-    if (target === undefined || rows === undefined) {
+    const hunk = target === undefined ? undefined : props.diff?.hunks[target.hunk];
+    if (target === undefined || rows === undefined || hunk === undefined) {
       return undefined;
     }
     return target.row === undefined || shiftHeld()
-      ? wholeHunk(target.hunk)
-      : blockAt(rows, target.hunk, target.row);
+      ? wholeHunk(hunk)
+      : blockAt(rows, hunk, target.row);
   });
   const inPointed = (row: number) => {
     const range = pointed();
@@ -324,8 +382,10 @@ export const DiffView = (props: Props) => {
     const range = flashed();
     return range !== undefined && row >= range.first && row <= range.last;
   };
-  const inComposing = (row: number) =>
-    props.composing !== undefined && row >= props.composing.first && row <= props.composing.last;
+  const inComposing = (row: number) => {
+    const rows = props.draft?.rows;
+    return rows !== undefined && row >= rows.first && row <= rows.last;
+  };
   const oldSide = createHighlighted(() =>
     sideRequest(
       props.file,
@@ -382,6 +442,122 @@ export const DiffView = (props: Props) => {
     return Math.max(2, String(largest).length);
   });
 
+  /** The hunk the row at `index` is in. */
+  const hunkOf = (index: number): number =>
+    props.diff?.hunks.findIndex(
+      (hunk) => index >= hunk.firstRow && index < hunk.firstRow + hunk.rowCount,
+    ) ?? -1;
+
+  const draftComposer = (draft: Accessor<DraftShown>) => (
+    <Composer
+      label="Comment"
+      action="Comment"
+      placeholder="Leave a comment"
+      writing={draft()}
+      blocked={
+        draft().rows === undefined
+          ? 'The lines this comment was on have changed. Choose lines with + to send it there.'
+          : undefined
+      }
+      onInput={props.onDraftInput}
+      onSend={props.onCommentAdd}
+      onCancel={props.onCommentCancel}
+    />
+  );
+
+  const HunkLine = (line: { readonly hunk: () => number }) => (
+    <tr
+      class="hunk"
+      onMouseEnter={() => setHovered({ hunk: line.hunk() })}
+      onClick={() => {
+        if (!isSelecting()) {
+          props.onHunkToggle(line.hunk());
+        }
+      }}
+    >
+      <td colSpan={4}>
+        <code>{props.diff?.hunks[line.hunk()]?.header}</code>
+      </td>
+    </tr>
+  );
+
+  const RowLine = (line: { readonly index: () => number }) => {
+    const index = line.index;
+    return (
+      <Show when={props.diff?.rows[index()]}>
+        {(row) => (
+          <tr
+            classList={{
+              [row().kind]: true,
+              reviewed: props.isReviewed(index()),
+              untrackable: !row().trackable,
+              checkable: row().checkable,
+              'block-first': blockEdges().firsts.has(index()),
+              'block-last': blockEdges().lasts.has(index()),
+              composing: inComposing(index()),
+              flashing: inFlashed(index()),
+              // A hunk's unchanged lines do not change on a click on its header.
+              pointed: row().kind !== 'context' && inPointed(index()),
+            }}
+            onMouseEnter={() => setHovered({ hunk: hunkOf(index()), row: index() })}
+            onMouseDown={(event) => {
+              // A shift-click toggles the hunk, not extends the text selection.
+              if (event.shiftKey) {
+                event.preventDefault();
+              }
+            }}
+            onClick={(event) => {
+              if (isSelecting()) {
+                return;
+              }
+              if (event.shiftKey) {
+                props.onHunkToggle(hunkOf(index()));
+              } else {
+                props.onRowClick(index());
+              }
+            }}
+          >
+            <td
+              class="comment-gutter"
+              title={
+                !row().checkable
+                  ? undefined
+                  : !row().trackable
+                    ? 'Not tracked'
+                    : props.isReviewed(index())
+                      ? 'Reviewed'
+                      : 'Not reviewed'
+              }
+            >
+              {row().checkable && !row().trackable ? '?' : ''}
+              <button
+                type="button"
+                aria-label="Comment on this line"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  props.onCommentClick(index(), event.shiftKey);
+                }}
+              >
+                +
+              </button>
+            </td>
+            <td class="line">{row().oldLine ?? ''}</td>
+            <td class="line">{row().newLine ?? ''}</td>
+            <td class="text">
+              <code data-sign={sign(row())} style={{ '--hang': hangingIndent(row().text) }}>
+                <Code
+                  tokens={tokensOf(row())}
+                  text={row().text}
+                  changed={changedParts().get(index()) ?? []}
+                />
+              </code>
+            </td>
+          </tr>
+        )}
+      </Show>
+    );
+  };
+
   return (
     <section class="diff">
       <h2 class="file-header">
@@ -407,8 +583,21 @@ export const DiffView = (props: Props) => {
         <LineStat additions={props.file.additions} deletions={props.file.deletions} />
         <Unresolved count={unresolved()} />
       </h2>
-      <Show when={!props.collapsed && outdated().length > 0}>
+      {/* A comment being written on lines no longer in the diff stays, at the top with the
+          outdated threads, so that what was written is not lost (REQ-WEB-FOLLOW). */}
+      <Show
+        when={
+          !props.collapsed &&
+          (outdated().length > 0 ||
+            (props.draft !== undefined &&
+              props.draft.rows === undefined &&
+              props.diff !== undefined))
+        }
+      >
         <div class="outdated-threads">
+          <Show when={props.draft?.rows === undefined ? props.draft : undefined}>
+            {(draft) => <div class="outdated-draft">{draftComposer(draft)}</div>}
+          </Show>
           <For each={outdated()}>{(comment) => <Thread comment={comment} {...actions} />}</For>
         </div>
       </Show>
@@ -425,137 +614,53 @@ export const DiffView = (props: Props) => {
       </Show>
       <Show when={!props.collapsed && !props.withheld && props.diff?.hunks.length !== 0}>
         <table style={{ '--line-digits': lineDigits() }} onMouseLeave={() => setHovered(undefined)}>
-          <colgroup>
-            <col class="gutter" />
-            <col class="line" />
-            <col class="line" />
-            <col />
-          </colgroup>
-          <For each={props.diff?.hunks ?? []}>
-            {(hunk, hunkIndex) => (
-              <tbody>
-                <tr
-                  class="hunk"
-                  onMouseEnter={() => setHovered({ hunk })}
-                  onClick={() => {
-                    if (!isSelecting()) {
-                      props.onHunkToggle(hunkIndex());
-                    }
-                  }}
-                >
-                  <td colSpan={4}>
-                    <code>{hunk.header}</code>
-                  </td>
-                </tr>
-                <Index
-                  each={(props.diff?.rows ?? []).slice(
-                    hunk.firstRow,
-                    hunk.firstRow + hunk.rowCount,
-                  )}
-                >
-                  {(row, offset) => {
-                    const index = () => hunk.firstRow + offset;
+          <tbody>
+            <For each={keys()}>
+              {(key) => {
+                const line = () => lines().get(key);
+                // A key names one kind of line for good: only what is in it changes.
+                const kind = untrack(line)?.kind;
+                switch (kind) {
+                  case 'hunk':
                     return (
-                      <>
-                        <tr
-                          classList={{
-                            [row().kind]: true,
-                            reviewed: props.isReviewed(index()),
-                            untrackable: !row().trackable,
-                            checkable: row().checkable,
-                            'block-first': blockEdges().firsts.has(index()),
-                            'block-last': blockEdges().lasts.has(index()),
-                            composing: inComposing(index()),
-                            flashing: inFlashed(index()),
-                            // A hunk's unchanged lines do not change on a click on its header.
-                            pointed: row().kind !== 'context' && inPointed(index()),
-                          }}
-                          onMouseEnter={() => setHovered({ hunk, row: index() })}
-                          onMouseDown={(event) => {
-                            // A shift-click toggles the hunk, not extends the text selection.
-                            if (event.shiftKey) {
-                              event.preventDefault();
-                            }
-                          }}
-                          onClick={(event) => {
-                            if (isSelecting()) {
-                              return;
-                            }
-                            if (event.shiftKey) {
-                              props.onHunkToggle(hunkIndex());
-                            } else {
-                              props.onRowClick(index());
-                            }
-                          }}
-                        >
-                          <td
-                            class="comment-gutter"
-                            title={
-                              !row().checkable
-                                ? undefined
-                                : !row().trackable
-                                  ? 'Not tracked'
-                                  : props.isReviewed(index())
-                                    ? 'Reviewed'
-                                    : 'Not reviewed'
-                            }
-                          >
-                            {row().checkable && !row().trackable ? '?' : ''}
-                            <button
-                              type="button"
-                              aria-label="Comment on this line"
-                              onClick={(event) => {
-                                event.stopPropagation();
-                                props.onCommentClick(index(), event.shiftKey);
-                              }}
-                            >
-                              +
-                            </button>
-                          </td>
-                          <td class="line">{row().oldLine ?? ''}</td>
-                          <td class="line">{row().newLine ?? ''}</td>
-                          <td class="text">
-                            <code
-                              data-sign={sign(row())}
-                              style={{ '--hang': hangingIndent(row().text) }}
-                            >
-                              <Code
-                                tokens={tokensOf(row())}
-                                text={row().text}
-                                changed={changedParts().get(index()) ?? []}
-                              />
-                            </code>
-                          </td>
-                        </tr>
-                        <For each={commentsEndingAt(index())}>
-                          {(comment) => (
-                            <tr class="comment">
-                              <td colSpan={4}>
-                                <Thread comment={comment} {...actions} />
-                              </td>
-                            </tr>
-                          )}
-                        </For>
-                        <Show when={props.composing?.last === index()}>
-                          <tr class="composer">
+                      <HunkLine
+                        hunk={() => ((it) => (it?.kind === 'hunk' ? it.hunk : -1))(line())}
+                      />
+                    );
+                  case 'row':
+                    return (
+                      <RowLine index={() => ((it) => (it?.kind === 'row' ? it.row : -1))(line())} />
+                    );
+                  case 'thread':
+                    return (
+                      <Show
+                        when={((it) => (it?.kind === 'thread' ? it.comment : undefined))(line())}
+                      >
+                        {(comment) => (
+                          <tr class="comment">
                             <td colSpan={4}>
-                              <Composer
-                                label="Comment"
-                                action="Comment"
-                                placeholder="Leave a comment"
-                                onSend={props.onCommentAdd}
-                                onCancel={props.onCommentCancel}
-                              />
+                              <Thread comment={comment()} {...actions} />
                             </td>
                           </tr>
-                        </Show>
-                      </>
+                        )}
+                      </Show>
                     );
-                  }}
-                </Index>
-              </tbody>
-            )}
-          </For>
+                  case 'draft':
+                    return (
+                      <Show when={props.draft}>
+                        {(draft) => (
+                          <tr class="composer">
+                            <td colSpan={4}>{draftComposer(draft)}</td>
+                          </tr>
+                        )}
+                      </Show>
+                    );
+                  case undefined:
+                    return undefined;
+                }
+              }}
+            </For>
+          </tbody>
         </table>
       </Show>
     </section>
