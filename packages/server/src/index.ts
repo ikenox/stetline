@@ -13,6 +13,7 @@ import { createReviewApi } from './review-api';
 import { ensureBuilt, serveBuilt } from './web-built';
 import type { WebUi } from './web-dev';
 
+export type { KaikoBundle } from './bundle';
 export { FeedbackQueue } from './feedback-queue';
 export type { Feedback } from './feedback-queue';
 
@@ -59,8 +60,13 @@ export type ServerOptions = {
 /** A token: a path segment of letters, digits and hyphens, long enough not to be guessed. */
 const TOKEN = /^[A-Za-z0-9-]{32,}$/;
 
-/** The Web UI's package: its source, and its build in `dist/`. */
-const WEB_ROOT = fileURLToPath(new URL('../../web', import.meta.url));
+/**
+ * The Web UI's package: its source, and its build in `dist/`. In the published package, only its
+ * build, beside the bundle (scripts/build-package.ts).
+ */
+const WEB_ROOT = fileURLToPath(
+  new URL(import.meta.kaikoBundle?.webRoot ?? '../../web', import.meta.url),
+);
 
 /**
  * Rejects requests whose Host header is not the address the server listens on, so that a page

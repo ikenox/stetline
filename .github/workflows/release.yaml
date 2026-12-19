@@ -1,0 +1,33 @@
+# Publishes the kaiko plugin to npm when its release tag is pushed (docs/release.md). The tag is
+# what `claude plugin tag packages/claude-plugin --push` makes: kaiko--v<version of plugin.json>.
+# npm accepts the publish through trusted publishing (OIDC): no token is stored here.
+name: release
+run-name: release ${{ github.ref_name }}
+on:
+  push:
+    tags: ['kaiko--v*']
+permissions:
+  contents: read
+  id-token: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment: npm
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-node
+      - name: Check that the tag is plugin.json's version
+        run: |
+          version=$(jq -r .version packages/claude-plugin/.claude-plugin/plugin.json)
+          if [ "${GITHUB_REF_NAME}" != "kaiko--v${version}" ]; then
+            echo "the tag ${GITHUB_REF_NAME} is not kaiko--v${version}" >&2
+            exit 1
+          fi
+      - run: pnpm check
+      - run: pnpm --filter @kaiko/web exec playwright install --with-deps chromium
+      - run: pnpm test
+      - run: pnpm build:package
+      # Trusted publishing needs npm 11.5.1 or later.
+      - run: npm --version
+      - run: npm publish
+        working-directory: dist/package

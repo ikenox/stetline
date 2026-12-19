@@ -1,5 +1,5 @@
 {
   "name": "kaiko",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Review a diff line by line in Kaiko, and get the review comments into this session."
 }
