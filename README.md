@@ -48,7 +48,10 @@ npx kaiko mcp                                                     # add to your 
 
 You do not run `npx kaiko mcp` yourself: add it to your MCP client's configuration as an MCP server, and the client starts it and talks to it over stdio.
 
-Without `--base`, the diff is against your mainline; without `--worktree` or `--branch`, it is the working tree you are in. With `npx kaiko` alone, comments are not sent anywhere.
+- `--base`: the branch, tag or commit to compare with. Defaults to your mainline (such as main).
+- `--worktree` / `--branch`: the working tree or branch to review. Defaults to the working tree you are in.
+
+With `npx kaiko` alone, no agent is connected, so comments are not sent anywhere.
 
 ## Documentation
 
