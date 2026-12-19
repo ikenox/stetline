@@ -62,7 +62,7 @@ pnpm sample
 The branch `feature` has the following changes against the mainline (`origin/main`). The contents are in `scripts/sample-repo.ts`. If there is a kind of diff you want to check, add it there.
 
 - Files: an edit, an addition, a deletion, a move without content changes, a move with changes, a binary change and deletion, a mode change, an addition with execute permission, an empty file, a symbolic link, a 3000-line file, a generated file (`linguist-generated`), a file that loses its trailing newline.
-- Lines: highlighted TypeScript and Python, a change to only part of a line, long lines that wrap, tabs, Japanese.
+- Lines: highlighted TypeScript and Python, a change to only part of a line, long lines that wrap, tabs.
 - History: a merge of a mainline that advanced after the fork, uncommitted edits, untracked files.
 - Comments: replies from both sides, an unread agent reply, a resolved thread, a multi-line thread, an Outdated thread. They are put in the database inside the repository (`.git/kaiko`), so the data of the Kaiko you normally use is not touched.
 

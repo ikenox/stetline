@@ -14,12 +14,12 @@ const binary = (seed: number) =>
   Buffer.from(Array.from({ length: 64 }, (_, i) => (i * seed) % 256));
 
 // Code to read rather than numbered lines: highlighted, with words changed within lines, a line
-// long enough to wrap, and Japanese in comments and strings.
+// long enough to wrap.
 const server = (changes: { readonly branch: boolean; readonly mainline: boolean }) => [
   "import { createServer } from 'node:http';",
   "import type { IncomingMessage, ServerResponse } from 'node:http';",
   '',
-  '/** リクエストを処理するハンドラの型。 */',
+  '/** The type of a handler that serves a request. */',
   'type Handler = (request: IncomingMessage, response: ServerResponse) => Promise<void>;',
   '',
   ...(changes.branch
@@ -27,14 +27,14 @@ const server = (changes: { readonly branch: boolean; readonly mainline: boolean 
         'const DEFAULT_PORT = 8080;',
         'const MAX_BODY_BYTES = 2 * 1024 * 1024;',
         '',
-        '/** 本文を読み、上限を超えたらエラーにする。 */',
+        '/** Reads the body, and fails when it is over the limit. */',
         'const readBody = async (request: IncomingMessage, limit = MAX_BODY_BYTES): Promise<string> => {',
       ]
     : [
         'const PORT = 3000;',
         'const MAX_BODY = 1024 * 1024;',
         '',
-        '/** 本文を読む。 */',
+        '/** Reads the body. */',
         'const readBody = async (request: IncomingMessage): Promise<string> => {',
       ]),
   '  const chunks: Buffer[] = [];',
@@ -44,9 +44,9 @@ const server = (changes: { readonly branch: boolean; readonly mainline: boolean 
   ...(changes.branch
     ? [
         '    if (size > limit) {',
-        '      throw new RangeError(`本文が大きすぎます: ${size} バイト（上限は ${limit} バイト）。分割して送り直すか、上限を引き上げてください。`);',
+        '      throw new RangeError(`The body is too large: ${size} bytes, over the limit of ${limit} bytes. Send it again in smaller parts, or raise the limit.`);',
       ]
-    : ['    if (size > MAX_BODY) {', "      throw new Error('本文が大きすぎます');"]),
+    : ['    if (size > MAX_BODY) {', "      throw new Error('The body is too large');"]),
   '    }',
   '    chunks.push(chunk);',
   '  }',
@@ -55,12 +55,12 @@ const server = (changes: { readonly branch: boolean; readonly mainline: boolean 
   '',
   ...(changes.mainline
     ? [
-        '/** JSON で応答する。文字コードを明示する。 */',
+        '/** Responds with JSON, stating its charset. */',
         'const json = (response: ServerResponse, status: number, body: unknown): void => {',
         "  response.writeHead(status, { 'content-type': 'application/json; charset=utf-8' });",
       ]
     : [
-        '/** JSON で応答する。 */',
+        '/** Responds with JSON. */',
         'const json = (response: ServerResponse, status: number, body: unknown): void => {',
         "  response.writeHead(status, { 'content-type': 'application/json' });",
       ]),
@@ -69,7 +69,7 @@ const server = (changes: { readonly branch: boolean; readonly mainline: boolean 
   '',
   'const handle: Handler = async (request, response) => {',
   '  const body = await readBody(request);',
-  "  json(response, 200, { ok: true, length: body.length, message: 'こんにちは' });",
+  "  json(response, 200, { ok: true, length: body.length, message: 'hello' });",
   '};',
   '',
   changes.branch
@@ -124,12 +124,12 @@ const base = repo.commit('base', {
   Makefile: makefile(false),
   'scripts/run.sh': ['#!/bin/sh', 'echo run'],
   'docs/guide.md': ['# Guide', '', ...lines('guide paragraph ', 12)],
-  'docs/guide.ja.md': [
-    '# ガイド',
+  'docs/overview.md': [
+    '# Overview',
     '',
-    'Kaiko は、エージェントの変更を一行ずつレビューするための道具です。',
+    'Kaiko is a tool for reviewing the changes of an agent line by line.',
     '',
-    '変更行をクリックすると、レビュー済みになります。',
+    'Click a changed line to mark it reviewed.',
   ],
 });
 repo.setMainline(base);
@@ -167,28 +167,26 @@ repo.commit('binary, mode, symlink and a large file', {
   'data/large.txt': lines('large line ', 3000),
 });
 
-// A third commit, of code to read: words changed within lines, a long line, tabs, Japanese, a
+// A third commit, of code to read: words changed within lines, a long line, tabs, prose, a
 // generated file, an added executable, an empty file, a removed binary, and a file that loses its
 // last newline.
 writeFileSync(path('src/empty.ts'), '');
 writeFileSync(path('config/settings.json'), '{\n  "retries": 5,\n  "verbose": true\n}');
-repo.write({
-  'scripts/deploy.sh': ['#!/bin/sh', 'set -eu', 'make build', 'echo "デプロイしました"'],
-});
+repo.write({ 'scripts/deploy.sh': ['#!/bin/sh', 'set -eu', 'make build', 'echo "Deployed"'] });
 chmodSync(path('scripts/deploy.sh'), 0o755);
 const branchServer = server({ branch: true, mainline: false });
-repo.commit('code: server, Makefile, Python, Japanese docs and generated code', {
+repo.commit('code: server, Makefile, Python, docs and generated code', {
   'src/server.ts': branchServer,
   'src/summarize.py': python(true),
   Makefile: makefile(true),
-  'docs/guide.ja.md': [
-    '# ガイド',
+  'docs/overview.md': [
+    '# Overview',
     '',
-    'Kaiko は、エージェントが書いた変更を一行ずつレビューするための道具です。',
+    'Kaiko is a tool for reviewing the changes an agent wrote, line by line.',
     '',
-    '変更行をクリックすると、その行はレビュー済みになります。もう一度クリックすると戻ります。',
+    'Click a changed line to mark that line reviewed. Click it again to undo.',
     '',
-    'コメントは、エージェントのセッションにそのまま届きます。',
+    "Comments go straight to the agent's session.",
   ],
   'src/generated/api.ts': lines('export const generated', 40).map((line) => `${line} = 2;`),
   'assets/old-icon.png': null,
@@ -293,7 +291,7 @@ A repository to try Kaiko on: branch "feature" against the mainline origin/main,
   removed binary, a mode change, an added executable, an empty file, a symbolic link, a large
   file, a generated file, and a file that loses its last newline;
 - lines: highlighted TypeScript and Python, words changed within lines, lines long enough to wrap,
-  tabs, and Japanese;
+  and tabs;
 - history: a merge of the mainline, which moved on after the branch started, and changes not
   committed yet;
 - comments: replies of both sides, an unread reply of the agent's, a resolved thread, a thread on

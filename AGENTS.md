@@ -14,7 +14,7 @@ Write all of the project's natural language in English. This covers:
 
 This is about what goes into the repository and onto GitHub. Talk with the developer in whatever language they use.
 
-Text that is Japanese on purpose stays as it is: test fixtures that check how non-ASCII text is handled, the Japanese sample content that `scripts/sample-repo.ts` writes, and `README.ja.md`, the Japanese translation of `README.md`. When you change `README.md`, change `README.ja.md` to match.
+Text that is Japanese on purpose stays as it is: test fixtures that check how non-ASCII text is handled, and `README.ja.md`, the Japanese translation of `README.md`. When you change `README.md`, change `README.ja.md` to match.
 
 ## Where to read next
 
