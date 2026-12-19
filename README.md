@@ -52,10 +52,10 @@ With `npx kaiko` alone, no agent is connected, so comments are not sent anywhere
 
 ### As an MCP server
 
-Add Kaiko to your MCP client as an MCP server started with `npx kaiko mcp`. In Claude Code:
+With agents other than Claude Code, add Kaiko to your MCP client's configuration as an MCP server started with `npx kaiko mcp`:
 
-```sh
-claude mcp add kaiko -- npx kaiko mcp
+```json
+{ "mcpServers": { "kaiko": { "command": "npx", "args": ["kaiko", "mcp"] } } }
 ```
 
 The agent decides which working tree or branch to open when it opens Kaiko (the `kaiko_open` tool).

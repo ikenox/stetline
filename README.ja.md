@@ -52,10 +52,10 @@ npx kaiko [--base <ref>] [--worktree <path> | --branch <name>]   # ターミナ�
 
 ### MCP サーバーとして使う
 
-MCP クライアントに、`npx kaiko mcp` で起動する MCP サーバーとして Kaiko を追加します。Claude Code なら次のとおりです。
+Claude Code 以外のエージェントでは、MCP クライアントの設定に、`npx kaiko mcp` で起動する MCP サーバーとして Kaiko を追加します。
 
-```sh
-claude mcp add kaiko -- npx kaiko mcp
+```json
+{ "mcpServers": { "kaiko": { "command": "npx", "args": ["kaiko", "mcp"] } } }
 ```
 
 どの作業ツリーやブランチを開くかは、エージェントが Kaiko を開くとき（`kaiko_open` ツール）に決めます。
