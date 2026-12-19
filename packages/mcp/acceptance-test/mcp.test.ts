@@ -1,5 +1,5 @@
 import type { ApiClient } from '@kaiko/api';
-import { GitFixture, lines } from '@kaiko/git/test-support';
+import { GitFixture, lines, Tripwire } from '@kaiko/git/test-support';
 import { importingLoader, serveMcp } from '@kaiko/mcp';
 import type { McpLoader } from '@kaiko/mcp';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -140,6 +140,21 @@ describe("Kaiko's MCP server", () => {
     const missing = await client.callTool({ name: 'kaiko_open', arguments: { branch: 'nothing' } });
     expect(missing).toMatchObject({ isError: true });
     expect(JSON.stringify(missing.content)).toContain('nothing is not a branch');
+  });
+
+  test('REQ-GIT-NO-REPOSITORY-CODE: kaiko_open does not take a directory shaped like a bare repository for one', async () => {
+    const planted = new GitFixture();
+    const tripwire = new Tripwire();
+    try {
+      planted.commit('one', { 'a.ts': ['a'] });
+      const evil = tripwire.plantBareRepository(planted, 'evil');
+      const result = await client.callTool({ name: 'kaiko_open', arguments: { cwd: evil } });
+      expect(result.isError).toBe(true);
+      expect(tripwire.ran).toEqual([]);
+    } finally {
+      tripwire.dispose();
+      planted.dispose();
+    }
   });
 
   test("REQ-MCP-OPEN: a comment on a working tree other than cwd's names it, and one on cwd's own does not", async () => {

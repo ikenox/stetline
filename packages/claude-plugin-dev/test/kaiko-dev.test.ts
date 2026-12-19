@@ -58,7 +58,9 @@ const engine = (
     runs
       .filter(({ argv }) => /\b(ln|rm|mkdir)\b/.test(argv[2] ?? ''))
       .map(({ argv }) => [argv[2], ...argv.slice(4)]);
-  return { tools, changes };
+  /** The git commands the mod ran, with their arguments. */
+  const gits = () => runs.filter(({ argv }) => argv[0] === 'git').map(({ argv }) => argv.slice(1));
+  return { tools, changes, gits };
 };
 
 const start = ($: Engine) =>
@@ -83,6 +85,24 @@ test("/kaiko-dev attach loads plugin-authoring, then links the working tree's ka
     ['mkdir -p "$1" && ln -sfn "$2" "$1/$3"', FOLDER, `${ROOT}/packages/claude-plugin`, 'kaiko'],
   ]);
   expect(said).toContain(`the kaiko plugin of ${ROOT}`);
+});
+
+test('/kaiko-dev attach runs git so that the working directory cannot have it run a program', async ($, on) => {
+  const seen = engine(on);
+  await start($);
+  await run($, 'attach');
+  expect(seen.gits()).toEqual([
+    [
+      '-c',
+      'safe.bareRepository=explicit',
+      '-c',
+      'core.fsmonitor=false',
+      '-c',
+      'core.hooksPath=/dev/null',
+      'rev-parse',
+      '--show-toplevel',
+    ],
+  ]);
 });
 
 test('/kaiko-dev attach refuses a working tree that is not Kaiko', async ($, on) => {

@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 
 import { GitFixture, lines } from '../test-support/git-fixture';
 import { nodeRunner } from '../test-support/node-runner';
+import { Tripwire } from '../test-support/tripwire';
 
 let repo: GitFixture;
 let git: GitRepository;
@@ -108,5 +109,53 @@ describe('GitRepository', () => {
     expect([...(await git.generated(tree, paths))]).toEqual(['sub/c.ts']);
     const sub = new GitRepository(nodeRunner, `${repo.dir}/sub`);
     expect((await sub.generated(sha, ['sub/b.ts'])).has('sub/b.ts')).toBe(true);
+  });
+});
+
+describe('GitRepository and the code a repository chooses', () => {
+  let tripwire: Tripwire;
+
+  beforeEach(() => {
+    tripwire = new Tripwire();
+  });
+
+  afterEach(() => {
+    tripwire.dispose();
+  });
+
+  test('REQ-GIT-NO-REPOSITORY-CODE: a directory shaped like a bare repository is not taken for one, and runs nothing', async () => {
+    const head = repo.commit('one', { 'a.ts': ['a'] });
+    const evil = tripwire.plantBareRepository(repo, 'evil');
+    // The plant works against git as it is: git takes the directory for a repository and runs
+    // its monitor and hooks.
+    repo.git('-C', evil, 'status', '--porcelain');
+    repo.git('-C', evil, 'update-ref', 'refs/probe', head);
+    expect(tripwire.ran).toEqual(expect.arrayContaining(['fsmonitor', 'reference-transaction']));
+    tripwire.reset();
+
+    const inside = new GitRepository(nodeRunner, evil);
+    await expect(inside.snapshot()).rejects.toThrow();
+    const tree = repo.git('rev-parse', 'HEAD^{tree}');
+    await expect(inside.retain({ tree, head })).rejects.toThrow();
+    await expect(inside.root()).rejects.toThrow();
+    expect(tripwire.ran).toEqual([]);
+  });
+
+  test("REQ-GIT-NO-REPOSITORY-CODE: runs neither the repository's file system monitor nor its hooks", async () => {
+    repo.commit('one', { 'a.ts': ['a'] });
+    tripwire.arm(repo);
+    repo.git('update-ref', 'refs/probe', 'HEAD');
+    repo.git('status', '--porcelain');
+    expect(tripwire.ran).toEqual(expect.arrayContaining(['fsmonitor', 'reference-transaction']));
+    tripwire.reset();
+
+    repo.write({ 'a.ts': ['changed'], 'b.ts': ['b'] });
+    const head = await git.head();
+    const tree = await git.snapshot();
+    await git.snapshotDiffers(tree);
+    await git.retain({ tree, head });
+    await git.release({ tree, head });
+    expect(repo.git('ls-tree', '--name-only', tree).split('\n')).toContain('b.ts');
+    expect(tripwire.ran).toEqual([]);
   });
 });
