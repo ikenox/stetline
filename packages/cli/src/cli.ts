@@ -26,6 +26,7 @@ switch (command.kind) {
       cwd: resolve(command.dir),
       serve: command.serve,
       spec: command.spec,
+      openBrowser,
     });
     process.stdout.write(`Kaiko is running at ${app.url}\nPress Ctrl+C to stop.\n`);
     if (command.open) {

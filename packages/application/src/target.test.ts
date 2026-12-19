@@ -82,6 +82,7 @@ const setup = (
       );
     },
     ref: (name) => Promise.resolve(options.refs?.[name] ?? { kind: 'missing' }),
+    remoteBranch: () => Promise.resolve(null),
     mergeBase: (a, b) => {
       const known = options.mergeBases?.[`${a}..${b}`];
       return Promise.resolve(known === undefined ? BASE : known);

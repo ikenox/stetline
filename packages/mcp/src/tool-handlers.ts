@@ -25,7 +25,7 @@ export type ToolSession = {
 /** Registers Kaiko's tools on `mcp`, working on `session`; removing them undoes it. */
 export const registerTools = (mcp: McpServer, session: ToolSession): RegisteredTool[] => [
   mcp.registerTool(OPEN.name, OPEN.config, async (input) => {
-    const { worktree, branch, base, open_browser: openInBrowser } = input;
+    const { worktree, branch, base, open_browser: openInBrowser, embedded } = input;
     if (worktree !== undefined && branch !== undefined) {
       return {
         content: [{ type: 'text', text: 'Give worktree or branch, not both.' }],
@@ -43,7 +43,7 @@ export const registerTools = (mcp: McpServer, session: ToolSession): RegisteredT
     if (openInBrowser === true) {
       session.openBrowser(app.url);
     }
-    return { content: [{ type: 'text', text: app.url }] };
+    return { content: [{ type: 'text', text: embedded === true ? app.embeddedUrl : app.url }] };
   }),
 
   mcp.registerTool(

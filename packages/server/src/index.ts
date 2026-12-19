@@ -1,6 +1,7 @@
 import { DiffCache } from '@kaiko/application';
-import type { TargetSpec } from '@kaiko/application';
+import type { PullRequests, TargetSpec } from '@kaiko/application';
 import { GitRepository } from '@kaiko/git';
+import { GhPullRequests } from '@kaiko/github';
 import { SqliteReviewStore } from '@kaiko/sqlite';
 import { RPCHandler } from '@orpc/server/fetch';
 import { join } from 'node:path';
@@ -18,11 +19,17 @@ import { watchWorkingTree } from './working-tree-watcher';
 export type { KaikoBundle } from './bundle';
 export { FeedbackQueue } from './feedback-queue';
 export type { Feedback } from './feedback-queue';
-export type { TargetSpec } from '@kaiko/application';
+export type { PullRequest, PullRequests, TargetSpec } from '@kaiko/application';
 
 export type KaikoServer = {
   /** The Web UI's URL, including the per-launch token. */
   readonly url: string;
+  /**
+   * The Web UI's URL for a browser embedded in an app, such as the Claude desktop app's browser
+   * pane, which opens new tabs inside it: the page opens its links in the default browser
+   * (REQ-WEB-LINK).
+   */
+  readonly embeddedUrl: string;
   /** Feedback sent from the Web UI, waiting for an adapter or an agent. */
   readonly feedback: FeedbackQueue;
   /**
@@ -68,6 +75,16 @@ export type ServerOptions = {
   readonly feedback?: FeedbackQueue;
   /** How it serves; by default the built Web UI, at a random port and token. */
   readonly serve?: ServeOptions;
+  /**
+   * Where the target's pull request is looked up (REQ-WEB-PULL-REQUEST); by default GitHub, with
+   * the GitHub CLI (`gh`).
+   */
+  readonly pullRequests?: PullRequests;
+  /**
+   * Opens a URL in the user's default browser, for a link the Web UI follows
+   * (REQ-SERVER-OPEN-LINK). Always given, so that a server started by a test opens none.
+   */
+  readonly openBrowser: (url: string) => void;
 };
 
 /** A token: a path segment of letters, digits and hyphens, long enough not to be guessed. */
@@ -138,6 +155,8 @@ export const startServer = async (options: ServerOptions): Promise<KaikoServer> 
               }),
           }),
       log,
+      pullRequests: options.pullRequests ?? new GhPullRequests(nodeCommandRunner, options.cwd),
+      openBrowser: options.openBrowser,
     },
   );
   const rpc = new RPCHandler(api.router);
@@ -198,6 +217,8 @@ export const startServer = async (options: ServerOptions): Promise<KaikoServer> 
   }
   return {
     url: `http://${host}/${token}/`,
+    // Read by the Web UI (packages/web/src/app.tsx, `opensLinksOutside`).
+    embeddedUrl: `http://${host}/${token}/?links=default-browser`,
     feedback,
     reply: api.reply,
     open: api.open,

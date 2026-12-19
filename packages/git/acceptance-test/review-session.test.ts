@@ -1,5 +1,5 @@
-import type { Dependencies, TargetSpec } from '@kaiko/application';
-import { CommentNotFoundError, ReviewSession } from '@kaiko/application';
+import type { Dependencies, PullRequest, TargetSpec } from '@kaiko/application';
+import { CommentNotFoundError, pullRequestOf, ReviewSession } from '@kaiko/application';
 import { GitRepository } from '@kaiko/git';
 import type { EdgeDiff } from '@kaiko/lineage';
 import { SqliteReviewStore } from '@kaiko/sqlite';
@@ -229,6 +229,49 @@ describe('review targets', () => {
     await expect(open({ base: 'unrelated', target: { kind: 'worktree' } })).rejects.toThrow(
       'has no common ancestor',
     );
+  });
+
+  test('REQ-APP-PULL-REQUEST: finds the pull request by the names of the branches on the remote', async () => {
+    const pr = (number: number, state: PullRequest['state']): PullRequest => ({
+      number,
+      title: `PR ${number}`,
+      url: `https://github.com/o/r/pull/${number}`,
+      state,
+    });
+    const asked: string[] = [];
+    const pullRequests = {
+      find: (head: string, base: string) => {
+        asked.push(`${head}..${base}`);
+        return Promise.resolve(
+          head === 'pushed' && base === 'main'
+            ? [pr(1, 'closed'), pr(3, 'open'), pr(2, 'open')]
+            : [],
+        );
+      },
+    };
+    const find = async (spec: TargetSpec) => {
+      const session = await open(spec);
+      return pullRequestOf(env.deps.local, pullRequests, session.target, session.base.name);
+    };
+    const tip = env.repo.commit('committed', { 'b.ts': ['b1'] });
+    env.repo.git('remote', 'add', 'origin', 'https://example.com/origin.git');
+    env.repo.git('update-ref', 'refs/remotes/origin/pushed', tip);
+
+    // A branch without an upstream goes by its own name.
+    expect(await find(WORKTREE)).toBeNull();
+    // The branch's upstream, against the mainline `origin/main`: the newest open one.
+    env.repo.git('branch', '--quiet', '--set-upstream-to', 'origin/pushed');
+    expect(await find(WORKTREE)).toEqual(pr(3, 'open'));
+    expect(await find({ target: { kind: 'branch', name: 'origin/pushed' } })).toEqual(
+      pr(3, 'open'),
+    );
+    expect(asked).toEqual(['feature..main', 'pushed..main', 'pushed..main']);
+
+    // None for a base that is not a branch, or a detached HEAD.
+    expect(await find({ base: env.base, target: { kind: 'worktree' } })).toBeNull();
+    env.repo.git('checkout', '--quiet', '--detach');
+    expect(await find(WORKTREE)).toBeNull();
+    expect(asked).toHaveLength(3);
   });
 
   test('REQ-APP-TARGET-BRANCH: shows a local or remote-tracking branch up to its tip, without the uncommitted changes', async () => {

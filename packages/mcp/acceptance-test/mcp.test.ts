@@ -44,7 +44,13 @@ afterAll(async () => {
   repo.dispose();
 });
 
-type OpenArgs = { cwd?: string; worktree?: string; branch?: string; base?: string };
+type OpenArgs = {
+  cwd?: string;
+  worktree?: string;
+  branch?: string;
+  base?: string;
+  embedded?: boolean;
+};
 
 const openUrl = async (args: OpenArgs = {}): Promise<string> => {
   const result = await client.callTool({ name: 'kaiko_open', arguments: args });
@@ -65,6 +71,15 @@ describe("Kaiko's MCP server", () => {
     const response = await fetch(await openUrl());
     expect(response.status).toBe(200);
     expect(response.headers.get('content-type')).toContain('text/html');
+  });
+
+  test('REQ-MCP-OPEN: with embedded, returns a URL whose Web UI opens links in the default browser', async () => {
+    const plain = new URL(await openUrl());
+    const embedded = new URL(await openUrl({ embedded: true }));
+    expect(embedded.pathname).toBe(plain.pathname);
+    expect(embedded.searchParams.get('links')).toBe('default-browser');
+    expect(plain.searchParams.get('links')).toBeNull();
+    expect((await fetch(embedded)).status).toBe(200);
   });
 
   test('REQ-MCP-OPEN: shows the working tree that holds the given directory', async () => {

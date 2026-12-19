@@ -10,6 +10,7 @@
     "@kaiko/api": "workspace:*",
     "@kaiko/application": "workspace:*",
     "@kaiko/git": "workspace:*",
+    "@kaiko/github": "workspace:*",
     "@kaiko/lineage": "workspace:*",
     "@kaiko/review": "workspace:*",
     "@kaiko/sqlite": "workspace:*",

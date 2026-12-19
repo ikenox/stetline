@@ -1,0 +1,13 @@
+{
+  "name": "@kaiko/github",
+  "private": true,
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@kaiko/application": "workspace:*",
+    "zod": "catalog:"
+  }
+}

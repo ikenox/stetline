@@ -1,6 +1,16 @@
-import type { Comment, FileDiff, FileSummary, Review, ReviewChange } from '@kaiko/api';
+import type { Comment, FileDiff, FileSummary, PullRequest, Review, ReviewChange } from '@kaiko/api';
 import type { Accessor } from 'solid-js';
-import { batch, createEffect, createMemo, createSignal, For, on, onCleanup, Show } from 'solid-js';
+import {
+  batch,
+  createEffect,
+  createMemo,
+  createResource,
+  createSignal,
+  For,
+  on,
+  onCleanup,
+  Show,
+} from 'solid-js';
 import { createStore, reconcile } from 'solid-js/store';
 
 import type { Failure, Result } from './api';
@@ -38,7 +48,71 @@ export const titleOf = (review: Review | undefined): string => {
   return `${name} → ${review.base.name} · Kaiko`;
 };
 
-const Place = (props: { readonly review: Review }) => {
+/**
+ * Whether the page was opened in a browser embedded in an app, as the URL it was opened with says
+ * (the app server's `embeddedUrl`): such a browser opens new tabs inside it, over the review, so
+ * links open in the default browser instead (REQ-WEB-LINK). Which browser shows the page is never
+ * guessed.
+ */
+const opensLinksOutside =
+  new URLSearchParams(window.location.search).get('links') === 'default-browser';
+
+/**
+ * What the pull request is looked up by (REQ-WEB-PULL-REQUEST): the target's branch and the base,
+ * so that it is looked up again only when one of them is another.
+ */
+export const pullRequestKey = (review: Review | undefined): string | undefined => {
+  if (review === undefined) {
+    return undefined;
+  }
+  const { target } = review;
+  const where = target.kind === 'worktree' ? target.worktree : target.ref;
+  return JSON.stringify([target.kind, where, target.branch, review.base.name]);
+};
+
+/**
+ * The icon of each state of a pull request (REQ-WEB-PULL-REQUEST), drawn as GitHub draws it (its
+ * Octicons, MIT): open, merged and closed.
+ */
+const PULL_REQUEST_ICONS: Readonly<Record<PullRequest['state'], string>> = {
+  open: 'M1.5 3.25a2.25 2.25 0 1 1 3 2.122v5.256a2.251 2.251 0 1 1-1.5 0V5.372A2.25 2.25 0 0 1 1.5 3.25Zm5.677-.177L9.573.677A.25.25 0 0 1 10 .854V2.5h1A2.5 2.5 0 0 1 13.5 5v5.628a2.251 2.251 0 1 1-1.5 0V5a1 1 0 0 0-1-1h-1v1.646a.25.25 0 0 1-.427.177L7.177 3.427a.25.25 0 0 1 0-.354ZM3.75 2.5a.75.75 0 1 0 0 1.5.75.75 0 0 0 0-1.5Zm0 9.5a.75.75 0 1 0 0 1.5.75.75 0 0 0 0-1.5Zm8.25.75a.75.75 0 1 0 1.5 0 .75.75 0 0 0-1.5 0Z',
+  merged:
+    'M5.45 5.154A4.25 4.25 0 0 0 9.25 7.5h1.378a2.251 2.251 0 1 1 0 1.5H9.25A5.734 5.734 0 0 1 5 7.123v3.505a2.25 2.25 0 1 1-1.5 0V5.372a2.25 2.25 0 1 1 1.95-.218ZM4.25 13.5a.75.75 0 1 0 0-1.5.75.75 0 0 0 0 1.5Zm8.5-4.5a.75.75 0 1 0 0-1.5.75.75 0 0 0 0 1.5ZM5 3.25a.75.75 0 1 0 0 .005V3.25Z',
+  closed:
+    'M3.25 1A2.25 2.25 0 0 1 4 5.372v5.256a2.251 2.251 0 1 1-1.5 0V5.372A2.251 2.251 0 0 1 3.25 1Zm9.5 5.5a.75.75 0 0 1 .75.75v3.378a2.251 2.251 0 1 1-1.5 0V7.25a.75.75 0 0 1 .75-.75Zm-2.03-5.273a.75.75 0 0 1 1.06 0l.97.97.97-.97a.748.748 0 0 1 1.265.332.75.75 0 0 1-.205.729l-.97.97.97.97a.751.751 0 0 1-.018 1.042.751.751 0 0 1-1.042.018l-.97-.97-.97.97a.749.749 0 0 1-1.275-.326.749.749 0 0 1 .215-.734l.97-.97-.97-.97a.75.75 0 0 1 0-1.06ZM2.5 12.25a.75.75 0 1 0 1.5 0 .75.75 0 0 0-1.5 0ZM3.25 3.5a.75.75 0 1 0 0-.005V3.5Zm9.5 8a.75.75 0 1 0 0 1.5.75.75 0 0 0 0-1.5Z',
+};
+
+/**
+ * A link to the target's pull request: its number, after an icon of its state in the state's
+ * color (REQ-WEB-PULL-REQUEST).
+ */
+const PullRequestLink = (props: {
+  readonly pullRequest: PullRequest;
+  readonly onOpen: (url: string) => void;
+}) => (
+  <a
+    class={`pull-request ${props.pullRequest.state}`}
+    href={props.pullRequest.url}
+    rel="noopener noreferrer"
+    onClick={(event) => {
+      event.preventDefault();
+      props.onOpen(props.pullRequest.url);
+    }}
+    aria-label={`Pull request #${props.pullRequest.number}, ${props.pullRequest.state}`}
+    title={`${props.pullRequest.title} (${props.pullRequest.state})`}
+  >
+    <svg viewBox="0 0 16 16" aria-hidden="true">
+      <path d={PULL_REQUEST_ICONS[props.pullRequest.state]} />
+    </svg>
+    {`#${props.pullRequest.number}`}
+  </a>
+);
+
+const Place = (props: {
+  readonly review: Review;
+  readonly pullRequest: PullRequest | null;
+  readonly onOpenLink: (url: string) => void;
+}) => {
   const where = () => {
     const { target } = props.review;
     return target.kind === 'worktree'
@@ -78,6 +152,9 @@ const Place = (props: { readonly review: Review }) => {
       >
         {props.review.base.name}
       </span>
+      <Show when={props.pullRequest}>
+        {(pullRequest) => <PullRequestLink pullRequest={pullRequest()} onOpen={props.onOpenLink} />}
+      </Show>
     </span>
   );
 };
@@ -236,6 +313,22 @@ export const App = () => {
       diff.rows.map((row) => row.reviewed),
     );
     setDiffs(key, { version, diff });
+  };
+
+  /**
+   * Opens a page outside Kaiko (REQ-WEB-LINK): in a new tab or, in a browser embedded in an app, in
+   * the user's default browser. The app server opens that one, as a page cannot open another
+   * browser; a failure is shown, as following the link did nothing.
+   */
+  const openLink = async (url: string): Promise<void> => {
+    if (!opensLinksOutside) {
+      window.open(url, '_blank', 'noopener,noreferrer');
+      return;
+    }
+    const result = await api.browser.open({ url });
+    if (!result.isSuccess) {
+      fail(result);
+    }
   };
 
   /** How many reviews were taken in: a review taken in after another is newer. */
@@ -452,6 +545,17 @@ export const App = () => {
   createEffect(() => {
     document.title = titleOf(review());
   });
+  // Looked up apart from the review, which is shown without waiting for it (REQ-WEB-PULL-REQUEST).
+  const [pullRequestLookup] = createResource(
+    () => pullRequestKey(review()),
+    async () => {
+      const { error, data } = await api.review.pullRequest();
+      return error === null ? data : null;
+    },
+  );
+  /** The pull request of the target and the base shown; none while it is looked up again. */
+  const pullRequest = () =>
+    pullRequestLookup.state === 'ready' ? (pullRequestLookup() ?? null) : null;
   const sendAll = () => void run(() => api.comments.send({}));
   /** The unresolved threads the agent replied to since they were read (REQ-WEB-COMMENT-UNREAD). */
   const unreadCount = () =>
@@ -497,6 +601,7 @@ export const App = () => {
     onDelete: (id) => void run(() => api.comments.delete({ id })),
     onDeleteReply: (id, at) => void run(() => api.comments.deleteReply({ id, at })),
     watchRead: readTracker.watch,
+    onOpenLink: (url) => void openLink(url),
   };
 
   /**
@@ -740,7 +845,15 @@ export const App = () => {
             />
           )}
         </Show>
-        <Show when={review()}>{(shown) => <Place review={shown()} />}</Show>
+        <Show when={review()}>
+          {(shown) => (
+            <Place
+              review={shown()}
+              pullRequest={pullRequest()}
+              onOpenLink={(url) => void openLink(url)}
+            />
+          )}
+        </Show>
       </header>
       <Show when={error()}>{(message) => <div class="error">{message()}</div>}</Show>
       <For each={review()?.errors ?? []}>{(message) => <div class="error">{message}</div>}</For>

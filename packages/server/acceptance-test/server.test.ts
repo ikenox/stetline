@@ -18,7 +18,7 @@ let server: KaikoServer;
 
 beforeEach(async () => {
   repo = new GitFixture();
-  server = await startServer({ cwd: repo.dir });
+  server = await startServer({ openBrowser: () => undefined, cwd: repo.dir });
 });
 
 afterEach(async () => {
@@ -54,7 +54,7 @@ describe('server', () => {
   });
 
   test('REQ-SERVER-TOKEN: a new launch has a new token', async () => {
-    const other = await startServer({ cwd: repo.dir });
+    const other = await startServer({ openBrowser: () => undefined, cwd: repo.dir });
     try {
       expect(new URL(other.url).pathname).not.toBe(new URL(server.url).pathname);
     } finally {
@@ -76,7 +76,7 @@ describe('server', () => {
 
     const touched = Date.now() / 1000;
     utimesSync(join(WEB_ROOT, 'src/main.tsx'), touched, touched);
-    const other = await startServer({ cwd: repo.dir });
+    const other = await startServer({ openBrowser: () => undefined, cwd: repo.dir });
     try {
       expect(statSync(join(WEB_ROOT, 'dist/index.html')).mtimeMs).toBeGreaterThanOrEqual(
         touched * 1000,
@@ -87,7 +87,11 @@ describe('server', () => {
   }, 60_000);
 
   test('REQ-SERVER-WEB-DEV: in development, serves the Web UI from its source, with hot module replacement', async () => {
-    const dev = await startServer({ cwd: repo.dir, serve: { dev: true } });
+    const dev = await startServer({
+      openBrowser: () => undefined,
+      cwd: repo.dir,
+      serve: { dev: true },
+    });
     try {
       const url = new URL(dev.url);
       const page = await (await fetch(url)).text();
@@ -121,7 +125,11 @@ describe('server', () => {
         await new Promise((resolve) => setTimeout(resolve, 5));
       }
     })();
-    const dev = await startServer({ cwd: repo.dir, serve: { dev: true, port, token } });
+    const dev = await startServer({
+      openBrowser: () => undefined,
+      cwd: repo.dir,
+      serve: { dev: true, port, token },
+    });
     try {
       expect(await asking).toBe(200);
     } finally {
@@ -166,6 +174,32 @@ describe('server', () => {
     ).resolves.toBeDefined();
   }, 30_000);
 
+  test('REQ-SERVER-OPEN-LINK: opens http and https URLs in the default browser, and nothing else', async () => {
+    const opened: string[] = [];
+    const app = await startServer({
+      cwd: repo.dir,
+      openBrowser: (url) => {
+        opened.push(url);
+      },
+    });
+    try {
+      const api: ApiClient = createORPCClient(new RPCLink({ url: `${app.url}rpc` }));
+      await api.browser.open({ url: 'https://github.com/o/r/pull/1' });
+      await api.browser.open({ url: 'http://example.com/docs' });
+      for (const url of [
+        'file:///etc/passwd',
+        'javascript:alert(1)',
+        'vscode://file/etc/passwd',
+        'not a url',
+      ]) {
+        await expect(api.browser.open({ url })).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+      }
+      expect(opened).toEqual(['https://github.com/o/r/pull/1', 'http://example.com/docs']);
+    } finally {
+      await app.close();
+    }
+  });
+
   test("REQ-SERVER-ERRORS: answers the API's own errors with the codes the contract declares for the call", async () => {
     const base = repo.commit('base', { 'a.ts': lines('a', 3) });
     repo.setMainline(base);
@@ -186,6 +220,7 @@ describe('server', () => {
       api.comments.resolve({ id: 'missing', resolved: true, readUpTo: 0 }),
     ).rejects.toMatchObject(declared('COMMENT_NOT_FOUND'));
     const unavailable = await startServer({
+      openBrowser: () => undefined,
       cwd: repo.dir,
       spec: { base: 'nothing', target: { kind: 'worktree' } },
     });
@@ -295,6 +330,7 @@ describe('server', () => {
     repo.commit('on topic', { 'a.ts': ['a1', 'T2', 'a3'] });
     repo.git('checkout', '--quiet', '-');
     const branchServer = await startServer({
+      openBrowser: () => undefined,
       cwd: repo.dir,
       spec: { target: { kind: 'branch', name: 'topic' } },
     });

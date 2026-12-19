@@ -341,6 +341,7 @@ export const DiffView = (props: Props) => {
     onDelete: (id) => props.onDelete(id),
     onDeleteReply: (id, at) => props.onDeleteReply(id, at),
     watchRead: (element, comment) => props.watchRead(element, comment),
+    onOpenLink: (url) => props.onOpenLink(url),
   };
   const lines = createMemo(() =>
     props.diff === undefined || props.version === undefined

@@ -190,7 +190,13 @@ export const register: Register = (on) => {
       // Starts the app server, if it is not up (in development, Vite and a rebuild of the Web UI
       // too), and answers its URL.
       stage('starting the app server…');
-      const opened = await $.mcp.call(connected.server, 'kaiko_open', { cwd, ...asked });
+      // The pane opens new tabs inside it, over the review: its URL has the Web UI open links in
+      // the default browser (REQ-WEB-LINK).
+      const opened = await $.mcp.call(connected.server, 'kaiko_open', {
+        cwd,
+        ...asked,
+        embedded: true,
+      });
       if (opened.isError === true) {
         return { text: `Kaiko did not open: ${textOf(opened)}` };
       }
@@ -214,9 +220,9 @@ export const register: Register = (on) => {
           open_browser: true,
         });
         if (browsed.isError === true) {
-          return { text: `Kaiko did not open the browser: ${textOf(browsed)}\nOpen ${url}` };
+          return { text: `Kaiko did not open the browser: ${textOf(browsed)}` };
         }
-        return { text: `Opened Kaiko in the default browser: ${url}` };
+        return { text: `Opened Kaiko in the default browser: ${textOf(browsed)}` };
       }
     } finally {
       commandLine = undefined;

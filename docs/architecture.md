@@ -27,6 +27,7 @@ mod（packages/claude-plugin）        └────────────�
 | `packages/application`   | ユースケースとポート。lineage と review を外の世界とつなぐ                                | なし                     |
 | `packages/sqlite`        | レビューの状態の保存先のアダプタ（Node.js 組み込みの `node:sqlite`）                      | Node.js                  |
 | `packages/git`           | 手元の git を取得元にするアダプタ                                                         | なし（git はポート経由） |
+| `packages/github`        | GitHub を PR の取得元にするアダプタ（GitHub CLI の `gh`）                                 | なし（gh はポート経由）  |
 | `packages/server`        | アプリサーバー。application と取得元を組み立て、HTTP で Web UI と API を提供する          | Node.js                  |
 | `packages/api`           | アプリサーバーと Web UI の間の API の契約（oRPC と zod）。Web UI はこれの型だけに依存する | なし                     |
 | `packages/web`           | Web UI                                                                                    | ブラウザ                 |
@@ -56,7 +57,7 @@ mod（packages/claude-plugin）        └────────────�
 
 ### 開発のときに読み直すパッケージ
 
-Kaiko を開発するときの `kaiko mcp --dev` は、プロセスを起動し直さずに、MCP のツールの処理とアプリサーバーのコードを読み直す（#56）。読み直す対象は、`packages/mcp/src/loaded.ts` から読み込むもの: MCP のツールの契約と処理（`tools.ts`、`tool-handlers.ts`）と、`packages/server` とそれが使うワークスペースのパッケージ（`api`・`application`・`git`・`lineage`・`review`・`sqlite`）。読み直さないのは、MCP の接続や待ち行列、アプリサーバーの URL を持ち続ける殻（`packages/mcp` の `mcp.ts`、`mcp-loader.ts`）と `packages/cli`。lint は `packages/mcp` 全体にかける。これらのパッケージは、同じプロセスで何度読み込まれ、何度アプリサーバーを起動して閉じても、前の分が残らないように書く。
+Kaiko を開発するときの `kaiko mcp --dev` は、プロセスを起動し直さずに、MCP のツールの処理とアプリサーバーのコードを読み直す（#56）。読み直す対象は、`packages/mcp/src/loaded.ts` から読み込むもの: MCP のツールの契約と処理（`tools.ts`、`tool-handlers.ts`）と、`packages/server` とそれが使うワークスペースのパッケージ（`api`・`application`・`git`・`github`・`lineage`・`review`・`sqlite`）。読み直さないのは、MCP の接続や待ち行列、アプリサーバーの URL を持ち続ける殻（`packages/mcp` の `mcp.ts`、`mcp-loader.ts`）と `packages/cli`。lint は `packages/mcp` 全体にかける。これらのパッケージは、同じプロセスで何度読み込まれ、何度アプリサーバーを起動して閉じても、前の分が残らないように書く。
 
 - **資源（サーバー、接続、監視、タイマー）は `startServer` が作ったものの中に持ち、すべて `close()` で片付ける。** 読み直すときは古いものを `close()` してから新しいものを起動するため。`packages/server/src/close.test.ts` が、アプリサーバーを起動して `close()` したあと、プロセスが自分で終われる（何も残っていない）ことを確かめる。
 - **モジュールの一番外側に状態を持たず、読み込むだけで何かをしない。** `let`・`var` や、そこで作った `Map`・`Set` など、そこでの呼び出しや代入は、読み直したあとも古いモジュールに残り、新しいモジュールとは食い違う。lint（`kaiko/no-module-state`、`scripts/oxlint-plugin.ts`）が禁じる。一番外側の `const` のオブジェクトや配列を後から書き換えるものと、`const` の値の中の呼び出しは、lint では拾えない。

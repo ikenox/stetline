@@ -8,7 +8,11 @@ import { startServer } from './index';
 const repo = new GitFixture();
 repo.setMainline(repo.commit('base', { 'a.ts': lines('a', 3) }));
 try {
-  const app = await startServer({ cwd: repo.dir, serve: { dev: process.argv[2] === '--dev' } });
+  const app = await startServer({
+    openBrowser: () => undefined,
+    cwd: repo.dir,
+    serve: { dev: process.argv[2] === '--dev' },
+  });
   await (await fetch(app.url)).text();
   await app.close();
 } finally {
