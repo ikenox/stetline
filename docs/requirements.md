@@ -11,8 +11,8 @@
 
 ## 要件
 
-- **REQ-SYSTEM-STANDALONE**: Kaiko の機能はアプリサーバーと Web UI で完結する。`npx kaiko` でエージェントなしに使え、`npx kaiko mcp` で任意の MCP クライアントから mod なしに使える。
-- **REQ-SYSTEM-CLAUDE-CODE**: Claude Code のプラグインを入れると、Claude desktop の Code タブと Claude Code（ターミナル）の両方で、`/kaiko` で開いたレビューのコメントがセッションの入力欄に届く。
-- **REQ-SYSTEM-SESSION-BINDING**: Web UI は、それを開いたセッションに紐づく。Web UI から送るフィードバックは、そのセッションにだけ届く。同じリポジトリで複数のセッションを開いていても混ざらない。
-- **REQ-SYSTEM-FEEDBACK-IMMEDIATE**: フィードバックを届けるアダプタがあるとき、Web UI から送ったフィードバックは、すぐにセッションに届く。
-- **REQ-SYSTEM-REFRESH-ON-TURN**: Claude Code でエージェントのターンが終わったら、作業ツリーを表示している Web UI は自動で読み直す。
+- **REQ-SYSTEM-STANDALONE**（未実装）: Kaiko の機能はアプリサーバーと Web UI で完結する。`npx kaiko` でエージェントなしに使え、`npx kaiko mcp` で任意の MCP クライアントから mod なしに使える。
+- **REQ-SYSTEM-CLAUDE-CODE**（未実装）: Claude Code のプラグインを入れると、Claude desktop の Code タブと Claude Code（ターミナル）の両方で、`/kaiko` で開いたレビューのコメントがセッションの入力欄に届く。
+- **REQ-SYSTEM-SESSION-BINDING**（未実装）: Web UI は、それを開いたセッションに紐づく。Web UI から送るフィードバックは、そのセッションにだけ届く。同じリポジトリで複数のセッションを開いていても混ざらない。
+- **REQ-SYSTEM-FEEDBACK-IMMEDIATE**（未実装）: フィードバックを届けるアダプタがあるとき、Web UI から送ったフィードバックは、すぐにセッションに届く。
+- **REQ-SYSTEM-REFRESH-ON-TURN**（未実装）: Claude Code でエージェントのターンが終わったら、作業ツリーを表示している Web UI は自動で読み直す。
