@@ -99,6 +99,8 @@ MCP サーバー（`packages/cli/src/cli.ts mcp`）は標準入出力で話す�
 
 プラグインのテストは `pnpm test:plugin`（`claude plugin test`）で回す。
 
+mod が `'claude-code'` から import する plugin API の型は、npm では公開されていない。Claude Code がプラグインをフォルダから読み込むたびに、`packages/claude-plugin/.claude-plugin/types/` に書き出す（git には入れない）。そのため、clone したばかりのワークツリーには型がない。一度 `/kaiko-dev attach` でプラグインを読み込むと書き出される。型がないあいだは、`pnpm check` の lint が2つのプラグイン（`packages/claude-plugin` と `packages/claude-plugin-dev`）を対象から外し、そのことを表示する（`scripts/lint.ts`）。CI でも型はないので、プラグインの lint と型チェックは手元でだけ行われる。
+
 ## 作業ツリーの kaiko で動かす（`/kaiko-dev attach`）
 
 何もしなければ、セッションで動くのはインストールした `kaiko`（npm で公開した最新のリリース）。書いている Kaiko を試すときは、開発用のプラグイン `kaiko-dev`（`packages/claude-plugin-dev`）を使う。

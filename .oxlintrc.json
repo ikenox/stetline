@@ -176,6 +176,5 @@
       }
     },
     { "files": ["packages/web/src/api.ts"], "rules": { "eslint/no-restricted-imports": "off" } }
-  ],
-  "ignorePatterns": ["vendor/**"]
+  ]
 }
