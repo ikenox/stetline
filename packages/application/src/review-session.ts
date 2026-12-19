@@ -1,15 +1,16 @@
 import type { DisplayedFile } from '@kaiko/lineage';
 import type { Comment, CommentLocation, Reply, ReplyAuthor } from '@kaiko/review';
-import { createComment, isOnBranch, locateComment } from '@kaiko/review';
+import { createComment, isUnread, lastAgentReplyAt, locateComment } from '@kaiko/review';
 import { formatComment, formatReply } from '@kaiko/review';
+import type { Elsewhere } from '@kaiko/review';
 import type { Progress, Reviewed } from '@kaiko/review';
 import { checkableKeys, markRows, fileProgress, setKeys } from '@kaiko/review';
 
 import type { DiffCache } from './diff-cache';
 import type { Clock, FeedbackSink, LocalRepository, ReviewStore } from './ports';
 import { prune } from './retention';
-import type { LoadedTarget, TargetSpec } from './target';
-import { loadTarget } from './target';
+import type { LoadedTarget, TargetPlace, TargetSpec } from './target';
+import { loadTarget, targetMoved } from './target';
 
 export type Dependencies = {
   readonly store: ReviewStore;
@@ -20,21 +21,22 @@ export type Dependencies = {
   readonly diffCache?: DiffCache;
 };
 
-export type CommentView = Comment & { readonly location: CommentLocation };
+export type CommentView = Comment & {
+  readonly location: CommentLocation;
+  /** Whether the agent replied after what the reviewer has read (REQ-APP-COMMENT-READ). */
+  readonly unread: boolean;
+};
 
-/** There is no comment with the ID in the working tree. */
+/** There is no comment with the ID in the workspace. */
 export class CommentNotFoundError extends Error {
   override readonly name = 'CommentNotFoundError';
 }
 
-/** The comments of the loaded target's working tree that belong to its checked-out branch. */
+/** The comments of the loaded target's workspace (REQ-APP-COMMENT-WORKSPACE). */
 const commentsOf = async (
   deps: Pick<Dependencies, 'store'>,
   loaded: LoadedTarget,
-): Promise<Comment[]> =>
-  (await deps.store.comments(loaded.worktree)).filter((comment) =>
-    isOnBranch(comment, loaded.branch),
-  );
+): Promise<Comment[]> => deps.store.comments(loaded.workspace);
 
 /** A review of one target: its displayed diff, review state and comments. */
 export class ReviewSession {
@@ -43,7 +45,6 @@ export class ReviewSession {
   #loaded: LoadedTarget;
   #reviewed: Reviewed;
   #comments: Comment[];
-  #nextCommentId = 0;
 
   private constructor(
     deps: Dependencies,
@@ -75,14 +76,14 @@ export class ReviewSession {
     return this.#loaded.label;
   }
 
-  /** The root of the working tree under review. */
-  get worktree(): string {
-    return this.#loaded.worktree;
+  /** Where the target is: a working tree, or a branch of the repository. */
+  get target(): TargetPlace {
+    return this.#loaded.target;
   }
 
-  /** The branch checked out in the working tree, or null when HEAD is detached. */
-  get branch(): string | null {
-    return this.#loaded.branch;
+  /** The base, by the name it was given (or the mainline's), and the commit it stands for. */
+  get base(): { readonly name: string; readonly commit: string } {
+    return this.#loaded.base;
   }
 
   get spec(): TargetSpec {
@@ -132,6 +133,7 @@ export class ReviewSession {
     return this.#comments.map((comment) => ({
       ...comment,
       location: locateComment(comment, this.#loaded.files),
+      unread: isUnread(comment),
     }));
   }
 
@@ -157,7 +159,8 @@ export class ReviewSession {
    */
   async addComment(fileIndex: number, first: number, last: number, body: string): Promise<string> {
     const now = await this.#deps.clock.now();
-    const id = `${now.toString(36)}-${(this.#nextCommentId++).toString(36)}`;
+    // Unique across the sessions that write to one workspace, even at the same time.
+    const id = `${now.toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
     const comment = createComment({
       id,
       file: this.#file(fileIndex),
@@ -165,50 +168,114 @@ export class ReviewSession {
       last,
       body,
       state: this.#loaded.ends.new,
-      branch: this.#loaded.branch,
     });
     this.#comments = [...this.#comments, comment];
-    await this.#deps.store.saveComment(this.#loaded.worktree, comment, now);
-    await this.#deps.feedback.send(formatComment(this.#target, comment));
+    await this.#deps.store.saveComment(this.#loaded.workspace, comment, now);
+    await this.#deps.feedback.send(formatComment(comment, this.#elsewhere));
     return id;
   }
 
   /**
-   * Adds a reply to a comment of the working tree, whichever branch it was written on
-   * (REQ-APP-COMMENT-THREAD). The reviewer's replies are sent to the agent; the agent's are not.
-   * Neither resolves the comment.
+   * Adds a reply to a comment of the workspace (REQ-APP-COMMENT-THREAD). The reviewer's replies are sent to the agent; the agent's are not.
+   * Neither resolves the comment. The reviewer's reply reads the agent's replies up to `readUpTo`,
+   * those the Web UI showed with the comment (REQ-APP-COMMENT-READ).
    */
-  async reply(id: string, author: ReplyAuthor, body: string): Promise<void> {
-    const comment = (await this.#deps.store.comments(this.#loaded.worktree)).find(
+  async reply(
+    id: string,
+    author: ReplyAuthor,
+    body: string,
+    readUpTo: number | null = null,
+  ): Promise<void> {
+    const comment = (await this.#deps.store.comments(this.#loaded.workspace)).find(
       (candidate) => candidate.id === id,
     );
     if (comment === undefined) {
-      throw new CommentNotFoundError(`there is no comment ${id} in ${this.#loaded.worktree}`);
+      throw new CommentNotFoundError(`there is no comment ${id} in ${this.#loaded.workspace}`);
     }
     const now = await this.#deps.clock.now();
     const reply: Reply = { author, body, at: now };
-    await this.#deps.store.addReply(this.#loaded.worktree, id, reply, now);
+    await this.#deps.store.addReply(this.#loaded.workspace, id, reply, now);
+    if (readUpTo !== null) {
+      await this.#read([{ id, upTo: readUpTo }], now);
+    }
     this.#comments = await commentsOf(this.#deps, this.#loaded);
     if (author === 'user') {
-      await this.#deps.feedback.send(formatReply(this.#target, comment, reply));
+      await this.#deps.feedback.send(formatReply(comment, reply, this.#elsewhere));
     }
   }
 
-  /** REQ-APP-COMMENT-RESOLVE: resolves a comment, or opens it again. */
-  async resolve(id: string, resolved: boolean): Promise<void> {
+  /**
+   * REQ-APP-COMMENT-RESOLVE: resolves a comment, or opens it again. Resolving it reads the agent's
+   * replies up to `readUpTo`, those the Web UI showed with it (REQ-APP-COMMENT-READ).
+   */
+  async resolve(id: string, resolved: boolean, readUpTo: number | null = null): Promise<void> {
     const comment = this.#comments.find((candidate) => candidate.id === id);
     if (comment === undefined) {
-      throw new CommentNotFoundError(`there is no comment ${id} in ${this.#loaded.worktree}`);
+      throw new CommentNotFoundError(`there is no comment ${id} in ${this.#loaded.workspace}`);
     }
     const now = await this.#deps.clock.now();
-    await this.#deps.store.saveComment(this.#loaded.worktree, { ...comment, resolved }, now);
+    await this.#deps.store.saveComment(this.#loaded.workspace, { ...comment, resolved }, now);
+    if (resolved && readUpTo !== null) {
+      await this.#read([{ id, upTo: readUpTo }], now);
+    }
     this.#comments = await commentsOf(this.#deps, this.#loaded);
+  }
+
+  /**
+   * REQ-APP-COMMENT-READ: records that the reviewer has read each comment's replies written up to
+   * its `upTo`: the replies the Web UI showed, so that one that arrived since stays unread. A
+   * comment deleted meanwhile is left out.
+   */
+  async markRead(reads: readonly { readonly id: string; readonly upTo: number }[]): Promise<void> {
+    await this.#read(reads, await this.#deps.clock.now());
+    this.#comments = await commentsOf(this.#deps, this.#loaded);
+  }
+
+  /**
+   * Records reads of comments the store has, each no further than the agent's last reply to it, so
+   * that no reply yet to come is taken as read.
+   */
+  async #read(
+    reads: readonly { readonly id: string; readonly upTo: number }[],
+    now: number,
+  ): Promise<void> {
+    const stored = new Map(
+      (await this.#deps.store.comments(this.#loaded.workspace)).map((comment) => [
+        comment.id,
+        comment,
+      ]),
+    );
+    const bounded = reads.flatMap(({ id, upTo }) => {
+      const comment = stored.get(id);
+      return comment === undefined ? [] : [{ id, upTo: Math.min(upTo, lastAgentReplyAt(comment)) }];
+    });
+    await this.#deps.store.markRead(this.#loaded.workspace, bounded, now);
   }
 
   /** REQ-APP-COMMENT-DELETE: deletes a comment with its replies. */
   async deleteComment(id: string): Promise<void> {
     this.#comments = this.#comments.filter((comment) => comment.id !== id);
-    await this.#deps.store.deleteComment(this.#loaded.worktree, id);
+    await this.#deps.store.deleteComment(this.#loaded.workspace, id);
+  }
+
+  /**
+   * REQ-APP-COMMENT-DELETE: deletes a reply of the reviewer's to a comment, by when it was written.
+   * The agent's replies stay: the agent still has them in its session.
+   */
+  async deleteReply(id: string, at: number): Promise<void> {
+    if (!this.#comments.some((comment) => comment.id === id)) {
+      throw new CommentNotFoundError(`there is no comment ${id} in ${this.#loaded.workspace}`);
+    }
+    await this.#deps.store.deleteReply(this.#loaded.workspace, id, 'user', at);
+    this.#comments = await commentsOf(this.#deps, this.#loaded);
+  }
+
+  /**
+   * Whether loading the target again would show something else: whether what it was loaded from
+   * moved since (`targetMoved`). Writes and records nothing (REQ-APP-OBSERVE).
+   */
+  moved(): Promise<boolean> {
+    return targetMoved(this.#deps.local, this.#spec, this.#loaded.loadedFrom);
   }
 
   /** Reloads the target, taking a new snapshot for local changes. */
@@ -220,12 +287,19 @@ export class ReviewSession {
     await this.#touchDisplayed(now);
   }
 
-  get #target() {
-    return {
-      label: this.#loaded.label,
-      worktree: this.#loaded.worktree,
-      branch: this.#loaded.branch,
-    };
+  /**
+   * Where the target is, for a message to name, when it is not the working tree the agent session
+   * works in (REQ-APP-COMMENT-FORMAT): a branch is always named, as it is not a working tree; with
+   * no session's working tree known, so is any working tree.
+   */
+  get #elsewhere(): Elsewhere | undefined {
+    const { home } = this.#spec;
+    const { target } = this.#loaded;
+    if (target.kind === 'worktree') {
+      return target.worktree === home ? undefined : target;
+    }
+    const { branch, commit, repository } = target;
+    return { kind: 'branch', branch, commit, repository: repository === home ? null : repository };
   }
 
   #file(fileIndex: number): DisplayedFile {
@@ -260,7 +334,7 @@ export class ReviewSession {
       .filter((comment) => comment.location.kind === 'current')
       .map((comment) => comment.id);
     if (current.length > 0) {
-      await this.#deps.store.touchComments(this.#loaded.worktree, current, now);
+      await this.#deps.store.touchComments(this.#loaded.workspace, current, now);
     }
   }
 }

@@ -19,6 +19,7 @@ const comment = (id: string, body = 'b'): Comment => ({
   body,
   resolved: false,
   replies: [],
+  readUpTo: 0,
   origin: { path: 'a.ts', oldLines: null, newLines: [1, 1], excerpt: [], state: 's' },
 });
 
@@ -39,7 +40,7 @@ describe('reviewed keys', () => {
 });
 
 describe('comments', () => {
-  test('saves, replaces, lists in order and deletes per working tree', async () => {
+  test('saves, replaces, lists in order and deletes per workspace', async () => {
     await store.saveComment('/w', comment('1'), 1);
     await store.saveComment('/w', comment('2'), 1);
     await store.saveComment('/other', comment('3'), 1);
@@ -51,6 +52,19 @@ describe('comments', () => {
     await store.deleteComment('/w', '1');
     expect((await store.comments('/w')).map((c) => c.id)).toEqual(['2']);
     expect((await store.comments('/other')).map((c) => c.id)).toEqual(['3']);
+  });
+
+  test('deletes a reply by its author and when it was written, leaving the others', async () => {
+    await store.saveComment('/w', comment('1'), 1);
+    await store.addReply('/w', '1', { author: 'user', body: 'first', at: 10 }, 10);
+    await store.addReply('/w', '1', { author: 'agent', body: 'same time', at: 10 }, 10);
+    await store.addReply('/w', '1', { author: 'agent', body: 'second', at: 20 }, 20);
+    await store.deleteReply('/w', '1', 'user', 10);
+    await store.deleteReply('/w', 'missing', 'agent', 20);
+    expect((await store.comments('/w'))[0]?.replies.map((reply) => reply.body)).toEqual([
+      'same time',
+      'second',
+    ]);
   });
 
   test('prunes comments by their own last use', async () => {
@@ -99,6 +113,43 @@ describe('comments', () => {
     await store.prune(50);
     await store.saveComment('/w', comment('1'), 100);
     expect((await store.comments('/w'))[0]?.replies).toEqual([]);
+  });
+
+  test('records what was read, never back, and keeps it when the comment is saved again', async () => {
+    await store.saveComment('/w', comment('1'), 1);
+    await store.saveComment('/w', comment('2'), 1);
+    expect((await store.comments('/w')).map((c) => c.readUpTo)).toEqual([0, 0]);
+    await store.markRead('/w', [{ id: '1', upTo: 20 }], 2);
+    await store.markRead('/w', [{ id: '1', upTo: 10 }], 3);
+    // Saving a comment loaded before it was read, e.g. to resolve it, does not set it back.
+    await store.saveComment('/w', { ...comment('1'), resolved: true }, 4);
+    await store.markRead('/w', [{ id: 'missing', upTo: 30 }], 5);
+    expect((await store.comments('/w')).map((c) => [c.id, c.resolved, c.readUpTo])).toEqual([
+      ['1', true, 20],
+      ['2', false, 0],
+    ]);
+  });
+
+  test('reads several comments as one step', async () => {
+    await store.saveComment('/w', comment('1'), 1);
+    await store.saveComment('/w', comment('2'), 1);
+    await store.markRead(
+      '/w',
+      [
+        { id: '1', upTo: 5 },
+        { id: '2', upTo: 7 },
+      ],
+      2,
+    );
+    const stored = await store.comments('/w');
+    expect(stored.map((c) => c.readUpTo)).toEqual([5, 7]);
+  });
+
+  test('reading a comment records that it was used', async () => {
+    await store.saveComment('/w', comment('1'), 1);
+    await store.markRead('/w', [{ id: '1', upTo: 1 }], 100);
+    await store.prune(50);
+    expect((await store.comments('/w')).map((c) => c.id)).toEqual(['1']);
   });
 
   test('reads a comment stored without the resolved field as unresolved', async () => {

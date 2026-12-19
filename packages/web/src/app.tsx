@@ -1,25 +1,70 @@
-import type { Comment, FileDiff, Review, ReviewChange, Target } from '@kaiko/api';
+import type { Comment, FileDiff, Review, ReviewChange } from '@kaiko/api';
 import type { Accessor } from 'solid-js';
 import { batch, createEffect, createSignal, For, on, onCleanup, Show } from 'solid-js';
 import { createStore, reconcile } from 'solid-js/store';
 
+import type { Failure, Result } from './api';
 import { api } from './api';
 import { blockAt } from './block';
-import { CommentsPanel, isInDiff } from './comments-panel';
+import { CommentsPanel, isInDiff, openInList } from './comments-panel';
 import type { CommentRange } from './diff-view';
 import { DiffView, FilePath, Generated, isDone, LineStat, Progress } from './diff-view';
 import { createFileTreeLayout } from './file-tree-layout';
 import type { ThreadActions } from './thread';
-import { jumpToThread, Unresolved } from './thread';
+import { flashReplies, jumpToThread, Unresolved } from './thread';
+import { createNotifications, Toasts } from './toasts';
+import { arrivals, createReadTracker, lastAgentReplyAt } from './unread';
 
 /**
- * The target the Web UI shows (REQ-WEB-TARGET): the branch's changes with the uncommitted ones. Lines
- * reviewed before stay reviewed, so the uncommitted changes stand out in it without a view of
- * their own.
+ * What the review shows (REQ-WEB-WORKTREE, REQ-WEB-BASE): the working tree and its branch, or the
+ * repository, the branch and its tip; and the base it is diffed against.
  */
-const BRANCH: Target = { kind: 'local', mode: 'mainline' };
+const Place = (props: { readonly review: Review }) => {
+  const where = () => {
+    const { target } = props.review;
+    return target.kind === 'worktree'
+      ? {
+          label: 'Working tree',
+          path: target.worktree,
+          name: target.branch ?? 'detached HEAD',
+          commit: undefined,
+        }
+      : {
+          label: 'Branch',
+          path: target.repository,
+          name: target.branch,
+          commit: target.commit.slice(0, 7),
+        };
+  };
+  return (
+    <span class="place">
+      <span
+        class="worktree"
+        aria-label={where().label}
+        title={`${where().path} · ${where().name}${where().commit === undefined ? '' : ` @ ${where().commit}`}`}
+      >
+        <span class="path">
+          <span>{where().path}</span>
+        </span>
+        <span class="separator">{' · '}</span>
+        <span class="branch">{where().name}</span>
+        <Show when={where().commit}>
+          {(commit) => <span class="commit">{` @ ${commit()}`}</span>}
+        </Show>
+      </span>
+      <span
+        class="base"
+        aria-label="Base"
+        title={`Base: ${props.review.base.name} (${props.review.base.commit.slice(0, 7)})`}
+      >
+        {props.review.base.name}
+      </span>
+    </span>
+  );
+};
 
-const sameTarget = (a: Target, b: Target): boolean => JSON.stringify(a) === JSON.stringify(b);
+/** How long after a failed read the threads still seen are read again (REQ-WEB-COMMENT-UNREAD). */
+const READ_RETRY_MS = 5000;
 
 /** How many of the files with change lines are reviewed (REQ-WEB-FOOTER). */
 const filesReviewed = (files: Review['files']): string => {
@@ -84,6 +129,11 @@ const keepInViewOnCollapse = (
   );
 };
 
+type Revisions = Review['revisions'];
+
+const sameRevisions = (a: Revisions | undefined, b: Revisions | undefined): boolean =>
+  a !== undefined && b !== undefined && a.old === b.old && a.new === b.new;
+
 export const App = () => {
   // The review without rows, and the rows of the files loaded so far. Both are stores updated in
   // place, so a call redraws only what it changed.
@@ -99,6 +149,17 @@ export const App = () => {
   const [composing, setComposing] = createSignal<{ readonly file: number } & CommentRange>();
 
   const layout = createFileTreeLayout();
+  /**
+   * The agent's replies seen so far, per thread, and the notifications of those that arrived while
+   * the page was open (REQ-WEB-COMMENT-NOTIFY).
+   */
+  const seenReplies = new Map<string, number>();
+  const notifications = createNotifications();
+  const notifyArrivals = (comments: readonly Comment[]) => {
+    const arrived = arrivals(seenReplies, comments);
+    notifications.notify(arrived);
+    flashReplies(arrived.map(({ comment, reply }) => ({ id: comment.id, at: reply.at })));
+  };
   /** Resizes the file list while its edge is dragged. */
   const startResize = (event: PointerEvent & { readonly currentTarget: HTMLElement }) => {
     event.preventDefault();
@@ -116,88 +177,127 @@ export const App = () => {
     handle.addEventListener('pointercancel', stop);
   };
 
-  const fail = (thrown: unknown) =>
-    setError(thrown instanceof Error ? thrown.message : String(thrown));
-
   /**
-   * Runs a call that returns the review. With `reload`, the target's rows may have changed
-   * (another target, a refresh, a reset), so loaded rows are dropped and loaded again.
+   * Shows what a failed call means. Every error the contract declares is handled here by its code,
+   * so that one added to the contract does not pass unhandled (REQ-SERVER-ERRORS).
    */
-  const run = async (call: () => Promise<Review>, options: { readonly reload?: boolean } = {}) => {
-    try {
-      const next = await call();
-      if (options.reload === true) {
-        setComposing(undefined);
-        loading.clear();
-        setDiffs(reconcile({}));
-        setReviewed(reconcile({}));
-        setChosen(reconcile({}));
-        setRevealed(reconcile({}));
-      }
-      setState('review', reconcile(next));
-      if (options.reload === true) {
-        // Files already near the view do not cross its edge again: observe them anew to reload.
-        for (const element of sections.keys()) {
-          nearView.unobserve(element);
-          nearView.observe(element);
-        }
-      }
-      setError(undefined);
-    } catch (thrown) {
-      fail(thrown);
+  const fail = (failure: Failure) => {
+    if (!failure.isDefined) {
+      setError(failure.error.message);
+      return;
+    }
+    const { error } = failure;
+    switch (error.code) {
+      case 'STALE':
+        // The review was loaded again since this page read it (REQ-SERVER-STALE): show it as it is.
+        void run(() => api.review.get(), { reload: true });
+        return;
+      case 'COMMENT_NOT_FOUND':
+        // The comment was deleted elsewhere: show the comments as they are.
+        void run(() => api.review.get());
+        return;
+      case 'TARGET_UNAVAILABLE':
+      case 'OUT_OF_RANGE':
+        setError(error.message);
+        return;
     }
   };
 
-  /** Runs a mark and updates only the rows it changed. */
-  const toggle = async (call: () => Promise<ReviewChange>) => {
-    try {
-      const { review: next, changes } = await call();
-      setState('review', reconcile(next));
-      batch(() => {
-        for (const change of changes) {
-          // A mark changes the file's state, which undoes opening or closing it by hand: a file
-          // reviewed again collapses even if it was opened by hand before.
-          setChosen(change.file, undefined);
-          if (reviewed[change.file] === undefined) {
-            continue;
-          }
-          for (let row = change.first; row <= change.last; row++) {
-            setReviewed(change.file, row, change.reviewed);
-          }
-        }
-      });
-      setError(undefined);
-    } catch (thrown) {
-      fail(thrown);
+  /**
+   * Runs a call that returns the review. With `reload`, or when the review's revisions changed
+   * (another target, a refresh, a reset), the target's rows may have changed, so loaded rows are
+   * dropped and loaded again. Returns whether the call succeeded.
+   */
+  const run = async (
+    call: () => Promise<Result<Review>>,
+    options: { readonly reload?: boolean } = {},
+  ): Promise<boolean> => {
+    const result = await call();
+    if (!result.isSuccess) {
+      fail(result);
+      return false;
     }
+    const next = result.data;
+    notifyArrivals(next.comments);
+    const reload = options.reload === true || !sameRevisions(review()?.revisions, next.revisions);
+    if (reload) {
+      setComposing(undefined);
+      loading.clear();
+      setDiffs(reconcile({}));
+      setReviewed(reconcile({}));
+      setChosen(reconcile({}));
+      setRevealed(reconcile({}));
+    }
+    setState('review', reconcile(next));
+    if (reload) {
+      // Files already near the view do not cross its edge again: observe them anew to reload.
+      for (const element of sections.keys()) {
+        nearView.unobserve(element);
+        nearView.observe(element);
+      }
+    }
+    setError(undefined);
+    return true;
+  };
+
+  /** Runs a mark and updates only the rows it changed. */
+  const toggle = async (call: () => Promise<Result<ReviewChange>>) => {
+    const result = await call();
+    if (!result.isSuccess) {
+      fail(result);
+      return;
+    }
+    const { review: next, changes } = result.data;
+    notifyArrivals(next.comments);
+    setState('review', reconcile(next));
+    batch(() => {
+      for (const change of changes) {
+        // A mark changes the file's state, which undoes opening or closing it by hand: a file
+        // reviewed again collapses even if it was opened by hand before.
+        setChosen(change.file, undefined);
+        if (reviewed[change.file] === undefined) {
+          continue;
+        }
+        for (let row = change.first; row <= change.last; row++) {
+          setReviewed(change.file, row, change.reviewed);
+        }
+      }
+    });
+    setError(undefined);
   };
 
   /** Files whose rows are loaded or on their way, since the review was last loaded. */
   const loading = new Set<number>();
   /** Loads the rows of a file once per review, when it comes near the view. */
   const load = (file: number) => {
-    if (loading.has(file) || review()?.files[file] === undefined || isWithheld(file)) {
+    const revisions = review()?.revisions;
+    if (
+      revisions === undefined ||
+      loading.has(file) ||
+      review()?.files[file] === undefined ||
+      isWithheld(file)
+    ) {
       return;
     }
     loading.add(file);
-    api.review
-      .file({ file })
-      .then((diff) => {
-        if (!loading.has(file)) {
-          return; // The review was loaded again meanwhile.
-        }
-        batch(() => {
-          setReviewed(
-            file,
-            diff.rows.map((row) => row.reviewed),
-          );
-          setDiffs(file, diff);
-        });
-      })
-      .catch((thrown: unknown) => {
+    void api.review.file({ revisions, file }).then((result) => {
+      if (!result.isSuccess) {
         loading.delete(file);
-        fail(thrown);
+        fail(result);
+        return;
+      }
+      const diff = result.data;
+      if (!loading.has(file) || !sameRevisions(review()?.revisions, revisions)) {
+        return; // The review was loaded again meanwhile.
+      }
+      batch(() => {
+        setReviewed(
+          file,
+          diff.rows.map((row) => row.reviewed),
+        );
+        setDiffs(file, diff);
       });
+    });
   };
 
   const sections = new Map<Element, number>();
@@ -281,10 +381,66 @@ export const App = () => {
   const unresolvedIn = (file: number) => commentsOf(file).length;
   const unresolvedCount = () =>
     (review()?.comments ?? []).filter((comment) => !comment.resolved).length;
+  /** The unresolved threads the agent replied to since they were read (REQ-WEB-COMMENT-UNREAD). */
+  const unreadCount = () =>
+    (review()?.comments ?? []).filter((comment) => comment.unread && !comment.resolved).length;
+
+  /**
+   * Threads to read up to the agent's replies they show, sent together once the ones seen at the
+   * same moment are in (REQ-WEB-COMMENT-UNREAD).
+   */
+  const toRead = new Map<string, number>();
+  const readThreads = (comments: readonly Comment[]) => {
+    const first = toRead.size === 0;
+    for (const comment of comments) {
+      toRead.set(comment.id, lastAgentReplyAt(comment));
+    }
+    if (first && toRead.size > 0) {
+      setTimeout(() => {
+        const reads = [...toRead].map(([id, upTo]) => ({ id, upTo }));
+        toRead.clear();
+        void run(() => api.comments.read({ reads })).then((read) => {
+          // Threads still seen are read again a while after a failure.
+          if (!read) {
+            setTimeout(readTracker.recheck, READ_RETRY_MS);
+          }
+        });
+      }, 50);
+    }
+  };
+  const readTracker = createReadTracker((comment) => readThreads([comment]));
+  /** The time of the last of the agent's replies a thread shows. */
+  const shownUpTo = (id: string): number => {
+    const comment = review()?.comments.find((candidate) => candidate.id === id);
+    return comment === undefined ? 0 : lastAgentReplyAt(comment);
+  };
+
   const threadActions: ThreadActions = {
-    onReply: (id, body) => void run(() => api.comments.reply({ id, body })),
-    onResolve: (id, resolved) => void run(() => api.comments.resolve({ id, resolved })),
+    // Replying and resolving read the agent's replies the thread shows (REQ-APP-COMMENT-READ).
+    onReply: (id, body) =>
+      void run(() => api.comments.reply({ id, body, readUpTo: shownUpTo(id) })),
+    onResolve: (id, resolved) =>
+      void run(() => api.comments.resolve({ id, resolved, readUpTo: shownUpTo(id) })),
     onDelete: (id) => void run(() => api.comments.delete({ id })),
+    onDeleteReply: (id, at) => void run(() => api.comments.deleteReply({ id, at })),
+    watchRead: readTracker.watch,
+  };
+
+  /**
+   * Opens the thread of a notification (REQ-WEB-COMMENT-NOTIFY): in the diff when it is shown
+   * there, and otherwise in the comment list.
+   */
+  const openThread = (notified: Comment) => {
+    const comment = review()?.comments.find((candidate) => candidate.id === notified.id);
+    if (comment === undefined) {
+      return;
+    }
+    if (isInDiff(comment)) {
+      goToComment(comment);
+    } else {
+      layout.show('comments');
+      openInList(comment.id);
+    }
   };
   const isRowReviewed = (file: number, row: number) => reviewed[file]?.[row] ?? false;
 
@@ -317,20 +473,29 @@ export const App = () => {
 
   /** Marks every change line of a file reviewed, or clears them all when all are. */
   const toggleFile = (file: number) => {
-    const summary = review()?.files[file];
-    if (summary === undefined || summary.rowCount === 0) {
+    const shown = review();
+    const summary = shown?.files[file];
+    if (shown === undefined || summary === undefined || summary.rowCount === 0) {
       return;
     }
     const reviewedNow = !isDone(summary);
+    const { revisions } = shown;
     void toggle(() =>
-      api.review.mark({ file, first: 0, last: summary.rowCount - 1, reviewed: reviewedNow }),
+      api.review.mark({
+        revisions,
+        file,
+        first: 0,
+        last: summary.rowCount - 1,
+        reviewed: reviewedNow,
+      }),
     );
   };
 
   /** Clears rows whose change lines are all reviewed, and marks every change line otherwise. */
   const toggleRows = (file: number, first: number, last: number) => {
     const rows = diffs[file]?.rows;
-    if (rows === undefined) {
+    const revisions = review()?.revisions;
+    if (rows === undefined || revisions === undefined) {
       return;
     }
     let allReviewed = true;
@@ -342,7 +507,7 @@ export const App = () => {
       }
     }
     const reviewedNow = !(anyCheckable && allReviewed);
-    void toggle(() => api.review.mark({ file, first, last, reviewed: reviewedNow }));
+    void toggle(() => api.review.mark({ revisions, file, first, last, reviewed: reviewedNow }));
   };
 
   const toggleHunk = (file: number, hunkIndex: number) => {
@@ -366,6 +531,9 @@ export const App = () => {
     }
   };
 
+  /** Loads the target again, once it is outdated (REQ-WEB-OUTDATED). */
+  const refresh = () => void run(() => api.review.refresh(), { reload: true });
+
   const startOrExtendComment = (file: number, row: number, shift: boolean) => {
     const started = composing();
     if (shift && started !== undefined && started.file === file) {
@@ -378,28 +546,27 @@ export const App = () => {
       setComposing({ file, first: row, last: row });
     }
   };
-  // The app server keeps the target it last opened; one with only the uncommitted changes, opened
-  // by a Web UI that still offered it, has no way back here, so the branch's changes are opened.
-  void run(
-    async () => {
-      const shown = await api.review.get();
-      return shown.target.kind === 'local' && shown.target.mode === 'head'
-        ? api.review.open({ target: BRANCH })
-        : shown;
-    },
-    { reload: true },
-  );
+  // The target and base the app server was opened with (REQ-WEB-TARGET); the page has no way to
+  // switch them.
+  void run(() => api.review.get(), { reload: true });
 
-  // Reads the review again when the comments change apart from this page's own calls, e.g. when
-  // the agent replies (REQ-WEB-COMMENT-THREAD). A broken stream is opened again after a while.
+  // Reads the review again when it changes apart from this page's own calls: when the agent replies
+  // (REQ-WEB-COMMENT-THREAD); when the target or base is opened anew, whose rows are then loaded
+  // again; or when it became outdated or current again (REQ-WEB-OUTDATED), whose rows stay as they
+  // are. A broken stream is opened again after a while.
   const following = new AbortController();
   onCleanup(() => following.abort());
   void (async () => {
     while (!following.signal.aborted) {
       try {
-        const changes = await api.comments.changes(undefined, { signal: following.signal });
-        for await (const _change of changes) {
-          await run(() => api.review.get());
+        const { error, data: changes } = await api.review.changes(undefined, {
+          signal: following.signal,
+        });
+        if (error !== null) {
+          throw error;
+        }
+        for await (const change of changes) {
+          await run(() => api.review.get(), { reload: change.kind === 'reopened' });
         }
       } catch {
         // The server went away or the stream broke: try again below.
@@ -407,11 +574,6 @@ export const App = () => {
       await new Promise((resolve) => setTimeout(resolve, 2000));
     }
   })();
-
-  const isShown = (target: Target): boolean => {
-    const shown = review();
-    return shown !== undefined && sameTarget(shown.target, target);
-  };
 
   return (
     <div class="app">
@@ -442,24 +604,33 @@ export const App = () => {
             onClick={() => layout.toggleView('comments')}
           >
             <Unresolved count={unresolvedCount()} always />
+            <Show when={unreadCount() > 0}>
+              <span
+                class="unread"
+                role="img"
+                aria-label={`${unreadCount()} unread ${unreadCount() === 1 ? 'comment' : 'comments'}`}
+                title={`${unreadCount()} unread ${unreadCount() === 1 ? 'comment' : 'comments'}`}
+              >
+                {unreadCount()}
+              </span>
+            </Show>
           </button>
         </div>
-        <strong class="brand">Kaiko</strong>
-        <button
-          type="button"
-          class="refresh"
-          aria-label="Refresh"
-          title="Refresh"
-          onClick={() => void run(() => api.review.refresh(), { reload: true })}
-        >
-          ↻
-        </button>
+        {/* The working tree or a branch moved since the diff was loaded: say so, and leave when to
+            reload to the reviewer, so that what they are reading does not move under them
+            (REQ-WEB-OUTDATED). */}
+        <Show when={review()?.outdated === true}>
+          <button
+            type="button"
+            class="outdated"
+            title="The working tree or a branch changed since this diff was loaded"
+            onClick={refresh}
+          >
+            Changed · Reload
+          </button>
+        </Show>
         <Show when={review()}>
           {(shown) => <span class="files-reviewed">{filesReviewed(shown().files)}</span>}
-        </Show>
-        {/* Spell out a target other than the branch's changes, such as a commit opened elsewhere. */}
-        <Show when={review() !== undefined && !isShown(BRANCH)}>
-          <span class="label">{review()?.label}</span>
         </Show>
         <Show when={review()}>
           {(shown) => (
@@ -469,21 +640,7 @@ export const App = () => {
             />
           )}
         </Show>
-        <Show when={review()}>
-          {(shown) => (
-            <span
-              class="worktree"
-              aria-label="Working tree"
-              title={`${shown().worktree} · ${shown().branch ?? 'detached HEAD'}`}
-            >
-              <span class="path">
-                <span>{shown().worktree}</span>
-              </span>
-              <span class="separator">{' · '}</span>
-              <span class="branch">{shown().branch ?? 'detached HEAD'}</span>
-            </span>
-          )}
-        </Show>
+        <Show when={review()}>{(shown) => <Place review={shown()} />}</Show>
       </header>
       <Show when={error()}>{(message) => <div class="error">{message()}</div>}</Show>
       <For each={review()?.errors ?? []}>{(message) => <div class="error">{message}</div>}</For>
@@ -496,6 +653,9 @@ export const App = () => {
                 <CommentsPanel
                   comments={review()?.comments ?? []}
                   onGo={goToComment}
+                  onReadAll={() =>
+                    readThreads((review()?.comments ?? []).filter((comment) => comment.unread))
+                  }
                   {...threadActions}
                 />
               }
@@ -576,10 +736,12 @@ export const App = () => {
                       onCommentCancel={() => setComposing(undefined)}
                       onCommentAdd={(body) => {
                         const range = composing();
-                        if (range !== undefined) {
+                        const revisions = review()?.revisions;
+                        if (range !== undefined && revisions !== undefined) {
                           setComposing(undefined);
                           void run(() =>
                             api.comments.add({
+                              revisions,
                               file: range.file,
                               first: range.first,
                               last: range.last,
@@ -600,6 +762,7 @@ export const App = () => {
           </Show>
         </div>
       </div>
+      <Toasts notifications={notifications} onOpen={openThread} />
     </div>
   );
 };

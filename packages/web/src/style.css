@@ -11,9 +11,17 @@
   unicode-range: U+3000-30FF, U+3400-4DBF, U+4E00-9FFF, U+F900-FAFF, U+FF00-FFEF;
 }
 :root {
-  --code-font: ui-monospace, 'Kaiko Code Japanese', monospace;
-  font-family: system-ui, sans-serif;
+  /* GitHub's fonts and sizes: text in the system's sans-serif at 14px, code in its monospace at
+     12px. */
+  --sans-font:
+    -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif,
+    'Apple Color Emoji', 'Segoe UI Emoji';
+  --code-font:
+    ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono',
+    'Kaiko Code Japanese', monospace;
+  font-family: var(--sans-font);
   font-size: 14px;
+  line-height: 1.5;
   color-scheme: light dark;
   --fg: #1f2328;
   --bg: #ffffff;
@@ -47,6 +55,20 @@
   --reviewed-bar: #116329;
   --additions: #1a7f37;
   --deletions: #d1242f;
+  /* Buttons (`.button`): a quiet one by default, and a filled one for what a form is for. */
+  --button-bg: #f6f8fa;
+  --button-hover: #eaeef2;
+  --button-border: #d0d7de;
+  --primary: #0969da;
+  --primary-hover: #0860ca;
+  --on-primary: #ffffff;
+  --danger: #d1242f;
+  --danger-tint: rgb(209 36 47 / 8%);
+  --card-shadow: 0 1px 3px rgb(31 35 40 / 8%), 0 1px 0 rgb(31 35 40 / 4%);
+  /* What the agent wrote: its replies, their counts and notifications. Apart from the accent, which
+     marks what the reviewer acts on. */
+  --agent: #8250df;
+  --agent-tint: rgb(130 80 223 / 10%);
   color: var(--fg);
 }
 @media (prefers-color-scheme: dark) {
@@ -75,6 +97,16 @@
     --reviewed-bar: #196c2e;
     --additions: #3fb950;
     --deletions: #f85149;
+    --button-bg: #212830;
+    --button-hover: #262c36;
+    --button-border: #3d444d;
+    --primary: #1f6feb;
+    --primary-hover: #388bfd;
+    --danger: #f85149;
+    --danger-tint: rgb(248 81 73 / 12%);
+    --card-shadow: 0 1px 3px rgb(1 4 9 / 50%);
+    --agent: #ab7df8;
+    --agent-tint: rgb(171 125 248 / 15%);
   }
 }
 body {
@@ -89,6 +121,94 @@ html {
 button {
   font: inherit;
   cursor: pointer;
+}
+/*
+ * A button of a form or a thread: bordered and quiet by default; `primary` filled in the accent
+ * color, for what the form is for; `ghost` with no border until pointed at; `danger` red once
+ * pointed at; `icon` a square around its icon alone.
+ */
+.button {
+  display: inline-flex;
+  flex-shrink: 0;
+  gap: 6px;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--button-border);
+  border-radius: 6px;
+  background: var(--button-bg);
+  color: var(--fg);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  transition:
+    background-color 0.12s,
+    border-color 0.12s,
+    color 0.12s,
+    box-shadow 0.12s;
+}
+.button:hover:not(:disabled) {
+  background: var(--button-hover);
+}
+.button:focus-visible,
+.reply-field:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.button:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+.button.primary {
+  border-color: transparent;
+  background: var(--primary);
+  color: var(--on-primary);
+  box-shadow: 0 1px 0 rgb(31 35 40 / 10%);
+}
+.button.primary:hover:not(:disabled) {
+  background: var(--primary-hover);
+}
+.button.ghost {
+  border-color: transparent;
+  background: none;
+  color: var(--muted);
+}
+.button.ghost:hover:not(:disabled) {
+  background: var(--button-hover);
+  color: var(--fg);
+}
+.button.resolve:hover:not(:disabled) {
+  color: var(--reviewed);
+}
+.button.danger:hover:not(:disabled) {
+  background: var(--danger-tint);
+  color: var(--danger);
+}
+.button.icon {
+  width: 32px;
+  padding: 0;
+}
+.button.small {
+  gap: 4px;
+  height: 28px;
+  padding: 0 8px;
+  font-size: 12px;
+}
+.button.small.icon {
+  width: 28px;
+  padding: 0;
+}
+.button svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 .toolbar {
   position: sticky;
@@ -114,29 +234,36 @@ button {
 .toolbar button:hover {
   background: var(--accent-tint);
 }
-.toolbar .brand {
-  margin-right: 4px;
-}
-.toolbar .refresh {
-  padding: 2px 8px;
+.toolbar .outdated {
+  /* Stands out from the toolbar, without the alarm of an error (REQ-WEB-OUTDATED). */
+  padding: 2px 10px;
+  border: 1px solid var(--accent);
+  border-radius: 999px;
+  background: var(--accent-tint);
+  color: var(--accent);
+  font-size: 13px;
+  white-space: nowrap;
 }
 .toolbar .files-reviewed {
   color: var(--muted);
   font-size: 13px;
   font-variant-numeric: tabular-nums;
 }
-.toolbar .label {
-  color: var(--muted);
-}
-.toolbar .worktree {
+.toolbar .place {
   display: flex;
   justify-content: flex-end;
+  align-items: baseline;
+  gap: 10px;
   flex: 1;
   min-width: 0;
   margin-left: auto;
   color: var(--muted);
   font-family: var(--code-font);
   font-size: 12px;
+}
+.toolbar .worktree {
+  display: flex;
+  min-width: 0;
 }
 /* A long path loses its start rather than its end, which names the working tree. */
 .toolbar .worktree .path {
@@ -154,6 +281,24 @@ button {
 .toolbar .worktree .branch {
   flex-shrink: 0;
   color: var(--fg);
+}
+.toolbar .worktree .commit {
+  flex-shrink: 0;
+  white-space: pre;
+}
+/* The base the target is diffed against, after it as where it would merge into:
+   `feature → origin/main`. The arrow is drawn, so that it is not read out or copied. */
+.toolbar .base {
+  flex-shrink: 0;
+  /* The arrow takes the place of the gap before it, as far from the branch as from the base. */
+  margin-left: -10px;
+  color: var(--fg);
+}
+.toolbar .base::before {
+  content: '→' / '';
+  margin: 0 8px;
+  color: var(--muted);
+  font-family: var(--sans-font);
 }
 .error {
   background: var(--error-bg);
@@ -222,6 +367,21 @@ button {
 }
 .toolbar .sidebar-toggles .unresolved {
   color: inherit;
+}
+/* How many threads are unread (REQ-WEB-COMMENT-UNREAD), as a pill after the unresolved count. */
+.toolbar .sidebar-toggles .unread {
+  min-width: 16px;
+  height: 16px;
+  margin-left: 5px;
+  padding: 0 4px;
+  border-radius: 8px;
+  background: var(--accent);
+  color: var(--bg);
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 16px;
+  text-align: center;
 }
 .toolbar .files-toggle svg {
   width: 15px;
@@ -318,10 +478,12 @@ button {
 .file-header .path {
   cursor: pointer;
   font-family: var(--code-font);
+  font-size: 12px;
   font-weight: normal;
 }
 table {
   width: 100%;
+  font-size: 12px;
   border-collapse: collapse;
   table-layout: fixed;
 }
@@ -450,17 +612,24 @@ tr.checkable.untrackable td.comment-gutter {
 td.comment-gutter button {
   position: absolute;
   top: 1px;
-  left: 2px;
+  left: 1px;
   z-index: 1;
   visibility: hidden;
   border: none;
-  background: var(--accent);
-  color: white;
-  border-radius: 4px;
+  background: var(--primary);
+  color: var(--on-primary);
+  border-radius: 5px;
   width: 18px;
   height: 18px;
-  line-height: 16px;
+  line-height: 17px;
   padding: 0;
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 20%);
+  transition: transform 0.1s;
+}
+td.comment-gutter button:hover {
+  background: var(--primary-hover);
+  transform: scale(1.12);
 }
 tr:hover td.comment-gutter button,
 tr.composing td.comment-gutter button {
@@ -475,40 +644,130 @@ tr.composing td {
 }
 tr.composer td,
 tr.comment td {
-  padding: 6px 12px 6px 44px;
+  padding: 8px 12px 8px 44px;
   background: var(--subtle);
   line-height: normal;
 }
-.composer textarea {
-  width: 100%;
-  box-sizing: border-box;
-  font: inherit;
-}
-.composer .actions,
-.thread-actions {
-  display: flex;
-  gap: 8px;
-  margin-top: 4px;
-}
-/* A thread stands out from the code as a card, marked on its left in the accent color while it
-   is unresolved, and in a muted one once resolved. */
-.thread {
-  max-width: 72ch;
-  padding: 8px 12px;
+/* A new comment's box stands on the code as a thread does, as wide. */
+tr.composer .composer {
+  max-width: 80ch;
+  padding: 10px;
   border: 1px solid var(--border);
-  border-left: 3px solid var(--accent);
+  border-radius: 8px;
+  background: var(--bg);
+  box-shadow: var(--card-shadow);
+}
+.composer textarea {
+  display: block;
+  width: 100%;
+  min-height: 76px;
+  box-sizing: border-box;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
   border-radius: 6px;
   background: var(--bg);
-  font-family: system-ui, sans-serif;
+  color: var(--fg);
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.5;
+  resize: vertical;
+  transition:
+    border-color 0.12s,
+    box-shadow 0.12s;
+}
+.composer textarea::placeholder {
+  color: var(--muted);
+}
+.composer textarea:focus {
+  border-color: var(--accent);
+  outline: none;
+  box-shadow: 0 0 0 3px var(--accent-tint);
+}
+.composer .actions {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  justify-content: flex-end;
+  margin-top: 8px;
+}
+/* How to send, on the left, out of the way of the buttons. */
+.composer .hint {
+  display: inline-flex;
+  gap: 3px;
+  align-items: center;
+  margin-right: auto;
+  color: var(--muted);
+  font-size: 12px;
+}
+.composer kbd {
+  min-width: 12px;
+  padding: 1px 4px;
+  border: 1px solid var(--border);
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  background: var(--subtle);
+  font-family: inherit;
+  font-size: 11px;
+  line-height: 14px;
+  text-align: center;
+}
+.thread-actions {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin-top: 10px;
+}
+/* Resolving, on a row of its own under the way to reply. */
+.thread-footer {
+  display: flex;
+  margin-top: 8px;
+}
+/* The way to reply, looking like the box it opens. */
+.reply-field {
+  flex: 1;
+  min-width: 0;
+  box-sizing: border-box;
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--subtle);
+  color: var(--muted);
+  font-size: 14px;
+  text-align: left;
+  cursor: text;
+  transition:
+    border-color 0.12s,
+    background-color 0.12s;
+}
+.reply-field:hover {
+  border-color: var(--accent);
+  background: var(--bg);
+}
+.thread .composer {
+  margin-top: 10px;
+}
+/* A thread stands out from the code as a card. */
+.thread {
+  max-width: 80ch;
+  box-sizing: border-box;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  box-shadow: var(--card-shadow);
+  font-family: var(--sans-font);
   font-size: 14px;
   line-height: 1.5;
 }
-.thread.resolved {
-  border-left-color: var(--muted);
+/* Its text a little dimmer once resolved, its buttons as they were. */
+.thread.resolved .message :is(.avatar, .author, .markdown) {
+  opacity: 0.7;
 }
 /*
  * A thread just jumped to from the comment list, and its rows, flash and fade back, so that the eye
- * finds them even when nothing scrolls. The flash lies over the rows' own colors.
+ * finds them even when nothing scrolls; so does a reply of the agent's as it arrives. The flash
+ * lies over the rows' own colors.
  */
 @keyframes flash {
   from {
@@ -519,7 +778,8 @@ tr.comment td {
   }
 }
 .thread.flashing,
-tr.flashing td {
+tr.flashing td,
+.thread .message.flashing {
   animation: flash 1.5s ease-out;
 }
 .thread-head {
@@ -563,27 +823,85 @@ tr.flashing td {
 .thread .excerpt code.del {
   background: var(--del);
 }
+/* A message: its author's mark beside its name, and its text under the name. */
 .message {
-  display: flex;
-  gap: 8px;
-  align-items: baseline;
-  padding: 3px 0;
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr);
+  column-gap: 10px;
+  padding: 10px 0;
 }
+/* Messages apart by a line fainter than the card's border. */
 .message + .message {
-  border-top: 1px solid var(--border);
+  border-top: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
 }
-.message .author {
-  flex: none;
-  width: 3.5em;
-  font-size: 12px;
-  font-weight: 600;
+.message .avatar {
+  grid-row: span 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--file-header);
   color: var(--muted);
 }
+.message .avatar svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.message .avatar.agent {
+  background: var(--agent-tint);
+  color: var(--agent);
+}
+.message .avatar.agent svg {
+  fill: currentColor;
+  stroke: none;
+}
+.message:first-child {
+  padding-top: 0;
+}
+.message:last-child {
+  padding-bottom: 0;
+}
+.message-head {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  min-width: 0;
+  min-height: 24px;
+}
+.message .author {
+  /* Its capitals centered on the author's mark: the font sets them about a pixel below the middle
+     of their line. */
+  translate: 0 -1px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--fg);
+}
+/* A message's delete (the thread's, on its first), at the right of its name while it is pointed
+   at or the button has focus. */
+.message-tools {
+  margin-left: auto;
+  visibility: hidden;
+}
+/* As high as the author's mark, so that the name stays centered on it. */
+.message-tools .button {
+  width: 24px;
+  height: 24px;
+}
+.message:hover .message-tools,
+.message-tools:focus-within {
+  visibility: visible;
+}
 .message.agent .author {
-  color: var(--accent);
+  color: var(--agent);
 }
 .message .markdown {
-  flex: 1;
   min-width: 0;
   color: var(--fg);
   overflow-wrap: anywhere;
@@ -619,7 +937,7 @@ tr.flashing td {
   border-radius: 4px;
   background: var(--subtle);
   font-family: var(--code-font);
-  font-size: 0.9em;
+  font-size: 85%;
 }
 .markdown pre {
   padding: 6px 8px;
@@ -687,14 +1005,39 @@ tr.flashing td {
   flex-shrink: 0;
   gap: 6px;
   align-items: center;
+  justify-content: space-between;
   padding: 8px 12px;
   border-bottom: 1px solid var(--border);
   color: var(--muted);
   font-size: 12px;
+}
+.comments-panel .filters label {
+  display: flex;
+  gap: 6px;
+  align-items: center;
   cursor: pointer;
 }
 .comments-panel .filters input {
   margin: 0;
+}
+.comments-panel .read-all {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--accent);
+  font-size: 12px;
+}
+.comments-panel .read-all:hover {
+  text-decoration: underline;
+}
+/* An unread thread (REQ-WEB-COMMENT-UNREAD): a dot before where it was written. */
+.unread-mark {
+  flex-shrink: 0;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+  align-self: center;
 }
 .comments-panel .empty {
   margin: 0;
@@ -756,7 +1099,7 @@ tr.flashing td {
   font-variant-numeric: tabular-nums;
 }
 .comments-panel .replies.agent {
-  color: var(--accent);
+  color: var(--agent);
   font-weight: 600;
 }
 .comments-panel .replies svg {
@@ -801,6 +1144,17 @@ tr.flashing td {
   font-weight: 600;
   line-height: 16px;
   color: var(--muted);
+}
+/* A file's mode before and after (REQ-WEB-MODE), in the code's font as git writes it. */
+.mode-change {
+  flex-shrink: 0;
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  color: var(--muted);
+  font-family: var(--code-font);
+  font-size: 11px;
+  line-height: 16px;
 }
 .old-path {
   color: var(--muted);
@@ -910,4 +1264,95 @@ tr.flashing td {
 .file-header .progress:hover .pie {
   border-radius: 50%;
   box-shadow: 0 0 0 2px var(--accent-hover);
+}
+
+/* The notifications of the agent's replies (REQ-WEB-COMMENT-NOTIFY), stacked in the bottom right
+   corner above the page. */
+.toasts {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(360px, calc(100vw - 32px));
+  pointer-events: none;
+}
+.toast {
+  display: flex;
+  align-items: flex-start;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--agent);
+  border-radius: 6px;
+  background: var(--bg);
+  box-shadow: 0 4px 12px rgb(0 0 0 / 15%);
+  pointer-events: auto;
+  animation: toast-in 150ms ease-out;
+}
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+.toast-open {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: 10px 12px;
+  border: none;
+  background: none;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.toast-open:hover {
+  background: var(--accent-tint);
+}
+.toast-head {
+  display: flex;
+  gap: 6px;
+  align-items: baseline;
+  min-width: 0;
+}
+.toast-title {
+  flex-shrink: 0;
+  color: var(--agent);
+  font-size: 12px;
+  font-weight: 600;
+}
+.toast .place {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-family: var(--code-font);
+  font-size: 12px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  direction: rtl;
+}
+.toast .place > span {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+.toast-body {
+  overflow: hidden;
+  /* The agent's text keeps its own direction, so that it cannot reorder what is around it. */
+  unicode-bidi: plaintext;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.toast-close {
+  padding: 6px 10px;
+  border: none;
+  background: none;
+  color: var(--muted);
+  font-size: 16px;
+  line-height: 1;
+}
+.toast-close:hover {
+  color: var(--fg);
 }

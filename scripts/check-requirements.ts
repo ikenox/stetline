@@ -9,7 +9,6 @@ export type Source = {
 };
 
 export const SOURCES: readonly Source[] = [
-  { file: 'docs/requirements.md', components: ['SYSTEM'], owner: 'packages/cli' },
   {
     file: 'packages/application/REQUIREMENTS.md',
     components: ['APP'],
@@ -30,11 +29,27 @@ export const SOURCES: readonly Source[] = [
 
 const ID = 'REQ-[A-Z0-9]+(?:-[A-Z0-9]+)*';
 
-/** IDs defined in a requirements file: at the start of a `- **ID**:` item or in the first column of a table. */
-export const parseRequirementIds = (text: string): string[] =>
-  [...text.matchAll(new RegExp(`^\\s*(?:- \\*\\*(${ID})\\*\\*:|\\| (${ID}) +\\|)`, 'gm'))].map(
-    (match) => match[1] ?? match[2] ?? '',
-  );
+/** The mark after a requirement's ID that says it is not implemented yet. */
+export const UNIMPLEMENTED = '（未実装）';
+
+export type Requirement = { readonly id: string; readonly unimplemented: boolean };
+
+/**
+ * Requirements defined in a requirements file: at the start of a `- **ID**:` item or in the first
+ * column of a table, each with the mark `（未実装）` after its ID while it is not implemented.
+ */
+export const parseRequirements = (text: string): Requirement[] =>
+  [
+    ...text.matchAll(
+      new RegExp(
+        `^\\s*(?:- \\*\\*(${ID})\\*\\*(${UNIMPLEMENTED})?:|\\| (${ID})(${UNIMPLEMENTED})? +\\|)`,
+        'gm',
+      ),
+    ),
+  ].map((match) => ({
+    id: match[1] ?? match[3] ?? '',
+    unimplemented: (match[2] ?? match[4]) !== undefined,
+  }));
 
 export type TestReference = { readonly id: string; readonly todo: boolean };
 
@@ -58,7 +73,7 @@ export const parseTestReferences = (text: string): TestReference[] =>
 
 export type Input = {
   readonly sources: readonly (Source & {
-    readonly ids: readonly string[];
+    readonly requirements: readonly Requirement[];
     readonly ownerBuilt: boolean;
   })[];
   readonly tests: readonly {
@@ -74,7 +89,7 @@ export const findProblems = (input: Input): string[] => {
   const problems: string[] = [];
   const definedIn = new Map<string, string>();
   for (const source of input.sources) {
-    for (const id of source.ids) {
+    for (const { id } of source.requirements) {
       const previous = definedIn.get(id);
       if (previous !== undefined) {
         problems.push(`${id} is defined twice: ${previous} and ${source.file}`);
@@ -90,11 +105,16 @@ export const findProblems = (input: Input): string[] => {
     }
   }
 
+  /** Requirements with a requirement test, and those with only `test.todo`. */
+  const tested = new Set<string>();
   const referenced = new Set<string>();
   for (const test of input.tests) {
     for (const reference of test.references) {
       if (test.acceptance) {
         referenced.add(reference.id);
+        if (!reference.todo) {
+          tested.add(reference.id);
+        }
       }
       if (!definedIn.has(reference.id)) {
         problems.push(`${test.file} refers to ${reference.id}, which no requirements file defines`);
@@ -106,10 +126,18 @@ export const findProblems = (input: Input): string[] => {
     if (!source.ownerBuilt) {
       continue;
     }
-    for (const id of source.ids) {
+    for (const { id, unimplemented } of source.requirements) {
       if (!referenced.has(id)) {
         problems.push(
-          `${id} (${source.file}) has no requirement test; add one under a package's acceptance-test/, or test.todo('${id}: ...') there until it is implemented`,
+          `${id} (${source.file}) has no requirement test; add one under a package's acceptance-test/, or test.todo('${id}: ...') there and mark it ${UNIMPLEMENTED} until it is implemented`,
+        );
+      } else if (tested.has(id) && unimplemented) {
+        problems.push(
+          `${id} (${source.file}) is marked ${UNIMPLEMENTED} but has a requirement test; remove the mark`,
+        );
+      } else if (!tested.has(id) && !unimplemented) {
+        problems.push(
+          `${id} (${source.file}) has only test.todo; mark it ${UNIMPLEMENTED} after its ID until it is implemented`,
         );
       }
     }
@@ -128,7 +156,7 @@ const readInput = (root: string): Input => {
   return {
     sources: SOURCES.filter((source) => existsSync(join(root, source.file))).map((source) => ({
       ...source,
-      ids: parseRequirementIds(readFileSync(join(root, source.file), 'utf8')),
+      requirements: parseRequirements(readFileSync(join(root, source.file), 'utf8')),
       ownerBuilt: existsSync(join(root, source.owner, 'package.json')),
     })),
     tests: globSync('packages/*/**/*.{spec,test}.{ts,tsx}', { cwd: root })

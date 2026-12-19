@@ -1,9 +1,11 @@
 import { describe, expect, test } from 'vitest';
 
 import type { Input } from './check-requirements';
-import { findProblems, parseRequirementIds, parseTestReferences } from './check-requirements';
+import { findProblems, parseRequirements, parseTestReferences } from './check-requirements';
 
-describe('parseRequirementIds', () => {
+const ids = (text: string) => parseRequirements(text).map((requirement) => requirement.id);
+
+describe('parseRequirements', () => {
   test('reads IDs of list items and of the first table column', () => {
     const text = [
       '- **REQ-APP-A**: text',
@@ -11,11 +13,24 @@ describe('parseRequirementIds', () => {
       '| REQ-APP-C | target | O | T |',
       '| ID         | header |',
     ].join('\n');
-    expect(parseRequirementIds(text)).toEqual(['REQ-APP-A', 'REQ-APP-B', 'REQ-APP-C']);
+    expect(ids(text)).toEqual(['REQ-APP-A', 'REQ-APP-B', 'REQ-APP-C']);
   });
 
   test('ignores IDs mentioned in prose', () => {
-    expect(parseRequirementIds('see REQ-APP-A and **REQ-APP-B** here')).toEqual([]);
+    expect(ids('see REQ-APP-A and **REQ-APP-B** here')).toEqual([]);
+  });
+
+  test('reads the mark of a requirement not implemented yet, in a list and in a table', () => {
+    const text = [
+      '- **REQ-APP-A**（未実装）: later',
+      '- **REQ-APP-B**: now',
+      '| REQ-APP-C（未実装） | target |',
+    ].join('\n');
+    expect(parseRequirements(text)).toEqual([
+      { id: 'REQ-APP-A', unimplemented: true },
+      { id: 'REQ-APP-B', unimplemented: false },
+      { id: 'REQ-APP-C', unimplemented: true },
+    ]);
   });
 });
 
@@ -46,17 +61,24 @@ describe('parseTestReferences', () => {
   });
 });
 
+/** A requirements file; an ID ending in `?` is marked not implemented. */
 const source = (
   file: string,
   components: readonly string[],
   ids: readonly string[],
   ownerBuilt = true,
-): Input['sources'][number] => ({ file, components, owner: 'packages/x', ids, ownerBuilt });
+): Input['sources'][number] => ({
+  file,
+  components,
+  owner: 'packages/x',
+  requirements: ids.map((id) => ({ id: id.replace(/\?$/, ''), unimplemented: id.endsWith('?') })),
+  ownerBuilt,
+});
 
 describe('findProblems', () => {
-  test('passes when every requirement has a test or a todo', () => {
+  test('passes when every requirement has a test, or a todo and the mark', () => {
     const input: Input = {
-      sources: [source('app.md', ['APP'], ['REQ-APP-A', 'REQ-APP-B'])],
+      sources: [source('app.md', ['APP'], ['REQ-APP-A', 'REQ-APP-B?'])],
       tests: [
         {
           file: 'a.test.ts',
@@ -71,10 +93,41 @@ describe('findProblems', () => {
     expect(findProblems(input)).toEqual([]);
   });
 
+  test('reports a requirement with only a todo that is not marked', () => {
+    const input: Input = {
+      sources: [source('app.md', ['APP'], ['REQ-APP-A'])],
+      tests: [
+        { file: 'a.test.ts', acceptance: true, references: [{ id: 'REQ-APP-A', todo: true }] },
+      ],
+    };
+    expect(findProblems(input)).toEqual([
+      'REQ-APP-A (app.md) has only test.todo; mark it （未実装） after its ID until it is implemented',
+    ]);
+  });
+
+  test('reports a requirement marked not implemented that has a test', () => {
+    const input: Input = {
+      sources: [source('app.md', ['APP'], ['REQ-APP-A?'])],
+      tests: [
+        {
+          file: 'a.test.ts',
+          acceptance: true,
+          references: [
+            { id: 'REQ-APP-A', todo: false },
+            { id: 'REQ-APP-A', todo: true },
+          ],
+        },
+      ],
+    };
+    expect(findProblems(input)).toEqual([
+      'REQ-APP-A (app.md) is marked （未実装） but has a requirement test; remove the mark',
+    ]);
+  });
+
   test('reports a requirement without a test', () => {
     const input: Input = { sources: [source('app.md', ['APP'], ['REQ-APP-A'])], tests: [] };
     expect(findProblems(input)).toEqual([
-      "REQ-APP-A (app.md) has no requirement test; add one under a package's acceptance-test/, or test.todo('REQ-APP-A: ...') there until it is implemented",
+      "REQ-APP-A (app.md) has no requirement test; add one under a package's acceptance-test/, or test.todo('REQ-APP-A: ...') there and mark it （未実装） until it is implemented",
     ]);
   });
 

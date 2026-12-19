@@ -68,7 +68,8 @@ export const tokensOfLine = (
   return content === text || `${content}\r` === text ? tokens : undefined;
 };
 
-const THEMES = { light: 'github-light', dark: 'github-dark' } as const;
+/** GitHub's current colors, which the page's own backgrounds and diff colors follow. */
+const THEMES = { light: 'github-light-default', dark: 'github-dark-default' } as const;
 
 let highlighter: Promise<HighlighterCore> | undefined;
 
@@ -86,8 +87,8 @@ const getHighlighter = (): Promise<HighlighterCore> => {
     ] = await Promise.all([
       import('shiki/core'),
       import('shiki/engine/javascript'),
-      import('shiki/themes/github-light.mjs'),
-      import('shiki/themes/github-dark.mjs'),
+      import('shiki/themes/github-light-default.mjs'),
+      import('shiki/themes/github-dark-default.mjs'),
     ]);
     return createHighlighterCore({
       themes: [light, dark],
@@ -121,12 +122,13 @@ const CACHE_LIMIT = 200;
 const cache = new Map<string, Promise<Highlighted | undefined>>();
 
 /**
- * Highlights a source read with `read`. `undefined` when it cannot be read whole (too large,
- * missing) or highlighted (its grammar fails), so that it is shown plain.
+ * Highlights a source read with `read`, which gives `undefined` when the source could not be read
+ * (e.g. the server is gone); it is read again when next asked. `undefined` when it cannot be read
+ * whole (too large, missing) or highlighted (its grammar fails), so that it is shown plain.
  */
 export const highlight = (
   request: SourceRequest,
-  read: (request: SourceRequest) => Promise<Source>,
+  read: (request: SourceRequest) => Promise<Source | undefined>,
 ): Promise<Highlighted | undefined> => {
   const key = JSON.stringify([request.revision, request.path, request.lines, request.language]);
   const cached = cache.get(key);
@@ -136,6 +138,10 @@ export const highlight = (
   const result = (async (): Promise<Highlighted | undefined> => {
     try {
       const source = await read(request);
+      if (source === undefined) {
+        cache.delete(key);
+        return undefined;
+      }
       if (source.kind !== 'text') {
         return undefined;
       }

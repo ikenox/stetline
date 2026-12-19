@@ -136,7 +136,46 @@
         "packages/server/src/**"
       ],
       "rules": { "import/no-nodejs-modules": "off" }
-    }
+    },
+    {
+      // The API's errors are the ones its contract declares for each call (REQ-SERVER-ERRORS):
+      // the server raises them through a handler's `errors`, not as an ORPCError of its own.
+      "files": ["packages/server/src/**"],
+      "rules": {
+        "eslint/no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "name": "@orpc/server",
+                "importNames": ["ORPCError"],
+                "message": "Raise an error the contract declares, through the handler's `errors`."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      // The Web UI calls the API only through the safe client of api.ts, whose results carry the
+      // errors the contract declares for the call, so that none is left unhandled unseen.
+      "files": ["packages/web/src/**"],
+      "rules": {
+        "eslint/no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "name": "@orpc/client",
+                "importNames": ["ORPCError", "createORPCClient"],
+                "message": "Call the API through the safe client of packages/web/src/api.ts."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    { "files": ["packages/web/src/api.ts"], "rules": { "eslint/no-restricted-imports": "off" } }
   ],
   "ignorePatterns": ["vendor/**"]
 }

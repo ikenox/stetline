@@ -4,19 +4,21 @@ import { parseCommand } from './command';
 
 describe('parseCommand', () => {
   test('starts the app server and opens the browser by default', () => {
-    expect(parseCommand([])).toEqual({ kind: 'start', open: true, serve: { dev: false } });
-  });
-
-  test('--no-open starts without opening the browser', () => {
-    expect(parseCommand(['--no-open'])).toEqual({
+    expect(parseCommand([])).toEqual({
       kind: 'start',
-      open: false,
+      open: true,
       serve: { dev: false },
+      dir: '.',
+      spec: { target: { kind: 'worktree' } },
     });
   });
 
+  test('--no-open starts without opening the browser', () => {
+    expect(parseCommand(['--no-open'])).toMatchObject({ kind: 'start', open: false });
+  });
+
   test('--dev serves the Web UI from its source', () => {
-    expect(parseCommand(['--dev'])).toEqual({ kind: 'start', open: true, serve: { dev: true } });
+    expect(parseCommand(['--dev'])).toMatchObject({ kind: 'start', serve: { dev: true } });
     expect(parseCommand(['mcp', '--dev'])).toEqual({ kind: 'mcp', serve: { dev: true } });
   });
 
@@ -28,6 +30,21 @@ describe('parseCommand', () => {
     });
     expect(parseCommand(['--port', 'x']).kind).toBe('invalid');
     expect(parseCommand(['--port', '70000']).kind).toBe('invalid');
+  });
+
+  test('--base, --worktree and --branch choose the base and the target', () => {
+    expect(parseCommand(['--base', 'main', '--worktree', '../other'])).toMatchObject({
+      kind: 'start',
+      dir: '../other',
+      spec: { base: 'main', target: { kind: 'worktree' } },
+    });
+    expect(parseCommand(['--branch', 'origin/feature'])).toMatchObject({
+      kind: 'start',
+      dir: '.',
+      spec: { target: { kind: 'branch', name: 'origin/feature' } },
+    });
+    expect(parseCommand(['--worktree', '.', '--branch', 'feature']).kind).toBe('invalid');
+    expect(parseCommand(['mcp', '--base', 'main']).kind).toBe('invalid');
   });
 
   test('mcp serves MCP tools', () => {

@@ -8,13 +8,31 @@ export const OPEN = {
   config: {
     title: 'Open Kaiko',
     description:
-      'Returns the URL of the Kaiko Web UI, where the user reviews the diff of a working tree line by line and writes comments. With open_browser, also opens it in the default browser.',
+      'Returns the URL of the Kaiko Web UI, where the user reviews a diff line by line and writes comments: the changes of a target against a base. The target is a working tree with its uncommitted changes (by default the one that contains cwd), or a branch up to its tip. With open_browser, also opens it in the default browser.',
     inputSchema: {
       cwd: z
         .string()
         .optional()
         .describe(
-          'A directory inside the working tree to review, such as the session’s working directory. Defaults to the directory the MCP server was started in.',
+          'The caller’s directory, such as the session’s working directory: its working tree is the target when neither worktree nor branch is given, and its repository is where branch is looked up. Comments on any other target name where it is. Defaults to the directory the MCP server was started in.',
+        ),
+      worktree: z
+        .string()
+        .optional()
+        .describe(
+          'A directory inside the working tree to review, with its uncommitted changes; relative to cwd. Not with branch.',
+        ),
+      branch: z
+        .string()
+        .optional()
+        .describe(
+          'A branch of cwd’s repository to review up to its tip, local or remote-tracking (e.g. feature, origin/feature), named as git names refs. Not with worktree.',
+        ),
+      base: z
+        .string()
+        .optional()
+        .describe(
+          'What to diff against: a branch, tag or commit, named as git names revisions. Defaults to the mainline.',
         ),
       open_browser: z.boolean().optional().describe('Also open the URL in the default browser.'),
     },
@@ -26,7 +44,7 @@ export const TAKE_FEEDBACK = {
   config: {
     title: 'Take Kaiko feedback',
     description:
-      'Waits until review comments or replies are sent from the Kaiko Web UI of any working tree opened with kaiko_open and returns them, each to be sent to the session as a prompt (mode is always "submit"). Returns an empty list when none arrive within the wait.',
+      'Waits until review comments or replies are sent from the Kaiko Web UI of any target opened with kaiko_open and returns them, each to be sent to the session as a prompt (mode is always "submit"). Returns an empty list when none arrive within the wait.',
     inputSchema: {
       wait_seconds: z
         .number()

@@ -1,8 +1,8 @@
 import type { Comment } from '@kaiko/api';
-import { createSignal, For, Show } from 'solid-js';
+import { createEffect, createSignal, For, Show } from 'solid-js';
 
 import type { ThreadActions } from './thread';
-import { placeOf, Thread } from './thread';
+import { jumpToThread, placeOf, Thread } from './thread';
 
 /**
  * Whether a thread is shown in the diff: an unresolved one whose file is in it. A resolved thread
@@ -41,10 +41,21 @@ const Replies = (props: { readonly comment: Comment }) => {
   );
 };
 
+/** A thread not in the diff to open in the comment list and bring into view, once it is shown. */
+const [listTarget, setListTarget] = createSignal<string>();
+export const openInList = (id: string): void => {
+  setListTarget(id);
+};
+
+/** The mark of an unread thread (REQ-WEB-COMMENT-UNREAD). */
+const UnreadMark = () => <span class="unread-mark" role="img" aria-label="Unread" title="Unread" />;
+
 type Props = ThreadActions & {
   readonly comments: readonly Comment[];
   /** Opens the file a thread is shown in and brings the thread into view. */
   readonly onGo: (comment: Comment) => void;
+  /** Reads every unread thread (REQ-WEB-COMMENT-UNREAD). */
+  readonly onReadAll: () => void;
 };
 
 /**
@@ -66,16 +77,37 @@ export const CommentsPanel = (props: Props) => {
       return next;
     });
   const shown = () => props.comments.filter((comment) => showResolved() || !comment.resolved);
+  // A thread asked for from elsewhere, e.g. a notification (REQ-WEB-COMMENT-NOTIFY), opens here.
+  createEffect(() => {
+    const id = listTarget();
+    const comment = props.comments.find((candidate) => candidate.id === id);
+    if (id === undefined || comment === undefined) {
+      return;
+    }
+    setListTarget(undefined);
+    if (comment.resolved) {
+      setShowResolved(true);
+    }
+    setOpened((now) => new Set(now).add(id));
+    jumpToThread(id);
+  });
   return (
     <section class="comments-panel" aria-label="Comments">
-      <label class="filters">
-        <input
-          type="checkbox"
-          checked={showResolved()}
-          onChange={(event) => setShowResolved(event.currentTarget.checked)}
-        />
-        Show resolved
-      </label>
+      <div class="filters">
+        <label>
+          <input
+            type="checkbox"
+            checked={showResolved()}
+            onChange={(event) => setShowResolved(event.currentTarget.checked)}
+          />
+          Show resolved
+        </label>
+        <Show when={props.comments.some((comment) => comment.unread)}>
+          <button type="button" class="read-all" onClick={() => props.onReadAll()}>
+            Mark all as read
+          </button>
+        </Show>
+      </div>
       <Show
         when={shown().length > 0}
         fallback={
@@ -96,6 +128,9 @@ export const CommentsPanel = (props: Props) => {
                     onClick={() => (inDiff() ? props.onGo(comment) : toggleOpened(comment.id))}
                   >
                     <span class="item-head">
+                      <Show when={comment.unread}>
+                        <UnreadMark />
+                      </Show>
                       {/* A long path loses its start rather than its end, which names the file and lines. */}
                       <span class="place" title={placeOf(comment)}>
                         <span>{placeOf(comment)}</span>
@@ -119,6 +154,8 @@ export const CommentsPanel = (props: Props) => {
                       onReply={props.onReply}
                       onResolve={props.onResolve}
                       onDelete={props.onDelete}
+                      onDeleteReply={props.onDeleteReply}
+                      watchRead={props.watchRead}
                     />
                   </Show>
                 </li>

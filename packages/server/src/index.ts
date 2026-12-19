@@ -1,4 +1,5 @@
 import { DiffCache } from '@kaiko/application';
+import type { TargetSpec } from '@kaiko/application';
 import { GitRepository } from '@kaiko/git';
 import { SqliteReviewStore } from '@kaiko/sqlite';
 import { RPCHandler } from '@orpc/server/fetch';
@@ -12,10 +13,12 @@ import { nodeCommandRunner } from './node-command-runner';
 import { createReviewApi } from './review-api';
 import { ensureBuilt, serveBuilt } from './web-built';
 import type { WebUi } from './web-dev';
+import { watchWorkingTree } from './working-tree-watcher';
 
 export type { KaikoBundle } from './bundle';
 export { FeedbackQueue } from './feedback-queue';
 export type { Feedback } from './feedback-queue';
+export type { TargetSpec } from '@kaiko/application';
 
 export type KaikoServer = {
   /** The Web UI's URL, including the per-launch token. */
@@ -23,10 +26,15 @@ export type KaikoServer = {
   /** Feedback sent from the Web UI, waiting for an adapter or an agent. */
   readonly feedback: FeedbackQueue;
   /**
-   * Adds the agent's reply to a comment of the working tree, and shows it in open Web UIs
+   * Adds the agent's reply to a comment of the target's workspace, and shows it in open Web UIs
    * (REQ-MCP-REPLY). Returns false when there is no comment with the ID.
    */
   reply(commentId: string, body: string): Promise<boolean>;
+  /**
+   * Opens a target with its base in place of the shown one, and has open Web UIs show it. Throws
+   * when it cannot be shown; the shown one then stays.
+   */
+  open(spec: TargetSpec): Promise<void>;
   close(): Promise<void>;
 };
 
@@ -46,8 +54,13 @@ export type ServeOptions = {
 };
 
 export type ServerOptions = {
-  /** A directory inside the git repository to review. */
+  /**
+   * A directory inside the git repository to review: the working tree of a working tree target,
+   * and where a branch target's repository is opened from.
+   */
   readonly cwd: string;
+  /** What to show first; by default the working tree against the mainline. */
+  readonly spec?: TargetSpec;
   /**
    * Where feedback sent from the Web UI goes. Servers that report to the same agent session share
    * one. Defaults to a queue of the server's own.
@@ -98,13 +111,35 @@ export const startServer = async (options: ServerOptions): Promise<KaikoServer> 
   const local = new GitRepository(nodeCommandRunner, options.cwd);
   const store = SqliteReviewStore.open(join(await local.dataDirectory(), 'kaiko.db'));
   const feedback = options.feedback ?? new FeedbackQueue();
-  const api = createReviewApi({
-    local,
-    store,
-    feedback,
-    clock: { now: () => Promise.resolve(Date.now()) },
-    diffCache: new DiffCache(),
+  // The MCP server speaks on stdout: the app server logs on stderr.
+  const log = (message: string) => process.stderr.write(`kaiko: ${message}\n`);
+  // A repository without a working tree (a bare one) has nothing to watch; it starts all the same.
+  const directories = await local.directories().catch((error: unknown) => {
+    log(`the working tree is not watched: ${error instanceof Error ? error.message : error}`);
+    return undefined;
   });
+  const api = createReviewApi(
+    {
+      local,
+      store,
+      feedback,
+      clock: { now: () => Promise.resolve(Date.now()) },
+      diffCache: new DiffCache(),
+    },
+    options.spec,
+    {
+      ...(directories === undefined
+        ? {}
+        : {
+            watch: (onChange: () => Promise<void>) =>
+              watchWorkingTree(directories, onChange, {
+                ignored: (paths) => local.ignored(paths),
+                log,
+              }),
+          }),
+      log,
+    },
+  );
   const rpc = new RPCHandler(api.router);
   const rpcPrefix: `/${string}` = `/${token}/rpc`;
 
@@ -155,6 +190,7 @@ export const startServer = async (options: ServerOptions): Promise<KaikoServer> 
       webUi.resolve(web);
     } catch (error) {
       webUi.reject(error);
+      api.close();
       await server.close(true);
       store.close();
       throw error;
@@ -164,7 +200,9 @@ export const startServer = async (options: ServerOptions): Promise<KaikoServer> 
     url: `http://${host}/${token}/`,
     feedback,
     reply: api.reply,
+    open: api.open,
     close: async () => {
+      api.close();
       await web?.close();
       await server.close(true);
       store.close();

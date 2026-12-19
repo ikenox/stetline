@@ -1,18 +1,25 @@
 {
   "name": "kaiko",
   "private": true,
+  "license": "MIT",
+  "author": "Naoto Ikeno",
   "bin": {
     "kaiko": "./src/cli.ts"
   },
   "type": "module",
+  "scripts": {
+    "prepack": "cp ../../LICENSE LICENSE"
+  },
   "dependencies": {
     "@modelcontextprotocol/sdk": "catalog:",
     "zod": "catalog:"
   },
   "devDependencies": {
+    "@kaiko/api": "workspace:*",
     "@kaiko/git": "workspace:*",
     "@kaiko/mcp": "workspace:*",
-    "@kaiko/server": "workspace:*"
+    "@kaiko/server": "workspace:*",
+    "@orpc/client": "^1.17.0"
   },
   "engines": {
     "node": ">=22.4"
