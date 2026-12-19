@@ -1,4 +1,5 @@
 {
+  "version": "0.1.1",
   "private": true,
   "license": "MIT",
   "author": "Naoto Ikeno",
@@ -16,7 +17,8 @@
     "fix:lint": "oxlint --fix",
     "fix:fmt": "oxfmt --write .",
     "sample": "tsx scripts/sample-repo.ts",
-    "build:packages": "node scripts/build-packages.ts"
+    "build:packages": "node scripts/build-packages.ts",
+    "release:tag": "node scripts/release-tag.ts"
   },
   "devDependencies": {
     "@kaiko/application": "workspace:*",

@@ -75,7 +75,7 @@ const TOKEN = /^[A-Za-z0-9-]{32,}$/;
 
 /**
  * The Web UI's package: its source, and its build in `dist/`. In the published package, only its
- * build, beside the bundle (scripts/build-package.ts).
+ * build, beside the bundle (scripts/build-packages.ts).
  */
 const WEB_ROOT = fileURLToPath(
   new URL(import.meta.kaikoBundle?.webRoot ?? '../../web', import.meta.url),
