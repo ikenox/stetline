@@ -52,7 +52,7 @@ npx kaiko [--base <ref>] [--worktree <path> | --branch <name>]   # ターミナ�
 
 ### MCP サーバーとして使う
 
-`npx kaiko mcp` は、Kaiko の MCP サーバーを起動するコマンドです。自分で実行するのではなく、MCP クライアントの設定に追加しておくと、クライアントが起動します。Claude Code なら、次のコマンドで追加します。
+MCP クライアントに、`npx kaiko mcp` で起動する MCP サーバーとして Kaiko を追加します。Claude Code なら次のとおりです。
 
 ```sh
 claude mcp add kaiko -- npx kaiko mcp

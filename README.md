@@ -52,7 +52,7 @@ With `npx kaiko` alone, no agent is connected, so comments are not sent anywhere
 
 ### As an MCP server
 
-`npx kaiko mcp` starts Kaiko's MCP server. You do not run it yourself: add it to your MCP client's configuration, and the client starts it. In Claude Code:
+Add Kaiko to your MCP client as an MCP server started with `npx kaiko mcp`. In Claude Code:
 
 ```sh
 claude mcp add kaiko -- npx kaiko mcp
