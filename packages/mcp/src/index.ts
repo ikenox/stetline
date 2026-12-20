@@ -1,5 +1,6 @@
 export { runMcp, serveMcp } from './mcp';
 export type { McpOptions } from './mcp';
-export { OPEN, REPLY, TAKE_FEEDBACK } from './tools';
+export type { FeedbackRead } from '@kaiko/server';
+export { FEEDBACK_FEED, OPEN, REPLY } from './tools';
 export { importingLoader, reloadingLoader } from './mcp-loader';
 export type { ReloadingLoaderOptions, McpLoader, McpCode } from './mcp-loader';

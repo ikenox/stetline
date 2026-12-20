@@ -12,6 +12,14 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } fr
 let browser: Browser;
 let repo: GitFixture;
 let server: KaikoServer;
+/** Where `sent` last read the server's feedback log; another server's log reads from its start. */
+let cursor: string | undefined;
+/** The feedback the server sent since the last call, as an adapter reads it. */
+const sent = () => {
+  const read = server.feedback.read(cursor);
+  cursor = read.cursor;
+  return read.feedback;
+};
 let page: Page;
 /** The URLs the app servers were asked to open in the default browser (REQ-WEB-LINK). */
 let opened: string[] = [];
@@ -749,7 +757,7 @@ describe('Web UI', { timeout: 30_000 }, () => {
     await page.getByLabel('Comment', { exact: true }).fill(body);
     await page.getByRole('button', { name: 'Comment', exact: true }).click();
     await page.getByRole('group', { name: 'Comment thread' }).filter({ hasText: shown }).waitFor();
-    const [feedback] = server.feedback.take();
+    const [feedback] = sent();
     return /\(Kaiko comment (\S+)\)/.exec(feedback?.text ?? '')?.[1] ?? '';
   };
 
@@ -775,7 +783,7 @@ describe('Web UI', { timeout: 30_000 }, () => {
       .getByRole('group', { name: 'Comment thread' })
       .filter({ hasText: 'Another for later' });
     await another.locator('.tag.pending').waitFor();
-    expect(server.feedback.take()).toEqual([]);
+    expect(sent()).toEqual([]);
 
     // The toolbar and the comment list say how many are pending, and the list marks the threads.
     const toolbarSend = page
@@ -792,7 +800,7 @@ describe('Web UI', { timeout: 30_000 }, () => {
       .getByRole('button', { name: 'Send now' })
       .click();
     await expect.poll(() => kept.locator('.tag.pending').count()).toBe(0);
-    expect(server.feedback.take().map((feedback) => feedback.text.split('\n').at(-1))).toEqual([
+    expect(sent().map((feedback) => feedback.text.split('\n').at(-1))).toEqual([
       'Kept for later',
       'A reply for later',
     ]);
@@ -800,7 +808,7 @@ describe('Web UI', { timeout: 30_000 }, () => {
     // The rest sent all at once from the toolbar.
     await page.locator('header.toolbar').getByRole('button', { name: 'Send 1 pending' }).click();
     await another.locator('.tag.pending').waitFor({ state: 'detached' });
-    expect(server.feedback.take().map((feedback) => feedback.text.split('\n').at(-1))).toEqual([
+    expect(sent().map((feedback) => feedback.text.split('\n').at(-1))).toEqual([
       'Another for later',
     ]);
     await expect(page.locator('header.toolbar .send-pending').count()).resolves.toBe(0);
@@ -815,18 +823,16 @@ describe('Web UI', { timeout: 30_000 }, () => {
     await page.getByLabel('Comment', { exact: true }).fill('Why rename a2?');
     await page.getByRole('button', { name: 'Comment', exact: true }).click();
     await page.locator('tr.comment', { hasText: 'Why rename a2?' }).waitFor();
-    const sent = server.feedback.take();
-    expect(sent).toHaveLength(1);
-    expect(sent[0]?.text).toContain('Why rename a2?');
+    const comments = sent();
+    expect(comments).toHaveLength(1);
+    expect(comments[0]?.text).toContain('Why rename a2?');
 
     await row('context', 'a3').first().hover();
     await commentOn(row('context', 'a3').first()).click();
     await page.getByLabel('Comment', { exact: true }).fill('And this?');
     await page.getByLabel('Comment', { exact: true }).press('ControlOrMeta+Enter');
     await page.locator('tr.comment', { hasText: 'And this?' }).waitFor();
-    expect(server.feedback.take().map((feedback) => feedback.text)).toEqual([
-      expect.stringContaining('And this?'),
-    ]);
+    expect(sent().map((feedback) => feedback.text)).toEqual([expect.stringContaining('And this?')]);
   });
 
   test("REQ-WEB-COMMENT-THREAD: shows replies under the comment, sends the reviewer's and shows the agent's at once", async () => {
@@ -836,7 +842,7 @@ describe('Web UI', { timeout: 30_000 }, () => {
     await thread.getByLabel('Reply').fill('Keep the old name');
     await thread.getByLabel('Reply').press('ControlOrMeta+Enter');
     await thread.locator('.message.user', { hasText: 'Keep the old name' }).waitFor();
-    expect(server.feedback.take().map((feedback) => feedback.text)).toEqual([
+    expect(sent().map((feedback) => feedback.text)).toEqual([
       expect.stringContaining('Keep the old name'),
     ]);
 

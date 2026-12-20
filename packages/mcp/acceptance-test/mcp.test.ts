@@ -10,6 +10,7 @@ import { RPCLink } from '@orpc/client/fetch';
 import { rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { z } from 'zod';
 
 let client: Client;
 let repo: GitFixture;
@@ -64,6 +65,47 @@ const openUrl = async (args: OpenArgs = {}): Promise<string> => {
     throw new Error(`unexpected result: ${JSON.stringify(result)}`);
   }
   return first.text;
+};
+
+/** The URL `kaiko_feedback_feed` answers: null while nothing is open. */
+const feedUrlOrNull = async (mcp: Client = client): Promise<string | null> => {
+  const result = await mcp.callTool({ name: 'kaiko_feedback_feed', arguments: {} });
+  expect(result.isError).not.toBe(true);
+  return z.object({ url: z.string().nullable() }).parse(result.structuredContent).url;
+};
+
+const feedUrl = async (mcp: Client = client): Promise<string> => {
+  const url = await feedUrlOrNull(mcp);
+  if (url === null) {
+    throw new Error('nothing is open');
+  }
+  return url;
+};
+
+const FeedRead = z.object({
+  feedback: z.array(z.object({ text: z.string(), cursor: z.string() })),
+  cursor: z.string(),
+});
+type FeedRead = z.infer<typeof FeedRead>;
+
+/** One read of the feed at `url`, after `after`, waiting up to `wait` seconds. */
+const readFeed = async (url: string, after?: string, wait = 0): Promise<FeedRead> => {
+  const query = new URLSearchParams({ wait: String(wait) });
+  if (after !== undefined) {
+    query.set('after', after);
+  }
+  const response = await fetch(`${url}?${query.toString()}`);
+  expect(response.status).toBe(200);
+  return FeedRead.parse(await response.json());
+};
+
+/** Where `sent` last read the feed. */
+let seen: string | undefined;
+/** The texts of the feedback sent since the last call, as an adapter reads them. */
+const sent = async (): Promise<string[]> => {
+  const read = await readFeed(await feedUrl(), seen);
+  seen = read.cursor;
+  return read.feedback.map((item) => item.text);
 };
 
 describe("Kaiko's MCP server", () => {
@@ -167,11 +209,7 @@ describe("Kaiko's MCP server", () => {
         last: 0,
         body: 'x',
       });
-      const taken = await client.callTool({
-        name: 'kaiko_take_feedback',
-        arguments: { wait_seconds: 0 },
-      });
-      return { review, taken: JSON.stringify(taken.structuredContent) };
+      return { review, taken: (await sent()).join('\n') };
     };
     const away = await commentOn({ cwd: repo.dir, worktree: `../${other.split('/').at(-1)}` });
     expect(away.review.target).toMatchObject({ kind: 'worktree' });
@@ -181,30 +219,32 @@ describe("Kaiko's MCP server", () => {
     expect(own.taken).not.toContain('in the working tree');
   });
 
-  test('kaiko_take_feedback hands over feedback from every working tree opened', async () => {
-    const api: ApiClient = createORPCClient(
-      new RPCLink({ url: `${await openUrl({ cwd: other })}rpc` }),
-    );
-    await api.comments.add({
-      version: (await api.review.get()).files[0]?.version ?? '',
-      first: 0,
-      last: 0,
-      body: 'In the other tree',
-    });
-    const result = await client.callTool({
-      name: 'kaiko_take_feedback',
-      arguments: { wait_seconds: 0 },
-    });
-    expect(result.structuredContent).toMatchObject({ feedback: [{ mode: 'submit' }] });
-    expect(JSON.stringify(result.structuredContent)).toContain('In the other tree');
+  test('REQ-MCP-FEEDBACK-FEED: the feed has the feedback from every target opened, in the order sent', async () => {
+    await sent();
+    for (const [args, body] of [
+      [{ cwd: other }, 'In the other tree'],
+      [{}, 'In this tree'],
+    ] as const) {
+      const api: ApiClient = createORPCClient(new RPCLink({ url: `${await openUrl(args)}rpc` }));
+      await api.comments.add({
+        version: (await api.review.get()).files[0]?.version ?? '',
+        first: 0,
+        last: 0,
+        body,
+      });
+    }
+    const texts = await sent();
+    expect(texts).toHaveLength(2);
+    expect(texts[0]).toContain('In the other tree');
+    expect(texts[1]).toContain('In this tree');
   });
 
-  test('kaiko_take_feedback hands over comments sent from the Web UI as soon as they are sent', async () => {
+  test('REQ-MCP-FEEDBACK-FEED: a read answers a comment as soon as it is sent, and none after its wait', async () => {
+    const url = await feedUrl();
+    const { cursor } = await readFeed(url);
+    expect(await readFeed(url, cursor)).toEqual({ feedback: [], cursor });
     const api: ApiClient = createORPCClient(new RPCLink({ url: `${await openUrl()}rpc` }));
-    const waiting = client.callTool({
-      name: 'kaiko_take_feedback',
-      arguments: { wait_seconds: 20 },
-    });
+    const waiting = readFeed(url, cursor, 20);
     const started = Date.now();
     await api.comments.add({
       version: (await api.review.get()).files[0]?.version ?? '',
@@ -212,18 +252,43 @@ describe("Kaiko's MCP server", () => {
       last: 2,
       body: 'Why this change?',
     });
-    const result = await waiting;
+    const read = await waiting;
     expect(Date.now() - started).toBeLessThan(5_000);
-    expect(result.structuredContent).toMatchObject({ feedback: [{ mode: 'submit' }] });
-    expect(JSON.stringify(result.structuredContent)).toContain('Why this change?');
+    expect(read.feedback).toHaveLength(1);
+    expect(read.feedback[0]?.text).toContain('Why this change?');
+    expect((await readFeed(url, read.cursor)).feedback).toEqual([]);
   });
 
-  test('kaiko_take_feedback returns nothing when no feedback arrives in time', async () => {
-    const result = await client.callTool({
-      name: 'kaiko_take_feedback',
-      arguments: { wait_seconds: 0 },
+  test('REQ-MCP-FEEDBACK-FEED: reading takes nothing away, so every reader gets all of it', async () => {
+    const url = await feedUrl();
+    const { cursor } = await readFeed(url);
+    const api: ApiClient = createORPCClient(new RPCLink({ url: `${await openUrl()}rpc` }));
+    await api.comments.add({
+      version: (await api.review.get()).files[0]?.version ?? '',
+      first: 0,
+      last: 0,
+      body: 'Read twice',
     });
-    expect(result.structuredContent).toEqual({ feedback: [] });
+    // An agent calling the tool and reading the feed by mistake, then the adapter.
+    const byMistake = await readFeed(await feedUrl(), cursor);
+    const byAdapter = await readFeed(url, cursor);
+    expect(byAdapter).toEqual(byMistake);
+    expect(byAdapter.feedback.map((item) => item.text).join()).toContain('Read twice');
+    // Without a cursor, or with one of another server's feed, a read starts from the first.
+    const all = await readFeed(url);
+    expect(await readFeed(url, 'another-feed.3')).toEqual(all);
+    expect(all.feedback.length).toBeGreaterThan(byAdapter.feedback.length);
+  });
+
+  test('REQ-MCP-FEEDBACK-FEED: the feed answers only at its URL, with its token', async () => {
+    await openUrl();
+    const url = new URL(await feedUrl());
+    expect(url.hostname).toBe('127.0.0.1');
+    const [, token] = url.pathname.split('/');
+    expect(token?.length).toBeGreaterThanOrEqual(32);
+    expect((await fetch(new URL(url.pathname.replace(token ?? '', 'wrong'), url))).status).toBe(
+      404,
+    );
   });
 
   test("REQ-MCP-REPLY: kaiko_reply adds the agent's reply to the comment with the ID, without resolving it", async () => {
@@ -237,7 +302,7 @@ describe("Kaiko's MCP server", () => {
       body: 'Rename this',
     });
     const id = added.comments.at(-1)?.id ?? '';
-    await client.callTool({ name: 'kaiko_take_feedback', arguments: { wait_seconds: 0 } });
+    await sent();
     const result = await client.callTool({
       name: 'kaiko_reply',
       arguments: { comment_id: id, body: 'Renamed it.' },
@@ -249,11 +314,7 @@ describe("Kaiko's MCP server", () => {
       replies: [{ author: 'agent', body: 'Renamed it.' }],
     });
     // The agent's own reply is not sent back to it.
-    const taken = await client.callTool({
-      name: 'kaiko_take_feedback',
-      arguments: { wait_seconds: 0 },
-    });
-    expect(taken.structuredContent).toEqual({ feedback: [] });
+    expect(await sent()).toEqual([]);
   });
 
   test('REQ-MCP-REPLY: kaiko_reply reports a comment that does not exist', async () => {
@@ -274,8 +335,30 @@ describe("Kaiko's MCP server", () => {
   );
 });
 
+describe("Kaiko's MCP server, before it opens anything", () => {
+  test('REQ-MCP-FEEDBACK-FEED: there is no feed until a target is opened, and then there is', async () => {
+    const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+    await serveMcp(serverSide, {
+      version: '0.0.0',
+      cwd: repo.dir,
+      serve: { dev: false },
+      openBrowser: () => undefined,
+      loader: importingLoader(),
+    });
+    const fresh = new Client({ name: 'acceptance-test', version: '0.0.0' });
+    await fresh.connect(clientSide);
+    try {
+      expect(await feedUrlOrNull(fresh)).toBeNull();
+      await fresh.callTool({ name: 'kaiko_open', arguments: {} });
+      expect((await readFeed(await feedUrl(fresh))).feedback).toEqual([]);
+    } finally {
+      await fresh.close();
+    }
+  });
+});
+
 describe("Kaiko's MCP server, when its code changes", () => {
-  test('REQ-MCP-RELOAD: registers the tools again and starts the app servers again with the new code, at the same URL, telling the client that the tools changed', async () => {
+  test('REQ-MCP-RELOAD, REQ-MCP-FEEDBACK-FEED: registers the tools again and starts the app servers again with the new code, at the same URL, telling the client that the tools changed; the feedback feed stays as it was', async () => {
     // The code as imported, whose change the test tells, counting what is done with it.
     const code = await importingLoader().load();
     let changed: () => void = () => undefined;
@@ -319,6 +402,8 @@ describe("Kaiko's MCP server, when its code changes", () => {
       const before = await open();
       const url = /http:\/\/127\.0\.0\.1:\d+\/[^"\\]+/.exec(before)?.[0] ?? '';
       expect({ started, registered }).toEqual({ started: 1, registered: 1 });
+      const feed = await feedUrl(reloading);
+      const { cursor } = await readFeed(feed);
 
       changed();
       // The restart runs in the background: wait for the new server.
@@ -331,6 +416,17 @@ describe("Kaiko's MCP server, when its code changes", () => {
       await expect
         .poll(async () => (await api.review.get()).target.branch, { timeout: 10_000 })
         .toBe('feature');
+      // The feed keeps its URL and where a reader was: what the new server sends follows on.
+      expect(await feedUrl(reloading)).toBe(feed);
+      await api.comments.add({
+        version: (await api.review.get()).files[0]?.version ?? '',
+        first: 0,
+        last: 0,
+        body: 'After the reload',
+      });
+      const read = await readFeed(feed, cursor);
+      expect(read.feedback).toHaveLength(1);
+      expect(read.feedback[0]?.text).toContain('After the reload');
     } finally {
       await reloading.close();
     }

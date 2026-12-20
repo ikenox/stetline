@@ -110,6 +110,9 @@ importers:
       '@kaiko/cli':
         specifier: workspace:*
         version: link:../cli
+      '@kaiko/mcp':
+        specifier: workspace:*
+        version: link:../mcp
       tsx:
         specifier: 'catalog:'
         version: 4.23.15

@@ -12,12 +12,12 @@ CLI: kaiko  ──────────────────────�
 MCP: kaiko mcp ─▶ MCP layer ────────▶│   API over HTTP (127.0.0.1, token)     │     browser pane / usual browser
    (packages/mcp, stdio)             │ - Review (packages/application)        │
         ▲                            │ - Diff source: local git               │
-        │ MCP tool contract          │ - Comment destination: queue, etc.     │
-mod (packages/claude-plugin)         └────────────────────────────────────────┘
- Adapter for Claude Code
+        │ MCP tool contract          │ - Comment destination: feedback log,   │
+        │                            │   served as the feedback feed          │
+mod (packages/claude-plugin) ───────▶└────────────────────────────────────────┘
+ Adapter for Claude Code              feedback feed (HTTP)
  - /kaiko opens the Web UI
- - Sends feedback in the queue to the session ($.prompt.submit)
- - Reports the end of a turn
+ - Sends the feedback it reads from the feed to the session ($.prompt.submit)
 ```
 
 | Package                  | Role                                                                                                        | Runtime                   |
@@ -40,8 +40,9 @@ mod (packages/claude-plugin)         └─────────────�
 ### The app and its entry points
 
 - **Features are complete within the app server and the Web UI; entry points and adapters have no features of their own.** This is so that adding an entry point (CLI, MCP) or an adapter (a mod and so on) does not require changing the app.
-- **The mod depends only on the MCP tool contract, and uses no code from other packages.** The mod is an optional adapter specific to Claude Code, and Kaiko must work without the mod and when the mod mechanism changes.
-- **One app server is started per pair of an MCP client session and a working tree.** The MCP process belongs to a session, and has an app server for each working tree that session opened. Feedback from any of its app servers reaches only that session (REQ-MCP-SESSION-BINDING). The working tree is not determined by the directory the MCP process started in, because that directory does not change when the session moves its working directory with a worktree or `/cd`.
+- **The mod depends only on Kaiko's public contracts (the MCP tools, and the feedback feed that `kaiko_feedback_feed` leads to), and uses no code from other packages: from `@kaiko/mcp`, the package of the contract, it imports only types.** The mod is an optional adapter specific to Claude Code with no features of its own, and Kaiko must work without the mod and when the mod mechanism changes.
+- **What an agent uses is an MCP tool; what only an adapter uses is not taken away by an agent.** Feedback is read from a feed that every reader reads from its own cursor, so an agent that calls the adapter's tool and reads the feed by mistake does not keep feedback from the session. The mod reads the feed over HTTP, not through an MCP tool call, because Claude Code turns a long tool call that spans a sleep of the computer into a background task that wakes the model.
+- **One app server is started per pair of an MCP client session and a working tree.** The MCP process belongs to a session, and has an app server for each working tree that session opened. Feedback from any of its app servers reaches only that session (REQ-MCP-SESSION-BINDING): they share one feedback log, held by the MCP process, and each serves all of it as the feedback feed, so the feed of any of them is the session's. The working tree is not determined by the directory the MCP process started in, because that directory does not change when the session moves its working directory with a worktree or `/cd`.
 
 ### Packages
 
@@ -57,9 +58,9 @@ mod (packages/claude-plugin)         └─────────────�
 
 ### Packages reloaded during development
 
-When developing Kaiko, `kaiko mcp --dev` reloads the MCP tool handling and the app server code without restarting the process (#56). What it reloads is what `packages/mcp/src/loaded.ts` imports: the MCP tool contract and handling (`tools.ts`, `tool-handlers.ts`), and `packages/server` with the workspace packages it uses (`api`, `application`, `git`, `github`, `lineage`, `review`, `sqlite`). What it does not reload is the shell that keeps the MCP connection, the queue and the app server URLs (`mcp.ts` and `mcp-loader.ts` in `packages/mcp`), and `packages/cli`. Lint covers all of `packages/mcp`. These packages are written so that nothing from earlier loads remains, however many times they are loaded in the same process and however many times an app server is started and closed.
+When developing Kaiko, `kaiko mcp --dev` reloads the MCP tool handling and the app server code without restarting the process (#56). What it reloads is what `packages/mcp/src/loaded.ts` imports: the MCP tool contract and handling (`tools.ts`, `tool-handlers.ts`), and `packages/server` with the workspace packages it uses (`api`, `application`, `git`, `github`, `lineage`, `review`, `sqlite`). What it does not reload is the shell that keeps the MCP connection, the feedback log, and the app server URLs (`mcp.ts` and `mcp-loader.ts` in `packages/mcp`), and `packages/cli`. Lint covers all of `packages/mcp`. These packages are written so that nothing from earlier loads remains, however many times they are loaded in the same process and however many times an app server is started and closed.
 
 - **Resources (servers, connections, watchers, timers) are held in what `startServer` creates, and are all cleaned up by `close()`.** This is because reloading calls `close()` on the old one before starting the new one. `packages/server/src/close.test.ts` checks that after starting an app server and calling `close()`, the process can exit on its own (nothing is left).
 - **Modules hold no state at the top level, and loading them does nothing.** A `let` or `var`, a `Map` or `Set` created there, and calls or assignments there remain in the old module after a reload and disagree with the new module. Lint (`kaiko/no-module-state`, `scripts/oxlint-plugin.ts`) forbids them. Lint cannot catch later mutation of a top-level `const` object or array, or calls inside the value of a `const`.
 - **Nothing that affects the whole process is used.** Listeners such as `process.on`, `process.exit`, `process.exitCode`, `process.chdir` and `globalThis` either remain across reloads or take down the whole MCP server. Lint (`no-restricted-properties`, `no-restricted-globals`) forbids them. Read-only things such as `process.env` and `process.pid` may be used.
-- **What remains across reloads (the feedback queue, the port and token per working tree) is held by the side that is not reloaded and passed in as arguments.** This is the same as how the current `FeedbackQueue` is passed to `startServer`.
+- **What remains across reloads (the feedback log, the port and token per working tree) is held by the side that is not reloaded and passed in as arguments.** This is how the `FeedbackLog` is passed to `startServer`. So a reload keeps the feed's URL and the cursors its readers hold.

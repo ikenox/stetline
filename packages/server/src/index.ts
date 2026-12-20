@@ -9,7 +9,8 @@ import { fileURLToPath } from 'node:url';
 import { serve } from 'srvx';
 import type { ServerMiddleware } from 'srvx';
 
-import { FeedbackQueue } from './feedback-queue';
+import { readFeed } from './feedback-feed';
+import { FeedbackLog } from './feedback-log';
 import { nodeCommandRunner } from './node-command-runner';
 import { createReviewApi } from './review-api';
 import { ensureBuilt, serveBuilt } from './web-built';
@@ -17,8 +18,8 @@ import type { WebUi } from './web-dev';
 import { watchWorkingTree } from './working-tree-watcher';
 
 export type { KaikoBundle } from './bundle';
-export { FeedbackQueue } from './feedback-queue';
-export type { Feedback } from './feedback-queue';
+export { FeedbackLog } from './feedback-log';
+export type { Feedback, FeedbackRead } from './feedback-log';
 export type { PullRequest, PullRequests, TargetSpec } from '@kaiko/application';
 
 export type KaikoServer = {
@@ -30,8 +31,13 @@ export type KaikoServer = {
    * (REQ-WEB-LINK).
    */
   readonly embeddedUrl: string;
-  /** Feedback sent from the Web UI, waiting for an adapter or an agent. */
-  readonly feedback: FeedbackQueue;
+  /** Feedback sent from the Web UI, for an adapter to read. */
+  readonly feedback: FeedbackLog;
+  /**
+   * The URL of the feed of `feedback`, which an adapter reads it from: the contract of the
+   * `kaiko_feedback_feed` tool (packages/mcp). Servers that share one log share what it reads.
+   */
+  readonly feedUrl: string;
   /**
    * Adds the agent's reply to a comment of the target's workspace, and shows it in open Web UIs
    * (REQ-MCP-REPLY). Returns false when there is no comment with the ID.
@@ -70,9 +76,9 @@ export type ServerOptions = {
   readonly spec?: TargetSpec;
   /**
    * Where feedback sent from the Web UI goes. Servers that report to the same agent session share
-   * one. Defaults to a queue of the server's own.
+   * one. Defaults to a log of the server's own.
    */
-  readonly feedback?: FeedbackQueue;
+  readonly feedback?: FeedbackLog;
   /** How it serves; by default the built Web UI, at a random port and token. */
   readonly serve?: ServeOptions;
   /**
@@ -127,7 +133,7 @@ export const startServer = async (options: ServerOptions): Promise<KaikoServer> 
   }
   const local = new GitRepository(nodeCommandRunner, options.cwd);
   const store = SqliteReviewStore.open(join(await local.dataDirectory(), 'kaiko.db'));
-  const feedback = options.feedback ?? new FeedbackQueue();
+  const feedback = options.feedback ?? new FeedbackLog();
   // The MCP server speaks on stdout: the app server logs on stderr.
   const log = (message: string) => process.stderr.write(`kaiko: ${message}\n`);
   // A repository without a working tree (a bare one) has nothing to watch; it starts all the same.
@@ -161,6 +167,10 @@ export const startServer = async (options: ServerOptions): Promise<KaikoServer> 
   );
   const rpc = new RPCHandler(api.router);
   const rpcPrefix: `/${string}` = `/${token}/rpc`;
+  const feedPath = `/${token}/feedback`;
+  // Ends the reads of the feed still waiting when the server closes, so that nothing outlives
+  // close().
+  const closing = new AbortController();
 
   let host = '';
   let web: WebUi | undefined;
@@ -176,7 +186,11 @@ export const startServer = async (options: ServerOptions): Promise<KaikoServer> 
     gracefulShutdown: false,
     middleware: [hostCheck(() => host), tokenCheck(token)],
     fetch: async (request) => {
-      if (new URL(request.url).pathname.startsWith(`${rpcPrefix}/`)) {
+      const { pathname } = new URL(request.url);
+      if (pathname === feedPath) {
+        return readFeed(request, feedback, closing.signal);
+      }
+      if (pathname.startsWith(`${rpcPrefix}/`)) {
         const { matched, response } = await rpc.handle(request, { prefix: rpcPrefix });
         if (matched) {
           return response;
@@ -209,6 +223,7 @@ export const startServer = async (options: ServerOptions): Promise<KaikoServer> 
       webUi.resolve(web);
     } catch (error) {
       webUi.reject(error);
+      closing.abort();
       api.close();
       await server.close(true);
       store.close();
@@ -220,9 +235,11 @@ export const startServer = async (options: ServerOptions): Promise<KaikoServer> 
     // Read by the Web UI (packages/web/src/app.tsx, `opensLinksOutside`).
     embeddedUrl: `http://${host}/${token}/?links=default-browser`,
     feedback,
+    feedUrl: `http://${host}${feedPath}`,
     reply: api.reply,
     open: api.open,
     close: async () => {
+      closing.abort();
       api.close();
       await web?.close();
       await server.close(true);

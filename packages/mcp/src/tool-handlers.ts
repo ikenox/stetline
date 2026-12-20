@@ -1,8 +1,8 @@
-import type { FeedbackQueue, KaikoServer, TargetSpec } from '@kaiko/server';
+import type { KaikoServer, TargetSpec } from '@kaiko/server';
 import type { McpServer, RegisteredTool } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { resolve } from 'node:path';
 
-import { OPEN, REPLY, TAKE_FEEDBACK } from './tools';
+import { FEEDBACK_FEED, OPEN, REPLY } from './tools';
 
 /** What the tools work on: the MCP server's own state, which outlives a reload of the tools. */
 export type ToolSession = {
@@ -16,8 +16,6 @@ export type ToolSession = {
   appFor(dir: string, spec: TargetSpec): Promise<KaikoServer>;
   /** The app servers started so far. */
   servers(): Iterable<Promise<KaikoServer>>;
-  /** Where every app server of the session sends its feedback. */
-  readonly feedback: FeedbackQueue;
   /** Opens a URL in the user's default browser, for `kaiko_open` with `open_browser`. */
   openBrowser(url: string): void;
 };
@@ -46,17 +44,27 @@ export const registerTools = (mcp: McpServer, session: ToolSession): RegisteredT
     return { content: [{ type: 'text', text: embedded === true ? app.embeddedUrl : app.url }] };
   }),
 
-  mcp.registerTool(
-    TAKE_FEEDBACK.name,
-    TAKE_FEEDBACK.config,
-    async ({ wait_seconds: waitSeconds }) => {
-      const taken = await session.feedback.waitAndTake((waitSeconds ?? 20) * 1000);
-      return {
-        content: [{ type: 'text', text: JSON.stringify({ feedback: taken }) }],
-        structuredContent: { feedback: taken.map((item) => ({ ...item })) },
-      };
-    },
-  ),
+  // Every app server serves the one log of the session, so any that runs will do.
+  mcp.registerTool(FEEDBACK_FEED.name, FEEDBACK_FEED.config, async () => {
+    for (const server of session.servers()) {
+      const url = await server.then(
+        (started) => started.feedUrl,
+        () => undefined,
+      );
+      if (url !== undefined) {
+        return { content: [{ type: 'text', text: url }], structuredContent: { url } };
+      }
+    }
+    return {
+      content: [
+        {
+          type: 'text',
+          text: `Nothing is open: no feedback can be sent until ${OPEN.name} opens a target.`,
+        },
+      ],
+      structuredContent: { url: null },
+    };
+  }),
 
   // Comments belong to one workspace; the reply goes to the app server whose comment has the ID.
   mcp.registerTool(REPLY.name, REPLY.config, async ({ comment_id: id, body }) => {

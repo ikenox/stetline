@@ -4,25 +4,35 @@ import type { Engine } from 'claude-code/testing';
 
 const SERVER = 'plugin:kaiko:kaiko';
 const URL = 'http://127.0.0.1:4000/token/';
-
-type Feedback = { readonly text: string; readonly mode: 'submit' };
+const FEED = 'http://127.0.0.1:5000/feed-token/feedback';
+const SESSION = 'session-1';
 
 /**
- * Stands in for the engine beneath the plugin: Kaiko's MCP server, which hands out `feedback`
- * once, and records the plugin's calls.
+ * Stands in for the engine beneath the plugin: Kaiko's MCP server, whose feedback feed holds
+ * `feedback` (a cursor `log.<n>` points after the n-th piece), the plugin's store, and records of
+ * the plugin's calls and reads.
  */
 const engine = (
   on: On,
   options: {
-    feedback?: readonly Feedback[];
-    feedbackError?: string;
+    feedback?: readonly string[];
+    /** Why every read of the feed fails, if it does. */
+    feedError?: string;
+    /** Which reads of the feed fail, counted from 0. */
+    failingReads?: readonly number[];
+    /** How many times the server answers that nothing is open before it answers the feed. */
+    unopened?: number;
     /** How many times connecting fails before it succeeds. */
     connectFailures?: number;
     browserPane?: boolean;
     cwd?: string;
+    /** The plugin's store as the session starts. */
+    store?: Readonly<Record<string, unknown>>;
   },
 ) => {
   const calls: { tool: string; args: Record<string, unknown> }[] = [];
+  /** The reads of the feed: their URLs. */
+  const reads: URL[] = [];
   const filled: string[] = [];
   const submitted: string[] = [];
   const opened: string[] = [];
@@ -31,11 +41,23 @@ const engine = (
   /** The lines the plugin wrote to the transcript. */
   const logs: string[] = [];
   const toasts: string[] = [];
+  const store = new Map(Object.entries(options.store ?? {}));
   let connectFailures = options.connectFailures ?? 0;
-  let pending = [...(options.feedback ?? [])];
+  let unopened = options.unopened ?? 0;
   on('session.start', (_, e) => ({ cwd: e.cwd }));
   on('session.cwd', () => ({ value: options.cwd ?? '/repo' }));
+  on('session.id', () => ({ value: SESSION }));
+  on('session.end', () => ({ sessionId: SESSION }));
   on('command.register', (_, e) => ({ value: { command: e.name } }));
+  on('store.get', (_, e) => ({ value: store.get(e.key) }));
+  on('store.set', (_, e) => {
+    store.set(e.key, e.value);
+    return { value: undefined };
+  });
+  on('store.delete', (_, e) => {
+    store.delete(e.key);
+    return { value: undefined };
+  });
   on('mcp.connect', () => {
     if (connectFailures > 0) {
       connectFailures--;
@@ -48,14 +70,38 @@ const engine = (
     if (e.tool === 'kaiko_open') {
       return { value: { content: [{ type: 'text', text: URL }], isError: false } };
     }
-    if (options.feedbackError !== undefined) {
-      return { deny: options.feedbackError };
+    if (e.tool === 'kaiko_feedback_feed') {
+      const url = unopened > 0 ? null : FEED;
+      unopened = Math.max(0, unopened - 1);
+      return {
+        value: {
+          content: [{ type: 'text', text: url ?? 'Nothing is open' }],
+          structuredContent: { url },
+          isError: false,
+        },
+      };
     }
-    const feedback = pending;
-    pending = [];
-    return {
-      value: { content: [{ type: 'text', text: JSON.stringify({ feedback }) }], isError: false },
+    return { value: { content: [], isError: true } };
+  });
+  on('http.fetch', (_, e) => {
+    const url = new globalThis.URL(e.url);
+    reads.push(url);
+    if (options.feedError !== undefined) {
+      return { deny: options.feedError };
+    }
+    if (options.failingReads?.includes(reads.length - 1) === true) {
+      return { deny: 'connection refused' };
+    }
+    const feedback = options.feedback ?? [];
+    const after = /^log\.(\d+)$/.exec(url.searchParams.get('after') ?? '')?.[1];
+    const from = after === undefined ? 0 : Number(after);
+    const answer = {
+      feedback: feedback
+        .slice(from)
+        .map((text, index) => ({ text, cursor: `log.${from + index + 1}` })),
+      cursor: `log.${feedback.length}`,
     };
+    return { value: { status: 200, ok: true, headers: {}, text: JSON.stringify(answer) } };
   });
   on('tool.call', { tool: 'mcp__Claude_Browser__preview_start' }, (_, e) => {
     if (options.browserPane !== true) {
@@ -87,7 +133,7 @@ const engine = (
     toasts.push(e.text);
     return { value: undefined };
   });
-  return { calls, filled, submitted, opened, statuses, logs, toasts };
+  return { calls, reads, filled, submitted, opened, statuses, logs, toasts, store };
 };
 
 const start = ($: Engine) =>
@@ -138,7 +184,7 @@ test('REQ-PLUGIN-OPEN: while /kaiko waits, the status line says what for, and is
 
 test('REQ-PLUGIN-OPEN: /kaiko leaves the error the feedback loop put on the status line', async ($, on) => {
   const clock = mock.clock(on);
-  const seen = engine(on, { browserPane: true, feedbackError: 'server gone' });
+  const seen = engine(on, { browserPane: true, feedError: 'server gone' });
   await start($);
   await clock.advance(1000);
   const error = seen.statuses.at(-1);
@@ -182,38 +228,88 @@ test('REQ-PLUGIN-WORKTREE: /kaiko shows the working tree the session works in', 
   });
 });
 
-test('REQ-PLUGIN-SUBMIT: each piece of feedback is sent to the session as a prompt', async ($, on) => {
+test('REQ-PLUGIN-SUBMIT: each piece of feedback is sent to the session as a prompt, once', async ($, on) => {
+  const clock = mock.clock(on);
+  const seen = engine(on, { feedback: ['a comment', 'a reply'] });
+  await start($);
+  await clock.advance(1000);
+  expect(seen.calls).toEqual([{ tool: 'kaiko_feedback_feed', args: {} }]);
+  expect(`${seen.reads[0]?.origin}${seen.reads[0]?.pathname}`).toBe(FEED);
+  expect(seen.reads[0]?.searchParams.get('after')).toBeNull();
+  expect(seen.submitted).toEqual(['a comment', 'a reply']);
+  expect(seen.filled).toEqual([]);
+  // The next read goes on after what was sent, from the same feed.
+  await clock.advance(1000);
+  expect(seen.reads[1]?.searchParams.get('after')).toBe('log.2');
+  expect(seen.calls).toHaveLength(1);
+  expect(seen.submitted).toEqual(['a comment', 'a reply']);
+});
+
+test('REQ-PLUGIN-SUBMIT: the mod, loaded again, goes on after the feedback it sent', async ($, on) => {
   const clock = mock.clock(on);
   const seen = engine(on, {
-    feedback: [
-      { text: 'a comment', mode: 'submit' },
-      { text: 'a reply', mode: 'submit' },
-    ],
+    feedback: ['sent before the reload', 'sent after'],
+    store: { [`cursor:${SESSION}`]: 'log.1' },
   });
   await start($);
   await clock.advance(1000);
-  expect(seen.calls[0]).toEqual({ tool: 'kaiko_take_feedback', args: { wait_seconds: 20 } });
-  expect(seen.submitted).toEqual(['a comment', 'a reply']);
-  expect(seen.filled).toEqual([]);
+  expect(seen.reads[0]?.searchParams.get('after')).toBe('log.1');
+  expect(seen.submitted).toEqual(['sent after']);
+  expect(seen.store.get(`cursor:${SESSION}`)).toBe('log.2');
 });
 
-test('REQ-PLUGIN-ERROR: a failure to take feedback is written to the transcript once while it repeats', async ($, on) => {
+test('REQ-PLUGIN-SUBMIT: the cursor kept for the session goes when the session ends', async ($, on) => {
   const clock = mock.clock(on);
-  const seen = engine(on, { feedbackError: 'server gone' });
+  const seen = engine(on, { feedback: ['a comment'] });
+  await start($);
+  await clock.advance(1000);
+  expect(seen.store.get(`cursor:${SESSION}`)).toBe('log.1');
+  await $.session.end({ reason: 'other', sessionId: SESSION, resume: { id: SESSION } });
+  expect(seen.store.has(`cursor:${SESSION}`)).toBe(false);
+});
+
+test('REQ-PLUGIN-ERROR: a feed that cannot be read is written to the transcript once while it repeats, and its URL asked for again', async ($, on) => {
+  const clock = mock.clock(on);
+  const seen = engine(on, { feedError: 'server gone' });
   await start($);
   await clock.advance(1000);
   await clock.advance(1000);
   await clock.advance(1000);
   expect(seen.logs.length).toBe(1);
   expect(seen.logs[0]).toContain('server gone');
+  expect(seen.calls.filter((call) => call.tool === 'kaiko_feedback_feed')).toHaveLength(3);
+});
+
+test('REQ-PLUGIN-SUBMIT, REQ-PLUGIN-ERROR: while nothing is open, it asks again quietly, and reads once something is', async ($, on) => {
+  const clock = mock.clock(on);
+  const seen = engine(on, { unopened: 2, feedback: ['a comment'] });
+  await start($);
+  await clock.advance(1000);
+  await clock.advance(1000);
+  expect(seen.reads).toEqual([]);
+  expect(seen.logs).toEqual([]);
+  await clock.advance(1000);
+  expect(seen.submitted).toEqual(['a comment']);
+  expect(seen.calls.filter((call) => call.tool === 'kaiko_feedback_feed')).toHaveLength(3);
+});
+
+test('REQ-PLUGIN-SUBMIT, REQ-PLUGIN-ERROR: a feed URL gone with its app server is asked for again, without a failure written', async ($, on) => {
+  const clock = mock.clock(on);
+  const seen = engine(on, { failingReads: [1], feedback: ['a comment'] });
+  await start($);
+  await clock.advance(1000);
+  await clock.advance(1000);
+  await clock.advance(1000);
+  expect(seen.logs).toEqual([]);
+  expect(seen.statuses.filter((status) => status !== undefined)).toEqual([]);
+  expect(seen.calls.filter((call) => call.tool === 'kaiko_feedback_feed')).toHaveLength(2);
+  expect(seen.reads[2]?.searchParams.get('after')).toBe('log.1');
+  expect(seen.submitted).toEqual(['a comment']);
 });
 
 test('REQ-PLUGIN-ERROR: a server it cannot connect to is connected again, and the recovery is written', async ($, on) => {
   const clock = mock.clock(on);
-  const seen = engine(on, {
-    connectFailures: 2,
-    feedback: [{ text: 'a comment', mode: 'submit' }],
-  });
+  const seen = engine(on, { connectFailures: 2, feedback: ['a comment'] });
   await start($);
   await clock.advance(1000);
   await clock.advance(1000);
