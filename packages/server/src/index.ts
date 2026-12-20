@@ -7,9 +7,10 @@ import { RPCHandler } from '@orpc/server/fetch';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { serve } from 'srvx';
+import type { ServerMiddleware } from 'srvx';
 
+import { readFeed } from './feedback-feed';
 import { FeedbackLog } from './feedback-log';
-import { hostCheck, tokenCheck } from './guards';
 import { nodeCommandRunner } from './node-command-runner';
 import { createReviewApi } from './review-api';
 import { ensureBuilt, serveBuilt } from './web-built';
@@ -19,8 +20,6 @@ import { watchWorkingTree } from './working-tree-watcher';
 export type { KaikoBundle } from './bundle';
 export { FeedbackLog } from './feedback-log';
 export type { Feedback, FeedbackRead } from './feedback-log';
-export { startFeedbackFeed } from './feedback-feed';
-export type { FeedbackFeed } from './feedback-feed';
 export type { PullRequest, PullRequests, TargetSpec } from '@kaiko/application';
 
 export type KaikoServer = {
@@ -34,6 +33,11 @@ export type KaikoServer = {
   readonly embeddedUrl: string;
   /** Feedback sent from the Web UI, for an adapter to read. */
   readonly feedback: FeedbackLog;
+  /**
+   * The URL of the feed of `feedback`, which an adapter reads it from: the contract of the
+   * `kaiko_feedback_feed` tool (packages/mcp). Servers that share one log share what it reads.
+   */
+  readonly feedUrl: string;
   /**
    * Adds the agent's reply to a comment of the target's workspace, and shows it in open Web UIs
    * (REQ-MCP-REPLY). Returns false when there is no comment with the ID.
@@ -100,6 +104,23 @@ const WEB_ROOT = fileURLToPath(
   new URL(import.meta.kaikoBundle?.webRoot ?? '../../web', import.meta.url),
 );
 
+/**
+ * Rejects requests whose Host header is not the address the server listens on, so that a page
+ * on another site cannot reach the server through DNS rebinding.
+ */
+const hostCheck =
+  (host: () => string): ServerMiddleware =>
+  (request, next) =>
+    request.headers.get('host') === host() ? next() : new Response('Forbidden', { status: 403 });
+
+/** Accepts only requests under `/<token>/`, so that only the opener of the URL can use the server. */
+const tokenCheck =
+  (token: string): ServerMiddleware =>
+  (request, next) =>
+    new URL(request.url).pathname.startsWith(`/${token}/`)
+      ? next()
+      : new Response('Not Found', { status: 404 });
+
 /** Starts the app server on 127.0.0.1 with a random port and a new token. */
 export const startServer = async (options: ServerOptions): Promise<KaikoServer> => {
   const serving = options.serve ?? {};
@@ -146,6 +167,10 @@ export const startServer = async (options: ServerOptions): Promise<KaikoServer> 
   );
   const rpc = new RPCHandler(api.router);
   const rpcPrefix: `/${string}` = `/${token}/rpc`;
+  const feedPath = `/${token}/feedback`;
+  // Ends the reads of the feed still waiting when the server closes, so that nothing outlives
+  // close().
+  const closing = new AbortController();
 
   let host = '';
   let web: WebUi | undefined;
@@ -161,7 +186,11 @@ export const startServer = async (options: ServerOptions): Promise<KaikoServer> 
     gracefulShutdown: false,
     middleware: [hostCheck(() => host), tokenCheck(token)],
     fetch: async (request) => {
-      if (new URL(request.url).pathname.startsWith(`${rpcPrefix}/`)) {
+      const { pathname } = new URL(request.url);
+      if (pathname === feedPath) {
+        return readFeed(request, feedback, closing.signal);
+      }
+      if (pathname.startsWith(`${rpcPrefix}/`)) {
         const { matched, response } = await rpc.handle(request, { prefix: rpcPrefix });
         if (matched) {
           return response;
@@ -194,6 +223,7 @@ export const startServer = async (options: ServerOptions): Promise<KaikoServer> 
       webUi.resolve(web);
     } catch (error) {
       webUi.reject(error);
+      closing.abort();
       api.close();
       await server.close(true);
       store.close();
@@ -205,9 +235,11 @@ export const startServer = async (options: ServerOptions): Promise<KaikoServer> 
     // Read by the Web UI (packages/web/src/app.tsx, `opensLinksOutside`).
     embeddedUrl: `http://${host}/${token}/?links=default-browser`,
     feedback,
+    feedUrl: `http://${host}${feedPath}`,
     reply: api.reply,
     open: api.open,
     close: async () => {
+      closing.abort();
       api.close();
       await web?.close();
       await server.close(true);

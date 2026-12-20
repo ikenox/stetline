@@ -26,30 +26,41 @@ const textOf = (result: { readonly content: readonly { readonly type: string }[]
   return '';
 };
 
-const isFeedRead = (value: unknown): value is FeedRead =>
-  typeof value === 'object' &&
-  value !== null &&
-  'cursor' in value &&
-  typeof value.cursor === 'string' &&
-  'feedback' in value &&
-  Array.isArray(value.feedback) &&
-  value.feedback.every(
-    (item: unknown) =>
-      typeof item === 'object' &&
-      item !== null &&
-      'text' in item &&
-      typeof item.text === 'string' &&
-      'cursor' in item &&
-      typeof item.cursor === 'string',
-  );
+/** The field `key` of `value`, when it is an object that has one. */
+const field = (value: unknown, key: string): unknown =>
+  typeof value === 'object' && value !== null ? Reflect.get(value, key) : undefined;
 
 /** A read of the feedback feed, as `kaiko_feedback_feed` describes it; throws on anything else. */
 const feedReadOf = (text: string): FeedRead => {
   const value: unknown = JSON.parse(text);
-  if (isFeedRead(value)) {
-    return value;
+  const cursor = field(value, 'cursor');
+  const feedback = field(value, 'feedback');
+  const items = Array.isArray(feedback)
+    ? feedback.map((item: unknown) => ({
+        text: field(item, 'text'),
+        cursor: field(item, 'cursor'),
+      }))
+    : [];
+  if (
+    typeof cursor === 'string' &&
+    Array.isArray(feedback) &&
+    items.every(
+      (item): item is FeedRead['feedback'][number] =>
+        typeof item.text === 'string' && typeof item.cursor === 'string',
+    )
+  ) {
+    return { feedback: items, cursor };
   }
   throw new Error(`the feedback feed answered what it should not: ${text.slice(0, 200)}`);
+};
+
+/** The feed's URL in a kaiko_feedback_feed result: null while nothing is open. */
+const feedUrlOf = (structured: unknown): string | null => {
+  const url = field(structured, 'url');
+  if (typeof url === 'string' || url === null) {
+    return url;
+  }
+  throw new Error(`kaiko_feedback_feed answered what it should not: ${JSON.stringify(structured)}`);
 };
 
 /**
@@ -130,9 +141,9 @@ export const register: Register = (on) => {
     // Reads the feed of the feedback sent from the Web UI (each read answers as soon as some is
     // sent, or empty after its wait) and sends each piece to the session, which takes it in even
     // in the middle of a turn; one read at a time. The feed's URL comes from the MCP server, and is
-    // asked for again after a read fails, as when /mcp has started the server again. A server it
-    // cannot connect to is tried again on the next tick, so a server that was slow to start does
-    // not leave the session without feedback.
+    // asked for again after a read fails, as when an app server or the MCP server (/mcp) has
+    // started again. A server it cannot connect to is tried again on the next tick, so a server
+    // that was slow to start does not leave the session without feedback.
     //
     // The feed is read over HTTP, not through an MCP tool: a tool call that spans a sleep of the
     // computer is turned into a background task, which wakes the model when it ends.
@@ -148,6 +159,7 @@ export const register: Register = (on) => {
     let feed: string | undefined;
     let reading = false;
     const read = async () => {
+      const isAsked = feed === undefined;
       if (feed === undefined) {
         const connected = await $.mcp.connect(SERVER);
         if (!connected.isConnected) {
@@ -162,7 +174,13 @@ export const register: Register = (on) => {
           fail(`kaiko_feedback_feed failed: ${textOf(result)}`);
           return;
         }
-        feed = textOf(result);
+        const url = feedUrlOf(result.structuredContent);
+        if (url === null) {
+          // Nothing is open yet, so no feedback can come; ask again on the next tick.
+          recover();
+          return;
+        }
+        feed = url;
       }
       const query = new URLSearchParams({ wait: String(WAIT_SECONDS) });
       if (cursor !== undefined) {
@@ -179,7 +197,13 @@ export const register: Register = (on) => {
         answer = feedReadOf(response.text);
       } catch (error) {
         feed = undefined;
-        throw error;
+        // A URL kept from an earlier read may be gone with its app server (started again, or
+        // closed), and is asked for again on the next tick; only one just asked for that cannot
+        // be read is a failure.
+        if (isAsked) {
+          throw error;
+        }
+        return;
       }
       recover();
       // The cursor moves past each piece once it is sent, so that a reload halfway through a

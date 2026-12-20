@@ -1,9 +1,10 @@
-import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import { describe, expect, test } from 'vitest';
 
-import { startFeedbackFeed } from './feedback-feed';
-import type { FeedbackFeed } from './feedback-feed';
+import { readFeed } from './feedback-feed';
 import { FeedbackLog } from './feedback-log';
 import type { FeedbackRead } from './feedback-log';
+
+const FEED = 'http://127.0.0.1:1/token/feedback';
 
 const isRead = (value: unknown): value is FeedbackRead =>
   typeof value === 'object' &&
@@ -13,8 +14,15 @@ const isRead = (value: unknown): value is FeedbackRead =>
   'feedback' in value &&
   Array.isArray(value.feedback);
 
-/** The body of a read, which must be a read of the log. */
-const readOf = async (response: Response): Promise<FeedbackRead> => {
+/** One read of `log`'s feed with `query`, which must answer a read of the log. */
+const read = async (
+  log: FeedbackLog,
+  query: string,
+  signal = new AbortController().signal,
+): Promise<FeedbackRead> => {
+  const response = await readFeed(new Request(`${FEED}${query}`), log, signal);
+  expect(response.status).toBe(200);
+  expect(response.headers.get('cache-control')).toBe('no-store');
   const value: unknown = await response.json();
   if (!isRead(value)) {
     throw new Error(`not a read: ${JSON.stringify(value)}`);
@@ -22,69 +30,60 @@ const readOf = async (response: Response): Promise<FeedbackRead> => {
   return value;
 };
 
-describe('startFeedbackFeed', () => {
-  let log: FeedbackLog;
-  let feed: FeedbackFeed;
-
-  beforeEach(async () => {
-    log = new FeedbackLog();
-    feed = await startFeedbackFeed(log);
-  });
-
-  afterEach(async () => {
-    await feed.close();
-  });
-
-  const read = async (query: string): Promise<FeedbackRead> => {
-    const response = await fetch(`${feed.url}${query}`);
-    expect(response.status).toBe(200);
-    expect(response.headers.get('cache-control')).toBe('no-store');
-    return readOf(response);
-  };
-
+describe('readFeed', () => {
   test('answers the feedback after the cursor, and the cursor to go on from', async () => {
+    const log = new FeedbackLog();
     await log.send('a');
-    const first = await read('?wait=0');
+    const first = await read(log, '?wait=0');
     expect(first.feedback).toEqual([{ text: 'a', cursor: first.cursor }]);
     await log.send('b');
-    const second = await read(`?after=${first.cursor}&wait=0`);
+    const second = await read(log, `?after=${first.cursor}&wait=0`);
     expect(second.feedback).toEqual([{ text: 'b', cursor: second.cursor }]);
-    expect(await read(`?after=${second.cursor}&wait=0`)).toEqual({
+    expect(await read(log, `?after=${second.cursor}&wait=0`)).toEqual({
       feedback: [],
       cursor: second.cursor,
     });
   });
 
   test('waits for feedback, and answers as soon as it is sent', async () => {
-    const { cursor } = await read('?wait=0');
+    const log = new FeedbackLog();
+    const { cursor } = await read(log, '?wait=0');
     const started = Date.now();
-    const answer = read(`?after=${cursor}&wait=10`);
+    const answer = read(log, `?after=${cursor}&wait=10`);
     setTimeout(() => void log.send('c'), 50);
     expect((await answer).feedback.map((item) => item.text)).toEqual(['c']);
     expect(Date.now() - started).toBeLessThan(5_000);
   });
 
   test('rejects a wait that is not a number of seconds up to 55', async () => {
+    const log = new FeedbackLog();
     for (const wait of ['', 'x', '-1', '56']) {
-      expect((await fetch(`${feed.url}?wait=${wait}`)).status).toBe(400);
+      const response = await readFeed(
+        new Request(`${FEED}?wait=${wait}`),
+        log,
+        new AbortController().signal,
+      );
+      expect(response.status).toBe(400);
     }
   });
 
-  test('answers only GET of the feed, under its token', async () => {
-    expect((await fetch(feed.url, { method: 'POST' })).status).toBe(405);
-    expect((await fetch(`${feed.url}/more?wait=0`)).status).toBe(404);
-    expect((await fetch(feed.url.replace(/\/[^/]+\/feedback$/, '/wrong/feedback'))).status).toBe(
-      404,
+  test('answers only GET', async () => {
+    const response = await readFeed(
+      new Request(FEED, { method: 'POST' }),
+      new FeedbackLog(),
+      new AbortController().signal,
     );
+    expect(response.status).toBe(405);
   });
 
-  test('ends the reads still waiting when it closes', async () => {
-    const { cursor } = await read('?wait=0');
-    const answer = fetch(`${feed.url}?after=${cursor}&wait=50`).then(readOf, () => undefined);
-    await new Promise((resolve) => setTimeout(resolve, 50));
+  test('answers none at once when the signal aborts', async () => {
+    const log = new FeedbackLog();
+    const { cursor } = await read(log, '?wait=0');
+    const closing = new AbortController();
     const started = Date.now();
-    await feed.close();
-    await answer;
+    const answer = read(log, `?after=${cursor}&wait=50`, closing.signal);
+    closing.abort();
+    expect((await answer).feedback).toEqual([]);
     expect(Date.now() - started).toBeLessThan(5_000);
   });
 });

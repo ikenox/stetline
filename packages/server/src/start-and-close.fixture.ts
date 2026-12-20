@@ -14,7 +14,13 @@ try {
     serve: { dev: process.argv[2] === '--dev' },
   });
   await (await fetch(app.url)).text();
+  // A read of the feedback feed still waiting must not keep the process alive.
+  const waiting = fetch(`${app.feedUrl}?after=${app.feedback.read().cursor}&wait=55`).catch(
+    () => undefined,
+  );
+  await new Promise((resolve) => setTimeout(resolve, 100));
   await app.close();
+  await waiting;
 } finally {
   repo.dispose();
 }

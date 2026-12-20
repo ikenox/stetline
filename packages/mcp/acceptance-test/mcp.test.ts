@@ -67,14 +67,19 @@ const openUrl = async (args: OpenArgs = {}): Promise<string> => {
   return first.text;
 };
 
-/** The URL `kaiko_feedback_feed` answers. */
-const feedUrl = async (mcp: Client = client): Promise<string> => {
+/** The URL `kaiko_feedback_feed` answers: null while nothing is open. */
+const feedUrlOrNull = async (mcp: Client = client): Promise<string | null> => {
   const result = await mcp.callTool({ name: 'kaiko_feedback_feed', arguments: {} });
-  const [first] = Array.isArray(result.content) ? result.content : [];
-  if (typeof first !== 'object' || first === null || !('text' in first)) {
-    throw new Error(`unexpected result: ${JSON.stringify(result)}`);
+  expect(result.isError).not.toBe(true);
+  return z.object({ url: z.string().nullable() }).parse(result.structuredContent).url;
+};
+
+const feedUrl = async (mcp: Client = client): Promise<string> => {
+  const url = await feedUrlOrNull(mcp);
+  if (url === null) {
+    throw new Error('nothing is open');
   }
-  return String(first.text);
+  return url;
 };
 
 const FeedRead = z.object({
@@ -276,6 +281,7 @@ describe("Kaiko's MCP server", () => {
   });
 
   test('REQ-MCP-FEEDBACK-FEED: the feed answers only at its URL, with its token', async () => {
+    await openUrl();
     const url = new URL(await feedUrl());
     expect(url.hostname).toBe('127.0.0.1');
     const [, token] = url.pathname.split('/');
@@ -327,6 +333,28 @@ describe("Kaiko's MCP server", () => {
   test.todo(
     'REQ-MCP-COMMENTS: returns the comments with their places, excerpts, replies and whether they are resolved',
   );
+});
+
+describe("Kaiko's MCP server, before it opens anything", () => {
+  test('REQ-MCP-FEEDBACK-FEED: there is no feed until a target is opened, and then there is', async () => {
+    const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+    await serveMcp(serverSide, {
+      version: '0.0.0',
+      cwd: repo.dir,
+      serve: { dev: false },
+      openBrowser: () => undefined,
+      loader: importingLoader(),
+    });
+    const fresh = new Client({ name: 'acceptance-test', version: '0.0.0' });
+    await fresh.connect(clientSide);
+    try {
+      expect(await feedUrlOrNull(fresh)).toBeNull();
+      await fresh.callTool({ name: 'kaiko_open', arguments: {} });
+      expect((await readFeed(await feedUrl(fresh))).feedback).toEqual([]);
+    } finally {
+      await fresh.close();
+    }
+  });
 });
 
 describe("Kaiko's MCP server, when its code changes", () => {

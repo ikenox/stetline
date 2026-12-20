@@ -18,6 +18,10 @@ const engine = (
     feedback?: readonly string[];
     /** Why every read of the feed fails, if it does. */
     feedError?: string;
+    /** Which reads of the feed fail, counted from 0. */
+    failingReads?: readonly number[];
+    /** How many times the server answers that nothing is open before it answers the feed. */
+    unopened?: number;
     /** How many times connecting fails before it succeeds. */
     connectFailures?: number;
     browserPane?: boolean;
@@ -39,6 +43,7 @@ const engine = (
   const toasts: string[] = [];
   const store = new Map(Object.entries(options.store ?? {}));
   let connectFailures = options.connectFailures ?? 0;
+  let unopened = options.unopened ?? 0;
   on('session.start', (_, e) => ({ cwd: e.cwd }));
   on('session.cwd', () => ({ value: options.cwd ?? '/repo' }));
   on('session.id', () => ({ value: SESSION }));
@@ -62,14 +67,30 @@ const engine = (
   });
   on('mcp.call', (_, e) => {
     calls.push({ tool: e.tool, args: e.args });
-    const text = e.tool === 'kaiko_open' ? URL : e.tool === 'kaiko_feedback_feed' ? FEED : '';
-    return { value: { content: [{ type: 'text', text }], isError: text === '' } };
+    if (e.tool === 'kaiko_open') {
+      return { value: { content: [{ type: 'text', text: URL }], isError: false } };
+    }
+    if (e.tool === 'kaiko_feedback_feed') {
+      const url = unopened > 0 ? null : FEED;
+      unopened = Math.max(0, unopened - 1);
+      return {
+        value: {
+          content: [{ type: 'text', text: url ?? 'Nothing is open' }],
+          structuredContent: { url },
+          isError: false,
+        },
+      };
+    }
+    return { value: { content: [], isError: true } };
   });
   on('http.fetch', (_, e) => {
     const url = new globalThis.URL(e.url);
     reads.push(url);
     if (options.feedError !== undefined) {
       return { deny: options.feedError };
+    }
+    if (options.failingReads?.includes(reads.length - 1) === true) {
+      return { deny: 'connection refused' };
     }
     const feedback = options.feedback ?? [];
     const after = /^log\.(\d+)$/.exec(url.searchParams.get('after') ?? '')?.[1];
@@ -257,6 +278,33 @@ test('REQ-PLUGIN-ERROR: a feed that cannot be read is written to the transcript 
   expect(seen.logs.length).toBe(1);
   expect(seen.logs[0]).toContain('server gone');
   expect(seen.calls.filter((call) => call.tool === 'kaiko_feedback_feed')).toHaveLength(3);
+});
+
+test('REQ-PLUGIN-SUBMIT, REQ-PLUGIN-ERROR: while nothing is open, it asks again quietly, and reads once something is', async ($, on) => {
+  const clock = mock.clock(on);
+  const seen = engine(on, { unopened: 2, feedback: ['a comment'] });
+  await start($);
+  await clock.advance(1000);
+  await clock.advance(1000);
+  expect(seen.reads).toEqual([]);
+  expect(seen.logs).toEqual([]);
+  await clock.advance(1000);
+  expect(seen.submitted).toEqual(['a comment']);
+  expect(seen.calls.filter((call) => call.tool === 'kaiko_feedback_feed')).toHaveLength(3);
+});
+
+test('REQ-PLUGIN-SUBMIT, REQ-PLUGIN-ERROR: a feed URL gone with its app server is asked for again, without a failure written', async ($, on) => {
+  const clock = mock.clock(on);
+  const seen = engine(on, { failingReads: [1], feedback: ['a comment'] });
+  await start($);
+  await clock.advance(1000);
+  await clock.advance(1000);
+  await clock.advance(1000);
+  expect(seen.logs).toEqual([]);
+  expect(seen.statuses.filter((status) => status !== undefined)).toEqual([]);
+  expect(seen.calls.filter((call) => call.tool === 'kaiko_feedback_feed')).toHaveLength(2);
+  expect(seen.reads[2]?.searchParams.get('after')).toBe('log.1');
+  expect(seen.submitted).toEqual(['a comment']);
 });
 
 test('REQ-PLUGIN-ERROR: a server it cannot connect to is connected again, and the recovery is written', async ($, on) => {

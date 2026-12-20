@@ -1,5 +1,5 @@
 import { gitCommand } from '@kaiko/git';
-import { FeedbackLog, startFeedbackFeed } from '@kaiko/server';
+import { FeedbackLog } from '@kaiko/server';
 import type { KaikoServer, ServeOptions, TargetSpec } from '@kaiko/server';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { RegisteredTool } from '@modelcontextprotocol/sdk/server/mcp.js';
@@ -78,16 +78,15 @@ const appKey = async (root: string, spec: TargetSpec): Promise<string> => {
  * or a branch of a repository) that `kaiko_open` was asked for, until the transport closes.
  *
  * One MCP server belongs to one agent session, so every app server sends its feedback into the
- * one log, served as the feed whose URL `kaiko_feedback_feed` answers.
+ * one log, and each serves that log as its feedback feed.
  *
- * This function holds what outlives a reload: the connection, the feedback log and its feed, and
- * the app servers with their URLs. The tools' handling and the app server's code come from `loader`; when they
- * change, the tools are registered again (the SDK tells the client that the list changed) and the
- * app servers are started again at the same URLs.
+ * This function holds what outlives a reload: the connection, the feedback log, and the app
+ * servers with their URLs. The tools' handling and the app server's code come from `loader`; when
+ * they change, the tools are registered again (the SDK tells the client that the list changed) and
+ * the app servers are started again at the same URLs.
  */
 export const serveMcp = async (transport: Transport, options: McpOptions): Promise<void> => {
   const feedback = new FeedbackLog();
-  const feed = await startFeedbackFeed(feedback);
   const apps = new Map<string, App>();
   const loader = options.loader;
 
@@ -166,7 +165,6 @@ export const serveMcp = async (transport: Transport, options: McpOptions): Promi
     startedIn: options.cwd,
     appFor,
     servers: () => [...apps.values()].map((app) => app.server),
-    feedUrl: feed.url,
     openBrowser: options.openBrowser,
   };
   let tools: readonly RegisteredTool[] = (await loader.load()).registerTools(mcp, session);
@@ -208,7 +206,6 @@ export const serveMcp = async (transport: Transport, options: McpOptions): Promi
           await (await app.server).close();
         }),
       );
-      await feed.close();
       await loader.close();
     })();
   };

@@ -50,8 +50,9 @@ export const FEEDBACK_FEED = {
   config: {
     title: 'Kaiko feedback feed',
     description:
-      'For an adapter that delivers review feedback to the session, not for agents: returns the URL of an HTTP feed of the review comments and replies sent from the Kaiko Web UI of every target opened with kaiko_open, in the order sent, each to be sent to the session as a prompt. GET <url>?after=<cursor>&wait=<seconds> answers JSON { "feedback": [{ "text", "cursor" }], "cursor" } as soon as there is feedback after the cursor, or an empty list after the wait (0 to 55 seconds, 25 by default). Each cursor points just after its feedback, the last one after all of it: read on from the cursor of the last feedback handled. Without a cursor, or with one from an earlier server, a read starts from the first feedback. Reading takes nothing away.',
+      'For an adapter that delivers review feedback to the session, not for agents: returns the URL of an HTTP feed of the review comments and replies sent from the Kaiko Web UI of every target opened with kaiko_open, in the order sent, each to be sent to the session as a prompt; url is null while no target is open, as no feedback can be sent then. GET <url>?after=<cursor>&wait=<seconds> answers JSON { "feedback": [{ "text", "cursor" }], "cursor" } as soon as there is feedback after the cursor, or an empty list after the wait (0 to 55 seconds, 25 by default). Each cursor points just after its feedback, the last one after all of it: read on from the cursor of the last feedback handled. Without a cursor, or with one from an earlier server, a read starts from the first feedback. Reading takes nothing away. When a read fails, ask for the URL again.',
     inputSchema: {},
+    outputSchema: { url: z.string().nullable() },
   },
 } as const;
 

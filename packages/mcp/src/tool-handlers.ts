@@ -16,8 +16,6 @@ export type ToolSession = {
   appFor(dir: string, spec: TargetSpec): Promise<KaikoServer>;
   /** The app servers started so far. */
   servers(): Iterable<Promise<KaikoServer>>;
-  /** The URL of the feed of the feedback every app server of the session sends. */
-  readonly feedUrl: string;
   /** Opens a URL in the user's default browser, for `kaiko_open` with `open_browser`. */
   openBrowser(url: string): void;
 };
@@ -46,9 +44,27 @@ export const registerTools = (mcp: McpServer, session: ToolSession): RegisteredT
     return { content: [{ type: 'text', text: embedded === true ? app.embeddedUrl : app.url }] };
   }),
 
-  mcp.registerTool(FEEDBACK_FEED.name, FEEDBACK_FEED.config, () => ({
-    content: [{ type: 'text', text: session.feedUrl }],
-  })),
+  // Every app server serves the one log of the session, so any that runs will do.
+  mcp.registerTool(FEEDBACK_FEED.name, FEEDBACK_FEED.config, async () => {
+    for (const server of session.servers()) {
+      const url = await server.then(
+        (started) => started.feedUrl,
+        () => undefined,
+      );
+      if (url !== undefined) {
+        return { content: [{ type: 'text', text: url }], structuredContent: { url } };
+      }
+    }
+    return {
+      content: [
+        {
+          type: 'text',
+          text: `Nothing is open: no feedback can be sent until ${OPEN.name} opens a target.`,
+        },
+      ],
+      structuredContent: { url: null },
+    };
+  }),
 
   // Comments belong to one workspace; the reply goes to the app server whose comment has the ID.
   mcp.registerTool(REPLY.name, REPLY.config, async ({ comment_id: id, body }) => {
