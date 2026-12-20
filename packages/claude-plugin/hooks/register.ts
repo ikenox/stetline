@@ -3,12 +3,19 @@ import type { Register } from 'claude-code';
 import { drawFeedback, parseFeedback } from './feedback-row.tsx';
 
 // The kaiko plugin's mod. The command is named after the plugin (`/kaiko`) and talks to the MCP
-// server of the same plugin, through its tools alone.
+// server of the same plugin, through its tools, and to the feedback feed one of them leads to.
 
 /** The key of Kaiko's MCP server in the plugin's .mcp.json. */
 const SERVER = 'kaiko';
 
-type Feedback = { readonly text: string };
+/** How long a read of the feed waits for feedback, and how long the request may take, at most. */
+const WAIT_SECONDS = 25;
+const READ_TIMEOUT_MS = (WAIT_SECONDS + 15) * 1000;
+
+type FeedRead = {
+  readonly feedback: readonly { readonly text: string; readonly cursor: string }[];
+  readonly cursor: string;
+};
 
 const textOf = (result: { readonly content: readonly { readonly type: string }[] }): string => {
   for (const block of result.content) {
@@ -19,21 +26,37 @@ const textOf = (result: { readonly content: readonly { readonly type: string }[]
   return '';
 };
 
-/**
- * The feedback in a kaiko_take_feedback result: `{ "feedback": [{ "text", "mode" }] }`. Each is
- * sent as a prompt, so `mode` (always "submit") is not read.
- */
-const feedbackOf = (text: string): Feedback[] => {
-  const value: unknown = JSON.parse(text === '' ? '{}' : text);
-  const list =
-    typeof value === 'object' && value !== null && 'feedback' in value ? value.feedback : [];
-  return Array.isArray(list)
-    ? list.filter(
-        (item): item is Feedback =>
-          typeof item === 'object' && item !== null && typeof item.text === 'string',
-      )
-    : [];
+const isFeedRead = (value: unknown): value is FeedRead =>
+  typeof value === 'object' &&
+  value !== null &&
+  'cursor' in value &&
+  typeof value.cursor === 'string' &&
+  'feedback' in value &&
+  Array.isArray(value.feedback) &&
+  value.feedback.every(
+    (item: unknown) =>
+      typeof item === 'object' &&
+      item !== null &&
+      'text' in item &&
+      typeof item.text === 'string' &&
+      'cursor' in item &&
+      typeof item.cursor === 'string',
+  );
+
+/** A read of the feedback feed, as `kaiko_feedback_feed` describes it; throws on anything else. */
+const feedReadOf = (text: string): FeedRead => {
+  const value: unknown = JSON.parse(text);
+  if (isFeedRead(value)) {
+    return value;
+  }
+  throw new Error(`the feedback feed answered what it should not: ${text.slice(0, 200)}`);
 };
+
+/**
+ * The key in the plugin's store under which a session keeps the cursor of the feed it has read up
+ * to: a reload of the mod goes on from there. The store is shared by sessions, hence the session.
+ */
+const cursorKey = (session: string) => `cursor:${session}`;
 
 /** What `/kaiko` was asked to open, as kaiko_open takes it. */
 type OpenArgs = { readonly base?: string; readonly worktree?: string; readonly branch?: string };
@@ -73,7 +96,7 @@ const parseOpenArgs = (args: string): OpenArgs | string => {
 };
 
 export const register: Register = (on) => {
-  // The plugin has one status line, which two things write: the feedback loop, when a call fails
+  // The plugin has one status line, which two things write: the feedback loop, when a read fails
   // (`Kaiko: <error>`, kept until the loop works again), and /kaiko, which says what it is
   // waiting for until the Web UI opens. /kaiko's line comes first while it runs; once it is done
   // the loop's line, as it is then, comes back, so /kaiko never clears an error the loop reported.
@@ -104,14 +127,28 @@ export const register: Register = (on) => {
         $.ui.status(commandLine);
       }
     };
-    // Waits for feedback from the Web UI (the call returns as soon as some is sent, or empty
-    // after the wait) and sends it to the session, which takes it in even in the middle of a
-    // turn; one call at a time. A server it cannot connect to is tried again on the next turn,
-    // so a server that was slow to start does not leave the session without feedback.
-    let server: string | undefined;
-    let waiting = false;
-    const take = async () => {
-      if (server === undefined) {
+    // Reads the feed of the feedback sent from the Web UI (each read answers as soon as some is
+    // sent, or empty after its wait) and sends each piece to the session, which takes it in even
+    // in the middle of a turn; one read at a time. The feed's URL comes from the MCP server, and is
+    // asked for again after a read fails, as when /mcp has started the server again. A server it
+    // cannot connect to is tried again on the next tick, so a server that was slow to start does
+    // not leave the session without feedback.
+    //
+    // The feed is read over HTTP, not through an MCP tool: a tool call that spans a sleep of the
+    // computer is turned into a background task, which wakes the model when it ends.
+    const session = await $.session.id();
+    const stored: unknown = await $.store.get(cursorKey(session)).catch(() => undefined);
+    let cursor = typeof stored === 'string' ? stored : undefined;
+    const advance = async (to: string) => {
+      if (to !== cursor) {
+        cursor = to;
+        await $.store.set(cursorKey(session), to);
+      }
+    };
+    let feed: string | undefined;
+    let reading = false;
+    const read = async () => {
+      if (feed === undefined) {
         const connected = await $.mcp.connect(SERVER);
         if (!connected.isConnected) {
           if (loopLine === undefined) {
@@ -120,31 +157,57 @@ export const register: Register = (on) => {
           fail(`not connected: ${connected.message}`);
           return;
         }
-        server = connected.server;
+        const result = await $.mcp.call(connected.server, 'kaiko_feedback_feed', {});
+        if (result.isError === true) {
+          fail(`kaiko_feedback_feed failed: ${textOf(result)}`);
+          return;
+        }
+        feed = textOf(result);
       }
-      const result = await $.mcp.call(server, 'kaiko_take_feedback', { wait_seconds: 20 });
-      if (result.isError === true) {
-        fail(`kaiko_take_feedback failed: ${textOf(result)}`);
-        return;
+      const query = new URLSearchParams({ wait: String(WAIT_SECONDS) });
+      if (cursor !== undefined) {
+        query.set('after', cursor);
       }
-      const feedback = feedbackOf(textOf(result));
+      let answer: FeedRead;
+      try {
+        const response = await $.http.fetch(`${feed}?${query.toString()}`, {
+          timeoutMs: READ_TIMEOUT_MS,
+        });
+        if (!response.ok) {
+          throw new Error(`the feedback feed answered ${response.status}: ${response.text}`);
+        }
+        answer = feedReadOf(response.text);
+      } catch (error) {
+        feed = undefined;
+        throw error;
+      }
       recover();
-      for (const item of feedback) {
+      // The cursor moves past each piece once it is sent, so that a reload halfway through a
+      // read neither sends a piece again nor skips one.
+      for (const item of answer.feedback) {
         await $.prompt.submit({ text: item.text });
+        await advance(item.cursor);
       }
+      await advance(answer.cursor);
     };
     $.clock.every(1000, () => {
-      if (waiting) {
+      if (reading) {
         return;
       }
-      waiting = true;
-      take()
-        .catch((error: unknown) => fail(String(error)))
+      reading = true;
+      read()
+        .catch((error: unknown) => fail(error instanceof Error ? error.message : String(error)))
         .finally(() => {
-          waiting = false;
+          reading = false;
         });
     });
     return started;
+  });
+
+  // The cursor is the session's alone, and ends with it.
+  on('session.end', async ($, e, next) => {
+    await $.store.delete(cursorKey(await $.session.id())).catch(() => undefined);
+    return next(e);
   });
 
   // The rows of the messages this plugin sent: drawn as what the comment is about (REQ-PLUGIN-ROW).

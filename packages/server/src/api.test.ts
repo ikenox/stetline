@@ -9,6 +9,14 @@ import type { KaikoServer } from './index';
 
 let repo: GitFixture;
 let server: KaikoServer;
+/** Where `sent` last read the server's feedback log; another server's log reads from its start. */
+let cursor: string | undefined;
+/** The feedback the server sent since the last call, as an adapter reads it. */
+const sent = () => {
+  const read = server.feedback.read(cursor);
+  cursor = read.cursor;
+  return read.feedback;
+};
 let api: ApiClient;
 /** The version of the file the tests' row numbers are read from. */
 let version: string;
@@ -113,16 +121,12 @@ describe('review API', () => {
     expect((await api.review.get()).files[0]?.version).toBe(version);
   });
 
-  test("sends a comment and the reviewer's replies to the feedback queue at once", async () => {
+  test("sends a comment and the reviewer's replies to the feedback log at once", async () => {
     const added = await api.comments.add({ version, first: 1, last: 2, body: 'Why?' });
     const id = added.comments[0]?.id ?? '';
-    expect(server.feedback.take()).toEqual([
-      { mode: 'submit', text: expect.stringContaining('Why?') as unknown },
-    ]);
+    expect(sent()).toMatchObject([{ text: expect.stringContaining('Why?') as unknown }]);
     await api.comments.reply({ id, body: 'Not that', readUpTo: 0 });
-    expect(server.feedback.take()).toEqual([
-      { mode: 'submit', text: expect.stringContaining('Not that') as unknown },
-    ]);
+    expect(sent()).toMatchObject([{ text: expect.stringContaining('Not that') as unknown }]);
     await expect(
       api.comments.reply({ id: 'missing', body: 'x', readUpTo: 0 }),
     ).rejects.toMatchObject({ code: 'COMMENT_NOT_FOUND' });
@@ -149,7 +153,7 @@ describe('review API', () => {
     expect((await api.review.get()).comments[0]?.replies).toMatchObject([
       { author: 'agent', body: 'Fixed.' },
     ]);
-    expect(server.feedback.take()).toHaveLength(1);
+    expect(sent()).toHaveLength(1);
     expect(await server.reply('missing', 'x')).toBe(false);
   });
 

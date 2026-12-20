@@ -12,7 +12,7 @@ Entry points    │  line identity, review state, comments                │
 - CLI           │  app server (HTTP + Web UI)                           │
   kaiko      ──▶│                                                       │
 - MCP           │  diff sources               comment destinations      │
-  kaiko mcp  ──▶│  - local git                - queue                   │
+  kaiko mcp  ──▶│  - local git                - feedback log            │
 - Claude mod    │  - GitHub PRs (future)      - Claude session          │
                 │                             - GitHub PRs (future)     │
                 │                             - Markdown (future)       │

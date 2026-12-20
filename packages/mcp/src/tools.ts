@@ -45,20 +45,13 @@ export const OPEN = {
   },
 } as const;
 
-export const TAKE_FEEDBACK = {
-  name: 'kaiko_take_feedback',
+export const FEEDBACK_FEED = {
+  name: 'kaiko_feedback_feed',
   config: {
-    title: 'Take Kaiko feedback',
+    title: 'Kaiko feedback feed',
     description:
-      'Waits until review comments or replies are sent from the Kaiko Web UI of any target opened with kaiko_open and returns them, each to be sent to the session as a prompt (mode is always "submit"). Returns an empty list when none arrive within the wait.',
-    inputSchema: {
-      wait_seconds: z
-        .number()
-        .min(0)
-        .max(55)
-        .optional()
-        .describe('How long to wait for feedback. Defaults to 20.'),
-    },
+      'For an adapter that delivers review feedback to the session, not for agents: returns the URL of an HTTP feed of the review comments and replies sent from the Kaiko Web UI of every target opened with kaiko_open, in the order sent, each to be sent to the session as a prompt. GET <url>?after=<cursor>&wait=<seconds> answers JSON { "feedback": [{ "text", "cursor" }], "cursor" } as soon as there is feedback after the cursor, or an empty list after the wait (0 to 55 seconds, 25 by default). Each cursor points just after its feedback, the last one after all of it: read on from the cursor of the last feedback handled. Without a cursor, or with one from an earlier server, a read starts from the first feedback. Reading takes nothing away.',
+    inputSchema: {},
   },
 } as const;
 
