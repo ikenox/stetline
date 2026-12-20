@@ -1,3 +1,4 @@
+import type { FeedbackRead } from '@kaiko/mcp';
 import type { Register } from 'claude-code';
 
 import { drawFeedback, parseFeedback } from './feedback-row.tsx';
@@ -12,11 +13,6 @@ const SERVER = 'kaiko';
 const WAIT_SECONDS = 25;
 const READ_TIMEOUT_MS = (WAIT_SECONDS + 15) * 1000;
 
-type FeedRead = {
-  readonly feedback: readonly { readonly text: string; readonly cursor: string }[];
-  readonly cursor: string;
-};
-
 const textOf = (result: { readonly content: readonly { readonly type: string }[] }): string => {
   for (const block of result.content) {
     if (block.type === 'text' && 'text' in block && typeof block.text === 'string') {
@@ -26,37 +22,12 @@ const textOf = (result: { readonly content: readonly { readonly type: string }[]
   return '';
 };
 
-/** The field `key` of `value`, when it is an object that has one. */
-const field = (value: unknown, key: string): unknown =>
-  typeof value === 'object' && value !== null ? Reflect.get(value, key) : undefined;
-
-/** A read of the feedback feed, as `kaiko_feedback_feed` describes it; throws on anything else. */
-const feedReadOf = (text: string): FeedRead => {
-  const value: unknown = JSON.parse(text);
-  const cursor = field(value, 'cursor');
-  const feedback = field(value, 'feedback');
-  const items = Array.isArray(feedback)
-    ? feedback.map((item: unknown) => ({
-        text: field(item, 'text'),
-        cursor: field(item, 'cursor'),
-      }))
-    : [];
-  if (
-    typeof cursor === 'string' &&
-    Array.isArray(feedback) &&
-    items.every(
-      (item): item is FeedRead['feedback'][number] =>
-        typeof item.text === 'string' && typeof item.cursor === 'string',
-    )
-  ) {
-    return { feedback: items, cursor };
-  }
-  throw new Error(`the feedback feed answered what it should not: ${text.slice(0, 200)}`);
-};
-
 /** The feed's URL in a kaiko_feedback_feed result: null while nothing is open. */
 const feedUrlOf = (structured: unknown): string | null => {
-  const url = field(structured, 'url');
+  const url =
+    typeof structured === 'object' && structured !== null && 'url' in structured
+      ? structured.url
+      : undefined;
   if (typeof url === 'string' || url === null) {
     return url;
   }
@@ -186,7 +157,7 @@ export const register: Register = (on) => {
       if (cursor !== undefined) {
         query.set('after', cursor);
       }
-      let answer: FeedRead;
+      let answer: FeedbackRead;
       try {
         const response = await $.http.fetch(`${feed}?${query.toString()}`, {
           timeoutMs: READ_TIMEOUT_MS,
@@ -194,7 +165,8 @@ export const register: Register = (on) => {
         if (!response.ok) {
           throw new Error(`the feedback feed answered ${response.status}: ${response.text}`);
         }
-        answer = feedReadOf(response.text);
+        // The feed is Kaiko's own, and answers as its contract says.
+        answer = JSON.parse(response.text);
       } catch (error) {
         feed = undefined;
         // A URL kept from an earlier read may be gone with its app server (started again, or
