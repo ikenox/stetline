@@ -1,4 +1,6 @@
 import type { Comment, Reply } from './comments';
+import type { Grouping, UngroupedRun } from './grouping';
+import { listRuns } from './grouping';
 
 // The messages sent to the agent session for a comment and for the reviewer's reply to it
 // (REQ-APP-COMMENT-FORMAT): as little as Claude's own diff comments carry, the file, the lines,
@@ -108,3 +110,23 @@ export const formatReply = (comment: Comment, reply: Reply, place?: Elsewhere): 
     '',
     reply.body,
   ].join('\n');
+
+/**
+ * Formats the reviewer's request to group the changes (REQ-APP-GROUP-REQUEST): where the target
+ * is when it is not the session's working tree, and, when a grouping was posted, the changed lines
+ * that no group holds now. How to group is the tool's to say, not the message's.
+ */
+export const formatGroupRequest = (
+  grouping: Grouping | null,
+  ungrouped: readonly UngroupedRun[],
+  place?: Elsewhere,
+): string => {
+  const ask =
+    grouping === null
+      ? `The reviewer asks you to group the changes under review in Kaiko${elsewhereOf(place)} with kaiko_group.`
+      : `The reviewer asks you to post the grouping of the changes under review in Kaiko${elsewhereOf(place)} again with kaiko_group.`;
+  if (grouping === null || ungrouped.length === 0) {
+    return ask;
+  }
+  return [ask, 'These changed lines are in no group now:', ...listRuns(ungrouped)].join('\n');
+};

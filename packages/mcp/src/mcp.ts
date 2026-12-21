@@ -164,6 +164,10 @@ export const serveMcp = async (transport: Transport, options: McpOptions): Promi
   const session: ToolSession = {
     startedIn: options.cwd,
     appFor,
+    appStarted: async (dir, asked) => {
+      const root = await worktreeRoot(dir);
+      return apps.get(await appKey(root, asked))?.server;
+    },
     servers: () => [...apps.values()].map((app) => app.server),
     openBrowser: options.openBrowser,
   };

@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 
 import type { Comment } from './comments';
-import { formatComment, formatReply } from './feedback';
+import { formatComment, formatGroupRequest, formatReply } from './feedback';
 
 const comment = (overrides: Partial<Comment['origin']>, body = 'Fix this'): Comment => ({
   id: 'c1',
@@ -128,5 +128,44 @@ describe('the marker', () => {
     const line = text.split('\n')[0] ?? '';
     expect(line.indexOf('-->')).toBe(line.length - 3);
     expect(markerOf(text)).toMatchObject({ summary: 'a --> b <!-- c' });
+  });
+});
+
+describe('formatGroupRequest', () => {
+  const grouping = { groups: [] };
+  const run = (line: number) => ({
+    path: 'a.ts',
+    newLines: [line, line] as const,
+    oldLines: null,
+    shown: null,
+  });
+
+  test('REQ-APP-GROUP-REQUEST: asks for a grouping, naming where the target is when elsewhere', () => {
+    expect(formatGroupRequest(null, [run(1)])).toBe(
+      'The reviewer asks you to group the changes under review in Kaiko with kaiko_group.',
+    );
+    expect(formatGroupRequest(null, [], { kind: 'worktree', worktree: '/w', branch: 'b' })).toBe(
+      'The reviewer asks you to group the changes under review in Kaiko, in the working tree /w on branch b with kaiko_group.',
+    );
+  });
+
+  test('REQ-APP-GROUP-REQUEST: asks to post the grouping again, with the lines in no group', () => {
+    expect(formatGroupRequest(grouping, [run(1), run(3)])).toBe(
+      [
+        'The reviewer asks you to post the grouping of the changes under review in Kaiko again with kaiko_group.',
+        'These changed lines are in no group now:',
+        '- a.ts:1',
+        '- a.ts:3',
+      ].join('\n'),
+    );
+  });
+
+  test('names at most 50 runs and counts the rest', () => {
+    const lines = formatGroupRequest(
+      grouping,
+      Array.from({ length: 52 }, (_, index) => run(index + 1)),
+    ).split('\n');
+    expect(lines.at(-2)).toBe('- a.ts:50');
+    expect(lines.at(-1)).toBe('- and 2 more');
   });
 });

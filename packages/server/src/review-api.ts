@@ -2,7 +2,12 @@ import type {
   Comment,
   FileDiff,
   FileSummary,
+  Group,
+  GroupFile,
+  Grouping,
+  GroupRun,
   Hunk,
+  LineProgress,
   Review,
   ReviewChange,
   RowChange,
@@ -18,7 +23,14 @@ import {
 } from '@kaiko/application';
 import { MainlineUnknownError } from '@kaiko/git';
 import type { DisplayedFile, DisplayedHunk } from '@kaiko/lineage';
-import { InvalidRangeError, RowOutOfRangeError } from '@kaiko/review';
+import type { GroupInput, Group as StoredGroup, UngroupedRun } from '@kaiko/review';
+import {
+  groupOfKeys,
+  groupProgress,
+  InvalidRangeError,
+  placeRows,
+  RowOutOfRangeError,
+} from '@kaiko/review';
 import { EventPublisher, implement } from '@orpc/server';
 import { createHash } from 'node:crypto';
 
@@ -129,9 +141,14 @@ const rowChanges = (
   return changes;
 };
 
-/** The index of the file at `path`, on either side, or -1. */
-const fileAt = (files: readonly DisplayedFile[], path: string): number =>
-  files.findIndex((file) => file.path === path || file.oldPath === path || file.newPath === path);
+/**
+ * The index of the file at `path`, or -1: the file that has it as its path now, or else the one
+ * that had it before a move. A path can be both, when one file moved away and another moved in.
+ */
+const fileAt = (files: readonly DisplayedFile[], path: string): number => {
+  const now = files.findIndex((file) => file.path === path || file.newPath === path);
+  return now !== -1 ? now : files.findIndex((file) => file.oldPath === path);
+};
 
 const toComment = (comment: CommentView, files: readonly DisplayedFile[]): Comment => {
   const { location } = comment;
@@ -157,12 +174,73 @@ const toComment = (comment: CommentView, files: readonly DisplayedFile[]): Comme
   };
 };
 
+/**
+ * The agent's grouping as it falls on the diff shown (REQ-WEB-GROUP): each group with the files it
+ * has lines in now, first those its items named, in their order, and then any other
+ * (e.g. a file renamed since); the files with lines no group holds; and the runs of each file's
+ * changed rows by group.
+ */
+const toGrouping = (session: ReviewSession): Grouping | null => {
+  const { grouping, files, reviewed } = session;
+  if (grouping === null) {
+    return null;
+  }
+  const groupOf = groupOfKeys(grouping);
+  const perFile = files.map((file) => groupProgress(groupOf, reviewed, file));
+  const toGroup = (group: StoredGroup, index: number): Group => {
+    const order = [
+      ...group.items.map((item) => fileAt(files, item.path)),
+      ...files.map((_file, file) => file),
+    ];
+    const groupFiles = [...new Set(order)].flatMap((file) => {
+      const progress = perFile[file]?.get(index);
+      return progress === undefined ? [] : [{ file, progress }];
+    });
+    return { title: group.title, summary: group.summary, files: groupFiles };
+  };
+  const ungrouped: GroupFile[] = [];
+  let ungroupedLines = 0;
+  const runs = files.map((file, index) => {
+    const places = placeRows(groupOf, file);
+    const fileRuns: GroupRun[] = [];
+    let progress: LineProgress = { reviewed: 0, total: 0 };
+    places.forEach((group, row) => {
+      if (group === undefined) {
+        return;
+      }
+      if (group === null) {
+        // An untrackable line cannot be grouped, so it is not counted as one left out.
+        const key = file.rows[row]?.key ?? null;
+        if (key !== null) {
+          ungroupedLines++;
+          progress = {
+            reviewed: progress.reviewed + (reviewed.has(key) ? 1 : 0),
+            total: progress.total + 1,
+          };
+        }
+      }
+      const last = fileRuns.at(-1);
+      if (last !== undefined && last.last === row - 1 && last.group === group) {
+        fileRuns[fileRuns.length - 1] = { ...last, last: row };
+      } else {
+        fileRuns.push({ first: row, last: row, group });
+      }
+    });
+    if (fileRuns.some((run) => run.group === null)) {
+      ungrouped.push({ file: index, progress });
+    }
+    return fileRuns;
+  });
+  return { groups: grouping.groups.map(toGroup), ungrouped, ungroupedLines, runs };
+};
+
 const toReview = (versionOf: VersionOf, session: ReviewSession): Review => ({
   target: session.target,
   base: session.base,
   label: session.label,
   files: session.files.map((file, index) => toSummary(versionOf, session, file, index)),
   comments: session.comments.map((comment) => toComment(comment, session.files)),
+  grouping: toGrouping(session),
   errors: session.errors,
 });
 
@@ -373,6 +451,20 @@ export const createReviewApi = (
     return true;
   };
 
+  /**
+   * Puts the agent's grouping in place of the workspace's (REQ-MCP-GROUP), and has open Web UIs
+   * show it. Throws a `GroupingError` naming the problems when the diff does not have what it
+   * names. Returns the runs of changed lines no group holds.
+   */
+  const group = async (groups: readonly GroupInput[]): Promise<readonly UngroupedRun[]> => {
+    try {
+      return await serially(async () => (await loaded()).group(groups));
+    } finally {
+      // Posting loads the target again, whether the grouping is taken or not.
+      changes.publish('review', { kind: 'loaded' });
+    }
+  };
+
   const router = os.router({
     review: {
       get: os.review.get.handler(({ errors }) =>
@@ -474,6 +566,15 @@ export const createReviewApi = (
         }),
       ),
     },
+    grouping: {
+      request: os.grouping.request.handler(({ errors }) =>
+        serially(async () => {
+          const reviewing = await loading(errors, loaded);
+          await reviewing.requestGrouping();
+          return view(reviewing);
+        }),
+      ),
+    },
     browser: {
       open: os.browser.open.handler(({ input }) => {
         options.openBrowser(input.url);
@@ -487,6 +588,7 @@ export const createReviewApi = (
   return {
     router,
     reply,
+    group,
     open,
     /**
      * Releases what the API holds apart from the HTTP server, so that closing an app server

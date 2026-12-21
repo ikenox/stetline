@@ -60,6 +60,15 @@ Behavior that follows from the definitions in [line-identity.md](../lineage/docs
 - **REQ-APP-COMMENT-DELETE**: Any thread, Outdated and resolved ones included, can be deleted along with its replies. User replies can also be deleted one by one. The agent's replies cannot be deleted. They remain in the agent's session, so deleting them would make the screen and the agent's account disagree.
 - **REQ-APP-COMMENT-WORKSPACE**: A comment belongs to the workspace of the target it was written on, and is shown only when a target of the same workspace is opened. A comment written on a working tree is also shown when the same branch is the target (if the lines of its range are not in T, it becomes Outdated; REQ-APP-COMMENT-OUTDATED).
 
+## Groups of changes
+
+The agent that wrote the changes can show them in groups, to be read in that order. Kaiko only shows the groups; how to group is up to the agent.
+
+- **REQ-APP-GROUP**: The agent posts a grouping of the changes: groups in order, each with a title, a summary in Markdown, and items in order. An item is a file (every changed line of it) or a range of its lines. A grouping belongs to the workspace of the target (REQ-APP-WORKSPACE) and stays after reopening. Posting again replaces the grouping there was. The checked state is not touched by a grouping, and no group hides lines or leaves them out of the progress.
+- **REQ-APP-GROUP-RESOLVE**: The line numbers of a range are the new-side lines as the target is when the grouping is posted, uncommitted edits not yet shown included. A range holds the changed lines from its first line to its last, with the removed lines shown before and between them, and after them when they end the file. A path is the file that has it now, or else the one that had it before a move. A grouping that names a file the diff does not have, a range without changed lines, an item whose changed lines are all untrackable, a changed line in two items, or an empty group is not taken, every problem is named, and the grouping there was stays. When it is taken, the trackable changed lines that no group holds are reported.
+- **REQ-APP-GROUP-TRACK**: A group holds the lines it named when posted by their identity, not by their position. A changed line stays in its group through commits, edits elsewhere and renames, as long as it is not rewritten. Any other changed line is in no group: one written or rewritten after posting, even between lines of one group, one the agent left out, and an untrackable one. Kaiko never puts a line in a group by its position or its content. Posting again takes the lines as they are then.
+- **REQ-APP-GROUP-REQUEST**: The reviewer can ask the agent to group the changes. The request is sent to the session at once. When a grouping exists, it asks to post the grouping again and lists the changed lines that no group holds, as they are when it is sent, each named so that the agent can post it: a run that only removes lines by the line it is shown before, or after the file's last line. Untrackable lines are not listed. The message does not say how to group.
+
 ## Workspaces
 
 The unit that keeps attachments to a review target, such as comments, apart. The unit of work is the branch, and a working tree is only a place where it is checked out, so workspaces are separated by branch. The checked state does not belong to a workspace (REQ-APP-SHARE-RANGE).
@@ -68,4 +77,4 @@ The unit that keeps attachments to a review target, such as comments, apart. The
 
 ## Storage
 
-- **REQ-APP-RETENTION**: Each record of checked state, comments and working tree states is deleted once more than 90 days have passed since it was last used. Used means that its line was displayed, or that it was operated on. Even while the target keeps being opened, what is no longer displayed (such as a comment that became Outdated) disappears after 90 days.
+- **REQ-APP-RETENTION**: Each record of checked state, comments, groupings and working tree states is deleted once more than 90 days have passed since it was last used. Used means that its line was displayed, or that it was operated on. Even while the target keeps being opened, what is no longer displayed (such as a comment that became Outdated) disappears after 90 days.

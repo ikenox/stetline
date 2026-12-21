@@ -1521,3 +1521,121 @@ tr.flashing td,
 .toast-close:hover {
   color: var(--fg);
 }
+
+/* Groups of changes (REQ-WEB-GROUP). */
+.toolbar .view-toggles {
+  display: inline-flex;
+}
+.toolbar .view-toggles button {
+  height: 24px;
+  padding: 0 8px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.toolbar .view-toggles button:first-child {
+  border-radius: 6px 0 0 6px;
+}
+.toolbar .view-toggles button:last-child {
+  margin-left: -1px;
+  border-radius: 0 6px 6px 0;
+}
+.toolbar .view-toggles button[aria-pressed='true'] {
+  background: var(--accent-tint);
+  color: var(--fg);
+}
+.toolbar .request-grouping {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 6px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.toolbar .request-grouping .count {
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--subtle);
+  color: var(--muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.files.grouped .group + .group {
+  margin-top: 6px;
+  border-top: 1px solid var(--border);
+}
+/* A group's title leads to its header in the diff. */
+.files.grouped .group-title {
+  display: block;
+  width: 100%;
+  padding: 10px 12px 4px;
+  border: none;
+  background: none;
+  font-weight: 600;
+  text-align: left;
+}
+.files.grouped .group-title:hover {
+  background: var(--accent-tint);
+}
+.files.grouped .group-title.active {
+  background: var(--subtle);
+}
+.files.grouped .group-children .file {
+  padding-left: 24px;
+}
+.files.grouped .ungrouped .group-title {
+  color: var(--warning);
+}
+/* A group's header in the diff: set off from the file before it, with the room of a file's header
+   on either side. */
+.group-header {
+  scroll-margin-top: var(--toolbar-height);
+  padding: 20px 12px 12px;
+  border-top: 1px solid var(--border);
+}
+.group-header:first-child {
+  border-top: none;
+}
+.group-header h2 {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0;
+  font-size: 16px;
+}
+.group-header.ungrouped h2 {
+  color: var(--warning);
+}
+.group-header .markdown {
+  margin-top: 8px;
+  color: var(--fg);
+  font-size: 14px;
+}
+/* Another group's lines, or lines in no group, folded to one line in a file shown under a group,
+   which opens them in place. */
+tr.fold td {
+  padding: 0;
+  background: var(--subtle);
+}
+tr.fold button {
+  display: block;
+  width: 100%;
+  padding: 2px 12px;
+  border: none;
+  border-top: 1px dashed var(--border);
+  border-bottom: 1px dashed var(--border);
+  background: none;
+  color: var(--muted);
+  font-size: 12px;
+  text-align: left;
+}
+tr.fold button:hover {
+  background: var(--accent-tint);
+  color: var(--fg);
+}
+/* Such a line opened in place: shown faded, and toggled only under its own group. */
+tr.foreign {
+  opacity: 0.55;
+  cursor: default;
+}

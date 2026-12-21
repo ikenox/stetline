@@ -3,8 +3,14 @@ import type { Birth, BirthResolver } from './line-identity';
 
 export type Sign = '+' | '-' | ' ';
 
+/**
+ * The review key of a change line: its sign and the birth of the line (line-identity.md), which
+ * reviewed state is kept under. Opaque.
+ */
+export type ReviewKey = string;
+
 /** The review key of a change line. */
-export const reviewKey = (sign: '+' | '-', birth: Birth): string =>
+export const reviewKey = (sign: '+' | '-', birth: Birth): ReviewKey =>
   JSON.stringify([sign, birth.state, birth.path, birth.line]);
 
 /**
@@ -20,7 +26,7 @@ export type Row = {
   readonly oldLine: number | null;
   readonly newLine: number | null;
   /** Review key of a change line; `null` for context lines and untrackable lines. */
-  readonly key: string | null;
+  readonly key: ReviewKey | null;
   /** Anchor for comments; `null` when the line is untrackable. */
   readonly anchor: string | null;
   /** Whether the line could be tracked. Context lines are always trackable. */

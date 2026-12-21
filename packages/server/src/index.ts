@@ -2,6 +2,7 @@ import { DiffCache } from '@kaiko/application';
 import type { PullRequests, TargetSpec } from '@kaiko/application';
 import { GitRepository } from '@kaiko/git';
 import { GhPullRequests } from '@kaiko/github';
+import type { GroupInput, UngroupedRun } from '@kaiko/review';
 import { SqliteReviewStore } from '@kaiko/sqlite';
 import { RPCHandler } from '@orpc/server/fetch';
 import { join } from 'node:path';
@@ -21,6 +22,8 @@ export type { KaikoBundle } from './bundle';
 export { FeedbackLog } from './feedback-log';
 export type { Feedback, FeedbackRead } from './feedback-log';
 export type { PullRequest, PullRequests, TargetSpec } from '@kaiko/application';
+export type { GroupInput, UngroupedRun } from '@kaiko/review';
+export { listRuns } from '@kaiko/review';
 
 export type KaikoServer = {
   /** The Web UI's URL, including the per-launch token. */
@@ -43,6 +46,13 @@ export type KaikoServer = {
    * (REQ-MCP-REPLY). Returns false when there is no comment with the ID.
    */
   reply(commentId: string, body: string): Promise<boolean>;
+  /**
+   * Puts the agent's grouping of the changes in place of the target's workspace's, resolved
+   * against the target as it is now, and shows it in open Web UIs (REQ-MCP-GROUP). Throws an
+   * error named `GroupingError` that lists the problems when the diff does not have what it names.
+   * Returns the runs of changed lines no group holds.
+   */
+  group(groups: readonly GroupInput[]): Promise<readonly UngroupedRun[]>;
   /**
    * Opens a target with its base in place of the shown one, and has open Web UIs show it. Throws
    * when it cannot be shown; the shown one then stays.
@@ -237,6 +247,7 @@ export const startServer = async (options: ServerOptions): Promise<KaikoServer> 
     feedback,
     feedUrl: `http://${host}${feedPath}`,
     reply: api.reply,
+    group: api.group,
     open: api.open,
     close: async () => {
       closing.abort();

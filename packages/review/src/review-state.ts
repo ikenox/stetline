@@ -1,7 +1,7 @@
-import type { DisplayedFile, Row } from '@kaiko/lineage';
+import type { DisplayedFile, ReviewKey, Row } from '@kaiko/lineage';
 
 /** The set of reviewed review keys. */
-export type Reviewed = ReadonlySet<string>;
+export type Reviewed = ReadonlySet<ReviewKey>;
 
 export type Progress = {
   /** Trackable change lines that are reviewed. */
@@ -19,14 +19,14 @@ export class RowOutOfRangeError extends Error {
 const isChange = (row: Row): boolean => row.kind !== 'context';
 
 /** Whether a row is a change line that can be checked. */
-export const isCheckable = (row: Row): row is Row & { readonly key: string } =>
+export const isCheckable = (row: Row): row is Row & { readonly key: ReviewKey } =>
   isChange(row) && row.key !== null;
 
 export const isReviewed = (reviewed: Reviewed, row: Row): boolean =>
   row.key !== null && reviewed.has(row.key);
 
 /** Returns `reviewed` with `keys` set to `on`. */
-export const setKeys = (reviewed: Reviewed, keys: Iterable<string>, on: boolean): Reviewed => {
+export const setKeys = (reviewed: Reviewed, keys: Iterable<ReviewKey>, on: boolean): Reviewed => {
   const next = new Set(reviewed);
   for (const key of keys) {
     if (on) {
@@ -65,7 +65,7 @@ export const markRows = (
 };
 
 /** Keys of the checkable change lines among `rows`. */
-export const checkableKeys = (rows: readonly Row[]): string[] =>
+export const checkableKeys = (rows: readonly Row[]): ReviewKey[] =>
   rows.filter(isCheckable).map((row) => row.key);
 
 /** Progress of a file (REQ-APP-FILE-PROGRESS). */

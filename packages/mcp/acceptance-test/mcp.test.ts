@@ -326,6 +326,36 @@ describe("Kaiko's MCP server", () => {
     expect(result.isError).toBe(true);
   });
 
+  test('REQ-MCP-GROUP: kaiko_group shows the changes in the groups it names, keeping the base', async () => {
+    const api: ApiClient = createORPCClient(
+      new RPCLink({ url: `${await openUrl({ base: 'feature~1' })}rpc` }),
+    );
+    const result = await client.callTool({
+      name: 'kaiko_group',
+      arguments: { groups: [{ title: 'Core', summary: '**A2**', items: ['a.ts:2'] }] },
+    });
+    expect(result.isError).not.toBe(true);
+    expect(JSON.stringify(result.content)).toContain('Every changed line is in a group.');
+    const review = await api.review.get();
+    expect(review.base.name).toBe('feature~1');
+    expect(review.grouping?.groups).toMatchObject([
+      { title: 'Core', summary: '**A2**', files: [{ file: 0 }] },
+    ]);
+    expect(review.grouping?.ungroupedLines).toBe(0);
+  });
+
+  test('REQ-MCP-GROUP: kaiko_group names what the diff does not have, and keeps the grouping there was', async () => {
+    const api: ApiClient = createORPCClient(new RPCLink({ url: `${await openUrl()}rpc` }));
+    const before = (await api.review.get()).grouping;
+    const result = await client.callTool({
+      name: 'kaiko_group',
+      arguments: { groups: [{ title: 'Missing', summary: '', items: ['missing.ts'] }] },
+    });
+    expect(result.isError).toBe(true);
+    expect(JSON.stringify(result.content)).toContain('missing.ts is not a changed file');
+    expect((await api.review.get()).grouping).toEqual(before);
+  });
+
   test.todo('REQ-MCP-OPEN: opens the default browser on request');
   test.todo(
     'REQ-MCP-SESSION-BINDING: feedback reaches only the MCP server that opened the Web UI, even when another opens the same working tree',

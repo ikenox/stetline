@@ -50,6 +50,21 @@ type Props = ThreadActions & {
   readonly onDraftInput: (body: string) => void;
   readonly onCommentAdd: (pending: boolean) => void;
   readonly onCommentCancel: () => void;
+  /**
+   * In the grouped view, the part of the file shown under one group (REQ-WEB-GROUP): only the
+   * hunks with its own lines, the other changed lines folded. Without it, the whole file.
+   */
+  readonly section?: Section | undefined;
+};
+
+/** The part of a file shown under one group, or under the lines in no group (REQ-WEB-GROUP). */
+export type Section = {
+  /** Whether a changed row is one of the section's own: those shown, and those its clicks toggle. */
+  readonly owns: (row: number) => boolean;
+  /** Where a changed row that is not its own is: the group it is in, or that it is in none. */
+  readonly elsewhere: (row: number) => string;
+  /** The progress of its own lines. */
+  readonly progress: FileSummary['progress'];
 };
 
 /**
@@ -59,6 +74,8 @@ type Props = ThreadActions & {
 type Line =
   | { readonly kind: 'hunk'; readonly hunk: number }
   | { readonly kind: 'row'; readonly row: number }
+  /** Rows `first ..= last`, changed lines of another group or of none, folded to one line. */
+  | { readonly kind: 'fold'; readonly first: number; readonly last: number }
   | { readonly kind: 'thread'; readonly comment: Comment }
   | { readonly kind: 'draft' };
 
@@ -74,6 +91,8 @@ const linesOf = (
   version: string,
   threadsEndingAt: (row: number) => readonly Comment[],
   draftLast: number | undefined,
+  section: Section | undefined,
+  isOpened: (fold: string) => boolean,
 ): Map<string, Line> => {
   const lines = new Map<string, Line>();
   const rowKey = (row: number): string => {
@@ -83,9 +102,51 @@ const linesOf = (
     // position, so that no row is left out.
     return lines.has(`r${key}`) ? `r#${version}:${row}` : `r${key}`;
   };
+  const end = (hunk: FileDiff['hunks'][number]) => hunk.firstRow + hunk.rowCount;
+  /**
+   * Whether a row is a changed line of another group, or of none, in a section. An untrackable line
+   * is in no group and is never folded: it cannot be grouped, nor checked, so it stays in view.
+   */
+  const foreign = (row: number): boolean =>
+    section !== undefined &&
+    diff.rows[row]?.kind !== 'context' &&
+    diff.rows[row]?.trackable !== false &&
+    !section.owns(row);
   diff.hunks.forEach((hunk, hunkIndex) => {
+    // A section shows only the hunks with lines of its own.
+    if (section !== undefined) {
+      let own = false;
+      for (let row = hunk.firstRow; row < end(hunk) && !own; row++) {
+        own = diff.rows[row]?.kind !== 'context' && section.owns(row);
+      }
+      if (!own) {
+        return;
+      }
+    }
     lines.set(`h${rowKey(hunk.firstRow)}`, { kind: 'hunk', hunk: hunkIndex });
-    for (let row = hunk.firstRow; row < hunk.firstRow + hunk.rowCount; row++) {
+    /** The last row of a run of others' lines that was opened. */
+    let openedTo = -1;
+    for (let row = hunk.firstRow; row < end(hunk); row++) {
+      if (row > openedTo && foreign(row)) {
+        // A run of others' lines is folded to one line, by its first row, until opened.
+        let last = row;
+        while (last + 1 < end(hunk) && foreign(last + 1)) {
+          last++;
+        }
+        const fold = `f${rowKey(row)}`;
+        if (!isOpened(fold)) {
+          lines.set(fold, { kind: 'fold', first: row, last });
+          for (let folded = row; folded <= last; folded++) {
+            // Threads on folded lines stay in view, under the fold.
+            for (const comment of threadsEndingAt(folded)) {
+              lines.set(`t${comment.id}`, { kind: 'thread', comment });
+            }
+          }
+          row = last;
+          continue;
+        }
+        openedTo = last;
+      }
       lines.set(rowKey(row), { kind: 'row', row });
       for (const comment of threadsEndingAt(row)) {
         lines.set(`t${comment.id}`, { kind: 'thread', comment });
@@ -343,12 +404,37 @@ export const DiffView = (props: Props) => {
     watchRead: (element, comment) => props.watchRead(element, comment),
     onOpenLink: (url) => props.onOpenLink(url),
   };
+  /** The folds of others' lines opened by hand, by their keys (REQ-WEB-GROUP). */
+  const [opened, setOpened] = createSignal<ReadonlySet<string>>(new Set());
+  const open = (fold: string) => setOpened((before) => new Set([...before, fold]));
   const lines = createMemo(() =>
     props.diff === undefined || props.version === undefined
       ? new Map<string, Line>()
-      : linesOf(props.diff, props.version, threadsEndingAt, props.draft?.rows?.last),
+      : linesOf(
+          props.diff,
+          props.version,
+          threadsEndingAt,
+          props.draft?.rows?.last,
+          props.section,
+          (fold) => opened().has(fold),
+        ),
   );
   const keys = createMemo(() => [...lines().keys()]);
+  /**
+   * What a fold holds, e.g. `3 lines in “Core”`: by the group of its first line, and of the
+   * others when they are in other groups.
+   */
+  const foldLabel = (first: number, last: number): string => {
+    const places = new Set<string>();
+    for (let row = first; row <= last; row++) {
+      places.add(props.section?.elsewhere(row) ?? '');
+    }
+    const count = last - first + 1;
+    const lines = `${count} ${count === 1 ? 'line' : 'lines'}`;
+    return `${lines} ${[...places].join(', ')}`;
+  };
+  /** Whether a changed row is one of the section's own, or any in the whole file. */
+  const isOwn = (row: number): boolean => props.section?.owns(row) ?? true;
   /** The hunk header or the row under the pointer, by index. */
   const [hovered, setHovered] = createSignal<{ readonly hunk: number; readonly row?: number }>();
   /**
@@ -491,12 +577,14 @@ export const DiffView = (props: Props) => {
               reviewed: props.isReviewed(index()),
               untrackable: !row().trackable,
               checkable: row().checkable,
+              // Another group's line, opened from its fold: shown, but not toggled from here.
+              foreign: row().kind !== 'context' && row().trackable && !isOwn(index()),
               'block-first': blockEdges().firsts.has(index()),
               'block-last': blockEdges().lasts.has(index()),
               composing: inComposing(index()),
               flashing: inFlashed(index()),
               // A hunk's unchanged lines do not change on a click on its header.
-              pointed: row().kind !== 'context' && inPointed(index()),
+              pointed: row().kind !== 'context' && isOwn(index()) && inPointed(index()),
             }}
             onMouseEnter={() => setHovered({ hunk: hunkOf(index()), row: index() })}
             onMouseDown={(event) => {
@@ -506,7 +594,8 @@ export const DiffView = (props: Props) => {
               }
             }}
             onClick={(event) => {
-              if (isSelecting()) {
+              // Another group's line is toggled under its own group, not from here.
+              if (isSelecting() || (row().kind !== 'context' && !isOwn(index()))) {
                 return;
               }
               if (event.shiftKey) {
@@ -572,7 +661,10 @@ export const DiffView = (props: Props) => {
             <path d="M3 1.5 7.5 5 3 8.5Z" />
           </svg>
         </button>
-        <Progress progress={props.file.progress} onToggle={props.onFileToggle} />
+        <Progress
+          progress={props.section?.progress ?? props.file.progress}
+          onToggle={props.onFileToggle}
+        />
         {/* The path opens and closes the file too, as a larger target than the triangle. */}
         <span class="path" onClick={() => props.onCollapsedChange(!props.collapsed)}>
           <FilePath file={props.file} />
@@ -648,6 +740,20 @@ export const DiffView = (props: Props) => {
                               <tr class="comment">
                                 <td colSpan={4}>
                                   <Thread comment={comment()} {...actions} />
+                                </td>
+                              </tr>
+                            )}
+                          </Show>
+                        );
+                      case 'fold':
+                        return (
+                          <Show when={((it) => (it?.kind === 'fold' ? it : undefined))(line())}>
+                            {(fold) => (
+                              <tr class="fold">
+                                <td colSpan={4}>
+                                  <button type="button" onClick={() => open(key)}>
+                                    {foldLabel(fold().first, fold().last)}
+                                  </button>
                                 </td>
                               </tr>
                             )}

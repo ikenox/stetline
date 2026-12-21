@@ -743,6 +743,125 @@ describe('Web UI', { timeout: 30_000 }, () => {
     await expect.poll(() => page.getByLabel('Base').textContent()).toBe('HEAD~1');
   });
 
+  test('REQ-WEB-GROUP: shows the files under the groups the agent posted, with their summaries, and the lines in no group', async () => {
+    await server.group([
+      { title: 'Core', summary: 'Why **this**', items: ['a.ts:2'] },
+      { title: 'Follow', summary: 'What follows', items: ['b.ts'] },
+    ]);
+    const nav = page.locator('nav.files.grouped');
+    await nav.waitFor();
+    await expect(nav.locator('.group-title').allTextContents()).resolves.toEqual([
+      'Core',
+      'Follow',
+    ]);
+    await expect(nav.locator('.path').allTextContents()).resolves.toEqual(['a.ts', 'b.ts']);
+    await expect(page.locator('.group-header h2').allTextContents()).resolves.toEqual([
+      'Core',
+      'Follow',
+    ]);
+    await expect(page.locator('.group-header strong').textContent()).resolves.toBe('this');
+    // A group chosen in the file list comes to the top of the view, below the toolbar.
+    await nav.getByRole('button', { name: 'Follow' }).click();
+    await expect
+      .poll(() =>
+        page
+          .locator('.group-header', { hasText: 'Follow' })
+          .evaluate((element) =>
+            Math.round(
+              element.getBoundingClientRect().top -
+                (document.querySelector('.toolbar')?.getBoundingClientRect().bottom ?? 0),
+            ),
+          ),
+      )
+      .toBe(0);
+    // The file list shows that group as the place being read, not the last file before it.
+    await nav.locator('.group-title.active', { hasText: 'Follow' }).waitFor();
+    await expect(nav.locator('.file.active').count()).resolves.toBe(0);
+    // A line written since is in no group: under the group, it is folded away, and its file is
+    // shown again under the lines in no group.
+    repo.write({ 'a.ts': ['a1', 'A2', 'new', ...lines('a', 10).slice(2)] });
+    const core = page.locator('.file-section[id$="-g0"]');
+    await core.locator('tr.fold', { hasText: '1 line in no group' }).waitFor();
+    await expect(core.locator('tr.add', { hasText: 'new' }).count()).resolves.toBe(0);
+    await page.locator('.file-section[id$="-u"]').locator('tr.add', { hasText: 'new' }).waitFor();
+    // A click under the group toggles the group's lines only, never the folded one: the part
+    // under the group is then all reviewed, and collapses.
+    await core.locator('tr.add', { hasText: 'A2' }).click();
+    await core.locator('table').waitFor({ state: 'detached' });
+    const ungrouped = page.locator('.file-section[id$="-u"]').locator('tr.add', { hasText: 'new' });
+    await expect(ungrouped.getAttribute('class')).resolves.not.toContain('reviewed');
+    // Opened in place, the folded line is shown, but not toggled from here.
+    await core.getByRole('button', { name: 'Expand file' }).click();
+    await core.locator('tr.fold button').click();
+    await core.locator('tr.foreign', { hasText: 'new' }).click();
+    await expect(ungrouped.getAttribute('class')).resolves.not.toContain('reviewed');
+  });
+
+  test("REQ-WEB-GROUP: under a group, a hunk header and the pie toggle only the group's lines, also of a generated file not shown", async () => {
+    repo.write({
+      '.gitattributes': ['gen.ts linguist-generated'],
+      'gen.ts': ['g1', 'g2'],
+      'a.ts': ['a1', 'A2', 'X3', ...lines('a', 10).slice(3)],
+    });
+    await row('add', 'X3').waitFor();
+    await server.group([
+      { title: 'Core', summary: '', items: ['a.ts:2'] },
+      { title: 'Next', summary: '', items: ['a.ts:3'] },
+      { title: 'Generated', summary: '', items: ['gen.ts', '.gitattributes', 'b.ts'] },
+    ]);
+    const core = page.locator('.file-section[id$="-g0"]');
+    await core.locator('tr.hunk').waitFor();
+    // The hunk holds both groups' lines; its header toggles Core's only.
+    await core.locator('tr.hunk').click();
+    await core.locator('table').waitFor({ state: 'detached' });
+    const next = page.locator('.file-section[id$="-g1"]');
+    await expect(next.locator('tr.add.reviewed', { hasText: 'X3' }).count()).resolves.toBe(0);
+    // The pie of a generated file, whose diff is not shown, marks its lines under the group.
+    const generated = page
+      .locator('.file-section')
+      .filter({ has: page.locator('.file-header .path', { hasText: /^gen\.ts$/ }) });
+    await generated.locator('.file-header [role=checkbox]').click();
+    await expect
+      .poll(() => generated.locator('.file-header [role=checkbox]').getAttribute('aria-checked'))
+      .toBe('true');
+  });
+
+  test('REQ-WEB-GROUP-VIEW: switches between the groups and the files, keeping the choice', async () => {
+    await server.group([{ title: 'Core', summary: '', items: ['b.ts', 'a.ts'] }]);
+    const grouped = page.locator('nav.files.grouped');
+    await grouped.waitFor();
+    await expect(grouped.locator('.path').allTextContents()).resolves.toEqual(['b.ts', 'a.ts']);
+    await page.getByRole('button', { name: 'Files', exact: true }).click();
+    await grouped.waitFor({ state: 'detached' });
+    await expect(page.locator('.file-header .path').allTextContents()).resolves.toEqual([
+      'a.ts',
+      'b.ts',
+    ]);
+    await page.reload();
+    await row('add', 'A2').waitFor();
+    await expect(grouped.count()).resolves.toBe(0);
+    await page.getByRole('button', { name: 'Groups', exact: true }).click();
+    await grouped.waitFor();
+    await expect(page.locator('.file-header .path').allTextContents()).resolves.toEqual([
+      'b.ts',
+      'a.ts',
+    ]);
+  });
+
+  test('REQ-WEB-GROUP-REQUEST: asks the agent to group the changes, and to post the grouping again, showing how many lines are in no group', async () => {
+    await page.getByRole('button', { name: 'Group changes' }).click();
+    await expect
+      .poll(() => sent().map((item) => item.text))
+      .toEqual([expect.stringMatching(/^The reviewer asks you to group the changes/)]);
+    await server.group([{ title: 'Core', summary: '', items: ['a.ts'] }]);
+    const regroup = page.getByRole('button', { name: /^Regroup/ });
+    await expect.poll(() => regroup.locator('.count').textContent()).toBe('1');
+    await regroup.click();
+    await expect
+      .poll(() => sent().map((item) => item.text))
+      .toEqual([expect.stringContaining('- b.ts:1')]);
+  });
+
   test.todo('REQ-WEB-LAYOUT: switches between unified and split layouts');
   const commentOn = (locator: Locator) =>
     locator.getByRole('button', { name: 'Comment on this line' });

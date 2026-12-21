@@ -147,6 +147,39 @@ export type PullRequest = {
   readonly state: 'open' | 'closed' | 'merged';
 };
 
+/** Reviewed and total trackable changed lines. */
+export type LineProgress = { readonly reviewed: number; readonly total: number };
+
+/** A file's lines in a group, and their progress. */
+export type GroupFile = { readonly file: number; readonly progress: LineProgress };
+
+/** A group of changes the agent posted (REQ-WEB-GROUP): the files it has lines in. */
+export type Group = {
+  readonly title: string;
+  /** Markdown. */
+  readonly summary: string;
+  /** The files it has lines in now, in the agent's order. */
+  readonly files: readonly GroupFile[];
+};
+
+/** Rows `first ..= last` of a file, all changed lines of one group (its index), or of none (`null`). */
+export type GroupRun = {
+  readonly first: number;
+  readonly last: number;
+  readonly group: number | null;
+};
+
+/** The agent's grouping of the changes, as it falls on the diff shown (REQ-APP-GROUP-TRACK). */
+export type Grouping = {
+  readonly groups: readonly Group[];
+  /** The files with changed lines no group holds, with the progress of those lines. */
+  readonly ungrouped: readonly GroupFile[];
+  /** How many trackable changed lines no group holds: those the agent can still group. */
+  readonly ungroupedLines: number;
+  /** For each file of the review, by index, the runs of its changed rows by group. */
+  readonly runs: readonly (readonly GroupRun[])[];
+};
+
 /**
  * The review of the target, without any file's rows: what the file list, the comments and the
  * notices show. Rows are loaded per file with `review.file`.
@@ -158,6 +191,8 @@ export type Review = {
   readonly label: string;
   readonly files: readonly FileSummary[];
   readonly comments: readonly Comment[];
+  /** The agent's grouping of the changes (REQ-WEB-GROUP), or null when it posted none. */
+  readonly grouping: Grouping | null;
   /** Why lines cannot be tracked, and broken invariants. */
   readonly errors: readonly string[];
 };
@@ -299,6 +334,13 @@ export const contract = {
         }),
       )
       .output(review),
+  },
+  grouping: {
+    /**
+     * Asks the agent to group the changes, or to post its grouping again with the lines no group
+     * holds (REQ-WEB-GROUP-REQUEST).
+     */
+    request: onReview.output(review),
   },
   browser: {
     /**
