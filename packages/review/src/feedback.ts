@@ -1,6 +1,6 @@
 import type { Comment, Reply } from './comments';
 import type { Grouping, UngroupedRun } from './grouping';
-import { formatRun } from './grouping';
+import { listRuns } from './grouping';
 
 // The messages sent to the agent session for a comment and for the reviewer's reply to it
 // (REQ-APP-COMMENT-FORMAT): as little as Claude's own diff comments carry, the file, the lines,
@@ -111,9 +111,6 @@ export const formatReply = (comment: Comment, reply: Reply, place?: Elsewhere): 
     reply.body,
   ].join('\n');
 
-/** The most ungrouped runs a request names; the rest are counted. */
-const MAX_RUNS = 50;
-
 /**
  * Formats the reviewer's request to group the changes (REQ-APP-GROUP-REQUEST): where the target
  * is when it is not the session's working tree, and, when a grouping was posted, the changed lines
@@ -131,12 +128,5 @@ export const formatGroupRequest = (
   if (grouping === null || ungrouped.length === 0) {
     return ask;
   }
-  const shown = ungrouped.slice(0, MAX_RUNS).map((run) => `- ${formatRun(run)}`);
-  const more = ungrouped.length - shown.length;
-  return [
-    ask,
-    'These changed lines are in no group now:',
-    ...shown,
-    ...(more > 0 ? [`- and ${more} more`] : []),
-  ].join('\n');
+  return [ask, 'These changed lines are in no group now:', ...listRuns(ungrouped)].join('\n');
 };

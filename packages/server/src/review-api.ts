@@ -141,9 +141,14 @@ const rowChanges = (
   return changes;
 };
 
-/** The index of the file at `path`, on either side, or -1. */
-const fileAt = (files: readonly DisplayedFile[], path: string): number =>
-  files.findIndex((file) => file.path === path || file.oldPath === path || file.newPath === path);
+/**
+ * The index of the file at `path`, or -1: the file that has it as its path now, or else the one
+ * that had it before a move. A path can be both, when one file moved away and another moved in.
+ */
+const fileAt = (files: readonly DisplayedFile[], path: string): number => {
+  const now = files.findIndex((file) => file.path === path || file.newPath === path);
+  return now !== -1 ? now : files.findIndex((file) => file.oldPath === path);
+};
 
 const toComment = (comment: CommentView, files: readonly DisplayedFile[]): Comment => {
   const { location } = comment;
@@ -204,9 +209,10 @@ const toGrouping = (session: ReviewSession): Grouping | null => {
         return;
       }
       if (group === null) {
-        ungroupedLines++;
+        // An untrackable line cannot be grouped, so it is not counted as one left out.
         const key = file.rows[row]?.key ?? null;
         if (key !== null) {
+          ungroupedLines++;
           progress = {
             reviewed: progress.reviewed + (reviewed.has(key) ? 1 : 0),
             total: progress.total + 1,
@@ -451,9 +457,12 @@ export const createReviewApi = (
    * names. Returns the runs of changed lines no group holds.
    */
   const group = async (groups: readonly GroupInput[]): Promise<readonly UngroupedRun[]> => {
-    const ungrouped = await serially(async () => (await loaded()).group(groups));
-    changes.publish('review', { kind: 'loaded' });
-    return ungrouped;
+    try {
+      return await serially(async () => (await loaded()).group(groups));
+    } finally {
+      // Posting loads the target again, whether the grouping is taken or not.
+      changes.publish('review', { kind: 'loaded' });
+    }
   };
 
   const router = os.router({

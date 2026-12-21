@@ -114,8 +114,30 @@ const isReply = (value: unknown): value is Reply =>
   'at' in value &&
   typeof value.at === 'number';
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null;
+
+/**
+ * Whether a stored grouping has the shape this version reads; one of another shape (e.g. of an
+ * earlier development version) is not read, so that it cannot keep the review from opening.
+ */
 const isGrouping = (value: unknown): value is Grouping =>
-  typeof value === 'object' && value !== null && 'groups' in value && Array.isArray(value.groups);
+  isRecord(value) &&
+  Array.isArray(value['groups']) &&
+  value['groups'].every(
+    (group) =>
+      isRecord(group) &&
+      typeof group['title'] === 'string' &&
+      typeof group['summary'] === 'string' &&
+      Array.isArray(group['items']) &&
+      group['items'].every(
+        (item) =>
+          isRecord(item) &&
+          typeof item['path'] === 'string' &&
+          Array.isArray(item['keys']) &&
+          item['keys'].every((key) => typeof key === 'string'),
+      ),
+  );
 
 const toSnapshot = (row: Record<string, unknown>): SnapshotRecord => ({
   seq: Number(row['seq']),

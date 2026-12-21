@@ -177,6 +177,8 @@ export class ReviewSession {
    * holds (REQ-APP-GROUP-REQUEST).
    */
   async requestGrouping(): Promise<void> {
+    // The lines it names are read as the agent will read them: from the files as they are now.
+    await this.refresh();
     await this.#deps.feedback.send(
       formatGroupRequest(this.#grouping, this.ungrouped, this.#elsewhere),
     );

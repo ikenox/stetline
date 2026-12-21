@@ -797,6 +797,35 @@ describe('Web UI', { timeout: 30_000 }, () => {
     await expect(ungrouped.getAttribute('class')).resolves.not.toContain('reviewed');
   });
 
+  test("REQ-WEB-GROUP: under a group, a hunk header and the pie toggle only the group's lines, also of a generated file not shown", async () => {
+    repo.write({
+      '.gitattributes': ['gen.ts linguist-generated'],
+      'gen.ts': ['g1', 'g2'],
+      'a.ts': ['a1', 'A2', 'X3', ...lines('a', 10).slice(3)],
+    });
+    await row('add', 'X3').waitFor();
+    await server.group([
+      { title: 'Core', summary: '', items: ['a.ts:2'] },
+      { title: 'Next', summary: '', items: ['a.ts:3'] },
+      { title: 'Generated', summary: '', items: ['gen.ts', '.gitattributes', 'b.ts'] },
+    ]);
+    const core = page.locator('.file-section[id$="-g0"]');
+    await core.locator('tr.hunk').waitFor();
+    // The hunk holds both groups' lines; its header toggles Core's only.
+    await core.locator('tr.hunk').click();
+    await core.locator('table').waitFor({ state: 'detached' });
+    const next = page.locator('.file-section[id$="-g1"]');
+    await expect(next.locator('tr.add.reviewed', { hasText: 'X3' }).count()).resolves.toBe(0);
+    // The pie of a generated file, whose diff is not shown, marks its lines under the group.
+    const generated = page
+      .locator('.file-section')
+      .filter({ has: page.locator('.file-header .path', { hasText: /^gen\.ts$/ }) });
+    await generated.locator('.file-header [role=checkbox]').click();
+    await expect
+      .poll(() => generated.locator('.file-header [role=checkbox]').getAttribute('aria-checked'))
+      .toBe('true');
+  });
+
   test('REQ-WEB-GROUP-VIEW: switches between the groups and the files, keeping the choice', async () => {
     await server.group([{ title: 'Core', summary: '', items: ['b.ts', 'a.ts'] }]);
     const grouped = page.locator('nav.files.grouped');
@@ -819,13 +848,15 @@ describe('Web UI', { timeout: 30_000 }, () => {
     ]);
   });
 
-  test('REQ-WEB-GROUP-REQUEST: asks the agent to group the changes, and to post the grouping again', async () => {
+  test('REQ-WEB-GROUP-REQUEST: asks the agent to group the changes, and to post the grouping again, showing how many lines are in no group', async () => {
     await page.getByRole('button', { name: 'Group changes' }).click();
     await expect
       .poll(() => sent().map((item) => item.text))
       .toEqual([expect.stringMatching(/^The reviewer asks you to group the changes/)]);
     await server.group([{ title: 'Core', summary: '', items: ['a.ts'] }]);
-    await page.getByRole('button', { name: /^Regroup/ }).click();
+    const regroup = page.getByRole('button', { name: /^Regroup/ });
+    await expect.poll(() => regroup.locator('.count').textContent()).toBe('1');
+    await regroup.click();
     await expect
       .poll(() => sent().map((item) => item.text))
       .toEqual([expect.stringContaining('- b.ts:1')]);

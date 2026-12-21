@@ -23,7 +23,7 @@ export { FeedbackLog } from './feedback-log';
 export type { Feedback, FeedbackRead } from './feedback-log';
 export type { PullRequest, PullRequests, TargetSpec } from '@kaiko/application';
 export type { GroupInput, UngroupedRun } from '@kaiko/review';
-export { formatRun } from '@kaiko/review';
+export { listRuns } from '@kaiko/review';
 
 export type KaikoServer = {
   /** The Web UI's URL, including the per-launch token. */

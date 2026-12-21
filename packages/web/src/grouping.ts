@@ -2,8 +2,8 @@ import type { Group, Grouping } from '@kaiko/api';
 
 /**
  * Where a part of a file is shown in the grouped view (REQ-WEB-GROUP): under a group, by its
- * number; under the lines in no group (`null`); or whole, among the files without changed lines
- * (`rest`).
+ * number; under the lines in no group (`null`); or whole, among the other files (`rest`): those
+ * without changed lines to group, such as a binary change, a change of mode only or a move.
  */
 export type Place = number | null | 'rest';
 
@@ -18,9 +18,9 @@ export const placeKey = (place: Place): string =>
  *
  * - `g:<group>`: the header of a group, by its number;
  * - `f:<file>:<place>`: the part of a file shown under a group (its lines of that group), under
- *   the lines in no group, or whole among the files without changed lines;
+ *   the lines in no group, or whole among the other files;
  * - `u`: the header of the changed lines in no group;
- * - `r`: the header of the files without changed lines.
+ * - `r`: the header of the other files.
  */
 export type GroupedEntry =
   | { readonly kind: 'group'; readonly group: Group; readonly index: number }
@@ -31,7 +31,7 @@ export type GroupedEntry =
 /**
  * The entries of the grouped view, by key, in the order they are shown: each group followed by
  * the files it has lines in, in the agent's order; then the files with lines in no group; then
- * the files without changed lines. A file with lines in several places is shown in each.
+ * the other files. A file with lines in several places is shown in each.
  */
 export const groupedEntries = (
   grouping: Grouping,

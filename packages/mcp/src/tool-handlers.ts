@@ -1,5 +1,5 @@
 import type { KaikoServer, TargetSpec } from '@kaiko/server';
-import { formatRun } from '@kaiko/server';
+import { listRuns } from '@kaiko/server';
 import type { McpServer, RegisteredTool } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { resolve } from 'node:path';
 
@@ -114,10 +114,7 @@ export const registerTools = (mcp: McpServer, session: ToolSession): RegisteredT
       const text =
         ungrouped.length === 0
           ? 'Grouped. Every changed line is in a group.'
-          : [
-              'Grouped. These changed lines are in no group:',
-              ...ungrouped.map((run) => `- ${formatRun(run)}`),
-            ].join('\n');
+          : ['Grouped. These changed lines are in no group:', ...listRuns(ungrouped)].join('\n');
       return { content: [{ type: 'text', text }] };
     } catch (error) {
       // By name, as the error's class comes from code that may have been loaded again since.

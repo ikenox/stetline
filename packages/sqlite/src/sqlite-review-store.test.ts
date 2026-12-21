@@ -1,4 +1,8 @@
 import type { Comment } from '@kaiko/review';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 
 import { SqliteReviewStore } from './sqlite-review-store';
@@ -184,6 +188,21 @@ describe('groupings', () => {
     await store.saveGrouping('w2', grouping('other'), 2);
     expect(await store.grouping('w1')).toEqual(grouping('second'));
     expect(await store.grouping('w2')).toEqual(grouping('other'));
+  });
+
+  test('reads a stored grouping of another shape as none', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'kaiko-store-'));
+    const path = join(dir, 'kaiko.db');
+    const onFile = SqliteReviewStore.open(path);
+    // As an earlier development version stored it: groups of groups.
+    const other = new DatabaseSync(path);
+    other
+      .prepare('INSERT INTO workspace_groupings (workspace, grouping, last_used) VALUES (?, ?, ?)')
+      .run('w', JSON.stringify({ groups: [{ title: 't', summary: '', groups: [] }] }), 1);
+    other.close();
+    expect(await onFile.grouping('w')).toBeNull();
+    onFile.close();
+    rmSync(dir, { recursive: true, force: true });
   });
 
   test('prunes a grouping by its last use', async () => {

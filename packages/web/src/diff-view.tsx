@@ -103,9 +103,15 @@ const linesOf = (
     return lines.has(`r${key}`) ? `r#${version}:${row}` : `r${key}`;
   };
   const end = (hunk: FileDiff['hunks'][number]) => hunk.firstRow + hunk.rowCount;
-  /** Whether a row is a changed line of another group, or of none, in a section. */
+  /**
+   * Whether a row is a changed line of another group, or of none, in a section. An untrackable line
+   * is in no group and is never folded: it cannot be grouped, nor checked, so it stays in view.
+   */
   const foreign = (row: number): boolean =>
-    section !== undefined && diff.rows[row]?.kind !== 'context' && !section.owns(row);
+    section !== undefined &&
+    diff.rows[row]?.kind !== 'context' &&
+    diff.rows[row]?.trackable !== false &&
+    !section.owns(row);
   diff.hunks.forEach((hunk, hunkIndex) => {
     // A section shows only the hunks with lines of its own.
     if (section !== undefined) {
@@ -572,7 +578,7 @@ export const DiffView = (props: Props) => {
               untrackable: !row().trackable,
               checkable: row().checkable,
               // Another group's line, opened from its fold: shown, but not toggled from here.
-              foreign: row().kind !== 'context' && !isOwn(index()),
+              foreign: row().kind !== 'context' && row().trackable && !isOwn(index()),
               'block-first': blockEdges().firsts.has(index()),
               'block-last': blockEdges().lasts.has(index()),
               composing: inComposing(index()),

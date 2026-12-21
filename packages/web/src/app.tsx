@@ -991,18 +991,24 @@ export const App = () => {
    * Marks every change line of a file (of its part, in the grouped view) reviewed, or clears them
    * all when all are.
    */
-  const toggleFile = (key: string, place: Place | undefined) => {
+  const toggleFile = async (key: string, place: Place | undefined) => {
     const summary = summaryOf(key);
     const section = sectionOf(key, place);
     if (summary === undefined || summary.rowCount === 0) {
       return;
     }
-    if (section !== undefined && diffs[key]?.version !== summary.version) {
-      // Which rows are the part's own is known once its rows are loaded.
-      return;
-    }
     const reviewedNow = !isPartDone(key, place);
-    void markRows(key, summary.version, 0, summary.rowCount - 1, reviewedNow, section);
+    if (section !== undefined && diffs[key]?.version !== summary.version) {
+      // Which rows are the part's own is known from its rows: read them first, as for a part
+      // not yet near the view, or a generated file whose diff is not shown.
+      const result = await api.review.file({ version: summary.version });
+      if (!result.isSuccess) {
+        fail(result);
+        return;
+      }
+      putDiff(key, summary.version, result.data);
+    }
+    await markRows(key, summary.version, 0, summary.rowCount - 1, reviewedNow, section);
   };
 
   /** Clears rows whose change lines are all reviewed, and marks every change line otherwise. */
@@ -1143,7 +1149,7 @@ export const App = () => {
               onCollapsedChange={(collapsed) =>
                 setChosen(id, { collapsed, done: isPartDone(key, place) })
               }
-              onFileToggle={() => toggleFile(key, place)}
+              onFileToggle={() => void toggleFile(key, place)}
               onRowClick={(row) => clickRow(key, row, section())}
               onHunkToggle={(hunk) => toggleHunk(key, hunk, section())}
               comments={commentsOf(key, grouping() === null ? undefined : place)}
@@ -1424,7 +1430,7 @@ export const App = () => {
                           return (
                             <section class="group-header">
                               <h2>
-                                <span>Files without changed lines</span>
+                                <span>Other files</span>
                               </h2>
                             </section>
                           );

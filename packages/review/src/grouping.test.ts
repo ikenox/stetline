@@ -4,6 +4,7 @@ import { describe, expect, test } from 'vitest';
 import type { GroupInput } from './grouping';
 import {
   formatRun,
+  listRuns,
   groupOfKeys,
   GroupingError,
   groupProgress,
@@ -82,6 +83,29 @@ describe('resolveGrouping', () => {
   test('REQ-APP-GROUP-RESOLVE: a range takes the removed lines inside it and right before it', () => {
     const grouping = resolveGrouping([leaf('All', ['src/a.ts:2'])], files);
     expect(grouping.groups[0]?.items).toEqual([{ path: 'src/a.ts', keys: ['d2', 'a2'] }]);
+  });
+
+  test('REQ-APP-GROUP-RESOLVE: a range that ends the file takes the removed lines after it', () => {
+    const tail = makeFile('t.ts', [
+      row('context', 'c1', 1, 1),
+      row('add', 'a2', null, 2),
+      row('context', 'c3', 2, 3),
+      row('del', 'd3', 3, null),
+      row('del', 'd4', 4, null),
+    ]);
+    const grouping = resolveGrouping([leaf('Tail', ['t.ts:1-3'])], [tail]);
+    expect(grouping.groups[0]?.items).toEqual([{ path: 't.ts', keys: ['a2', 'd3', 'd4'] }]);
+  });
+
+  test('REQ-APP-GROUP-RESOLVE: a path is the file that has it now before the one that had it', () => {
+    const movedAway = { ...makeFile('a.ts', [row('add', 'x', null, 1)]), oldPath: 'b.ts' };
+    const movedIn = { ...makeFile('b.ts', [row('add', 'y', null, 1)]), oldPath: 'c.ts' };
+    const grouping = resolveGrouping([leaf('B', ['b.ts:1'])], [movedAway, movedIn]);
+    expect(grouping.groups[0]?.items).toEqual([{ path: 'b.ts', keys: ['y'] }]);
+  });
+
+  test('REQ-APP-GROUP-RESOLVE: an item whose changed lines are all untrackable is refused', () => {
+    expect(() => resolveGrouping([leaf('B', ['src/b.ts:2'])], files)).toThrow('cannot be tracked');
   });
 
   test('REQ-APP-GROUP-RESOLVE: a path with a colon is a path when the diff has it', () => {
@@ -164,12 +188,27 @@ describe('groupProgress', () => {
 });
 
 describe('ungroupedRuns', () => {
-  test('REQ-APP-GROUP-RESOLVE: lists the runs of changed lines no group holds', () => {
+  test('REQ-APP-GROUP-RESOLVE: lists the runs of trackable changed lines no group holds', () => {
     const grouping = resolveGrouping([leaf('Core', ['src/a.ts:2'])], files);
     expect(ungroupedRuns(grouping, files).map(formatRun)).toEqual([
       'src/a.ts:4-5',
-      'src/b.ts:1-2 (1 untrackable)',
+      // The untrackable line of b.ts is left out: it cannot be grouped.
+      'src/b.ts:1',
       'src/gone.ts (removed old lines 1)',
+    ]);
+  });
+
+  test('REQ-APP-GROUP-REQUEST: names a run that only removes lines by the line a range takes it with', () => {
+    const middle = makeFile('m.ts', [
+      row('context', 'c1', 1, 1),
+      row('del', 'd2', 2, null),
+      row('del', 'd3', 3, null),
+      row('context', 'c4', 4, 2),
+      row('del', 'd5', 5, null),
+    ]);
+    expect(ungroupedRuns(null, [middle]).map(formatRun)).toEqual([
+      'm.ts:2 (removed old lines 2-3, shown before line 2)',
+      'm.ts:2 (removed old lines 5, shown after line 2, the last)',
     ]);
   });
 
@@ -177,5 +216,20 @@ describe('ungroupedRuns', () => {
     expect(ungroupedRuns(null, [gone]).map(formatRun)).toEqual([
       'src/gone.ts (removed old lines 1)',
     ]);
+  });
+});
+
+describe('listRuns', () => {
+  test('lists at most 50 runs and counts the rest', () => {
+    const runs = Array.from({ length: 52 }, (_, index) => ({
+      path: 'a.ts',
+      newLines: [index + 1, index + 1] as const,
+      oldLines: null,
+      shown: null,
+    }));
+    const listed = listRuns(runs);
+    expect(listed).toHaveLength(51);
+    expect(listed.at(-2)).toBe('- a.ts:50');
+    expect(listed.at(-1)).toBe('- and 2 more');
   });
 });

@@ -174,7 +174,7 @@ export type Grouping = {
   readonly groups: readonly Group[];
   /** The files with changed lines no group holds, with the progress of those lines. */
   readonly ungrouped: readonly GroupFile[];
-  /** How many changed lines no group holds, untrackable ones included. */
+  /** How many trackable changed lines no group holds: those the agent can still group. */
   readonly ungroupedLines: number;
   /** For each file of the review, by index, the runs of its changed rows by group. */
   readonly runs: readonly (readonly GroupRun[])[];

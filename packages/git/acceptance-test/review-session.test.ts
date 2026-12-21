@@ -1069,6 +1069,19 @@ describe('groups of changes', () => {
     expect((await open()).grouping).toBeNull();
   });
 
+  test('REQ-APP-GROUP: posting a grouping, again or refused, leaves the checked state and the progress as they are', async () => {
+    env.repo.commit('add', { 'a.ts': [...lines('a', 10), 'n1', 'n2'] });
+    const session = await open();
+    await click(session, 'a.ts', 'add', 'n1');
+    const before = { reviewed: [...session.reviewed], progress: session.progress(0) };
+    await session.group(two);
+    await session.group([{ title: 'Top', summary: '', items: ['a.ts:11'] }]);
+    await expect(session.group([{ title: 'X', summary: '', items: ['b.ts'] }])).rejects.toThrow();
+    const reopened = await open();
+    expect([...reopened.reviewed]).toEqual(before.reviewed);
+    expect(reopened.progress(0)).toEqual(before.progress);
+  });
+
   test('REQ-APP-GROUP-RESOLVE: line numbers name the lines as they are when posted, edits not yet shown included', async () => {
     env.repo.commit('add', { 'a.ts': [...lines('a', 10), 'n1', 'n2'] });
     const session = await open();
@@ -1097,9 +1110,7 @@ describe('groups of changes', () => {
     env.repo.commit('add', { 'a.ts': [...lines('a', 10), 'n1', 'n2'] });
     const session = await open();
     const ungrouped = await session.group([{ title: 'Top', summary: '', items: ['a.ts:11'] }]);
-    expect(ungrouped).toEqual([
-      { path: 'a.ts', newLines: [12, 12], oldLines: null, untrackable: 0 },
-    ]);
+    expect(ungrouped).toEqual([{ path: 'a.ts', newLines: [12, 12], oldLines: null, shown: null }]);
   });
 
   test('REQ-APP-GROUP-TRACK: lines stay in their group through commits, edits elsewhere and renames', async () => {

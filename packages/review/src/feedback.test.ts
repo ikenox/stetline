@@ -137,7 +137,7 @@ describe('formatGroupRequest', () => {
     path: 'a.ts',
     newLines: [line, line] as const,
     oldLines: null,
-    untrackable: 0,
+    shown: null,
   });
 
   test('REQ-APP-GROUP-REQUEST: asks for a grouping, naming where the target is when elsewhere', () => {
