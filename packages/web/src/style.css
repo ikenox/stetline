@@ -1561,40 +1561,51 @@ tr.flashing td,
   font-size: 11px;
   font-variant-numeric: tabular-nums;
 }
+.files.grouped .group + .group {
+  margin-top: 6px;
+  border-top: 1px solid var(--border);
+}
+/* The pie on the title's first line, and the lines of a long title under one another. */
 .files.grouped .group-title {
   display: flex;
-  align-items: center;
+  align-items: baseline;
   gap: 8px;
-  padding: 6px 12px 2px;
+  padding: 10px 12px 4px;
   font-weight: 600;
 }
-.files.grouped .group-children {
-  padding-left: 12px;
+.files.grouped .group-children .file {
+  padding-left: 24px;
 }
 .files.grouped .ungrouped .group-title {
   color: var(--warning);
 }
+/* A group's header in the diff: set off from the file before it, with the room of a file's header
+   on either side. */
 .group-header {
-  margin: 24px 0 8px;
-  padding: 0 4px;
+  padding: 20px 12px 12px;
+  border-top: 1px solid var(--border);
+}
+.group-header:first-child {
+  border-top: none;
 }
 .group-header h2 {
   display: flex;
-  align-items: center;
+  align-items: baseline;
   gap: 8px;
-  margin: 0 0 6px;
+  margin: 0;
   font-size: 16px;
 }
 .group-header.ungrouped h2 {
   color: var(--warning);
 }
 .group-header .markdown {
+  margin-top: 8px;
   color: var(--fg);
   font-size: 14px;
 }
 .group-elsewhere {
   display: block;
-  margin: 4px 0 12px;
+  margin: 4px 12px 12px;
   padding: 4px 8px;
   border: 1px dashed var(--border);
   border-radius: 6px;
