@@ -27,12 +27,14 @@ import { api } from './api';
 import type { RowRange } from './block';
 import { blockAt } from './block';
 import { CommentsPanel, isInDiff, openInList } from './comments-panel';
+import type { Section } from './diff-view';
 import { DiffView, FilePath, Generated, isDone, LineStat, Progress } from './diff-view';
 import type { Draft } from './draft';
 import { draftOn, fileKey, placeDraft } from './draft';
 import { createFileTreeLayout } from './file-tree-layout';
 import type { GroupedEntry } from './grouping';
-import { groupedEntries, rowGroups } from './grouping';
+import type { Place } from './grouping';
+import { groupedEntries, ownRuns, placeKey, rowGroups } from './grouping';
 import type { ThreadActions } from './thread';
 import { Body, flashReplies, jumpToThread, pendingCount, Unresolved } from './thread';
 import { createNotifications, Toasts } from './toasts';
@@ -201,6 +203,19 @@ const Footer = (props: {
   );
 };
 
+/** Separates a file's key from its place in the key of a part of it. */
+const PART_SEPARATOR = '\u0000';
+
+/**
+ * The key of a part of a file as shown: the file's key in the file view, and with its place in
+ * the grouped view, where a file is shown under each group it has lines in.
+ */
+const partId = (key: string, place: Place | undefined): string =>
+  place === undefined ? key : `${key}${PART_SEPARATOR}${placeKey(place)}`;
+
+/** The file's key of a part's key (`partId`), also of an entry key of a file. */
+const fileOfPart = (id: string): string => id.split(PART_SEPARATOR)[0] ?? id;
+
 /** How the diff is read while a grouping exists (REQ-WEB-GROUP-VIEW). */
 type View = 'groups' | 'files';
 const VIEW_KEY = 'kaiko.view';
@@ -263,14 +278,16 @@ const GroupHeader = (props: {
 const GroupNav = (props: {
   readonly grouping: Grouping;
   readonly files: readonly FileSummary[];
-  readonly current: number;
+  /** Whether a file's part in a place is the one at the top of the view. */
+  readonly isCurrent: (file: number, place: Place) => boolean;
   /** The group whose header is at the top of the view; undefined when a file is. */
   readonly currentGroup: number | null | undefined;
-  readonly onGo: (file: number) => void;
+  readonly onGo: (file: number, place: Place) => void;
 }) => {
   const FileButton = (file: {
     readonly file: number;
     readonly progress: FileSummary['progress'];
+    readonly place: Place;
   }) => (
     <Show when={props.files[file.file]}>
       {(summary) => (
@@ -278,10 +295,10 @@ const GroupNav = (props: {
           type="button"
           classList={{
             file: true,
-            active: file.file === props.current,
+            active: props.isCurrent(file.file, file.place),
             done: file.progress.total > 0 && file.progress.reviewed === file.progress.total,
           }}
-          onClick={() => props.onGo(file.file)}
+          onClick={() => props.onGo(file.file, file.place)}
         >
           <Progress progress={file.progress} />
           <span class="path">
@@ -302,7 +319,7 @@ const GroupNav = (props: {
         <span>{item.group.title}</span>
       </button>
       <div class="group-children">
-        <For each={item.group.files}>{(file) => <FileButton {...file} />}</For>
+        <For each={item.group.files}>{(file) => <FileButton {...file} place={item.index} />}</For>
       </div>
     </div>
   );
@@ -321,7 +338,9 @@ const GroupNav = (props: {
             <span>{`In no group (${props.grouping.ungroupedLines} lines)`}</span>
           </button>
           <div class="group-children">
-            <For each={props.grouping.ungrouped}>{(file) => <FileButton {...file} />}</For>
+            <For each={props.grouping.ungrouped}>
+              {(file) => <FileButton {...file} place={null} />}
+            </For>
           </div>
         </div>
       </Show>
@@ -383,9 +402,13 @@ export const App = () => {
    * in no group), highlighted in the file list in place of a file; undefined when a file is.
    */
   const [currentGroup, setCurrentGroup] = createSignal<number | null | undefined>();
+  /** The part of a file at the top of the view (`partId`), highlighted in the grouped file list. */
+  const [currentPart, setCurrentPart] = createSignal<string>();
   /** The comment being written, not sent yet (REQ-WEB-COMMENT). */
   const [draft, setDraft] = createSignal<Draft>();
   const [draftSending, setDraftSending] = createSignal(false);
+  /** The part of a file the comment being written was started in (`partId`), shown only there. */
+  const [draftPart, setDraftPart] = createSignal<string>();
 
   /** The files by `fileKey`, in the order of the review, and the index of each. */
   const keys = createMemo(() => (review()?.files ?? []).map(fileKey), [], {
@@ -419,7 +442,7 @@ export const App = () => {
     }
     return new Map(
       [...groupedEntries(shown, keys().length)].map(([key, entry]) => [
-        entry.kind === 'file' ? `f:${keys()[entry.file] ?? key}` : key,
+        entry.kind === 'file' ? partId(keys()[entry.file] ?? key, entry.place) : key,
         entry,
       ]),
     );
@@ -431,23 +454,62 @@ export const App = () => {
     const shown = grouping();
     return shown === null ? [] : shown.groups.map((group) => group.title);
   });
+  /** The group of each changed row of each file, by `fileKey`, while grouped. */
+  const groupsOfRows = createMemo(() => {
+    const shown = grouping();
+    const groups = new Map<string, ReadonlyMap<number, number | null>>();
+    if (shown !== null) {
+      keys().forEach((key, index) => groups.set(key, rowGroups(shown, index)));
+    }
+    return groups;
+  });
+  /** The places a file is shown in, in order, while grouped. */
+  const placesOf = (key: string): readonly Place[] =>
+    [...entries().values()].flatMap((entry) =>
+      entry.kind === 'file' && keys()[entry.file] === key ? [entry.place] : [],
+    );
   /**
-   * What a changed row of a file is when not of the group the file is shown under: the group it
-   * is in, or that it is in none (REQ-WEB-GROUP).
+   * The part of a file shown in a place of the grouped view (REQ-WEB-GROUP): its own lines, where
+   * the others are, and the progress of its own lines. The files without changed lines, and every
+   * file in the file view, are shown whole.
    */
-  const rowTagOf = (key: string, own: number | null) => {
-    const groups = createMemo(() => {
-      const shown = grouping();
-      const index = indexOf().get(key);
-      return shown === null || index === undefined ? new Map() : rowGroups(shown, index);
-    });
-    return (row: number): string | undefined => {
-      const group = groups().get(row);
-      if (group === undefined || group === own) {
-        return undefined;
-      }
-      return group === null ? 'In no group' : `In “${titles()[group] ?? ''}”`;
+  const sectionOf = (key: string, place: Place | undefined): Section | undefined => {
+    const shown = grouping();
+    const index = indexOf().get(key);
+    if (shown === null || index === undefined || place === undefined || place === 'rest') {
+      return undefined;
+    }
+    const groups = groupsOfRows().get(key) ?? new Map<number, number | null>();
+    const part = place === null ? shown.ungrouped : (shown.groups[place]?.files ?? []);
+    return {
+      owns: (row) => groups.get(row) === place,
+      elsewhere: (row) => {
+        const group = groups.get(row);
+        return group === null || group === undefined
+          ? 'in no group'
+          : `in “${titles()[group] ?? ''}”`;
+      },
+      progress: part.find((entry) => entry.file === index)?.progress ?? { reviewed: 0, total: 0 },
     };
+  };
+  /**
+   * The place a thread is shown in, in the grouped view: where its first changed line is, or the
+   * file's first place for a thread on unchanged lines only, or an outdated one. A thread is shown
+   * in one place only.
+   */
+  const placeOfComment = (comment: Comment, key: string): Place | undefined => {
+    const places = placesOf(key);
+    const { location } = comment;
+    if (location.kind === 'current') {
+      const groups = groupsOfRows().get(key);
+      for (let row = location.firstRow; row <= location.lastRow; row++) {
+        const group = groups?.get(row);
+        if (group !== undefined && places.includes(group)) {
+          return group;
+        }
+      }
+    }
+    return places[0];
   };
   /** Asks the agent to group the changes, or to post its grouping again (REQ-WEB-GROUP-REQUEST). */
   const [groupAsked, setGroupAsked] = createSignal(false);
@@ -613,7 +675,11 @@ export const App = () => {
         const key = fileKey(summary);
         // A mark changes the file's state, which undoes opening or closing it by hand: a file
         // reviewed again collapses even if it was opened by hand before.
-        setChosen(key, undefined);
+        for (const id of Object.keys(chosen)) {
+          if (fileOfPart(id) === key) {
+            setChosen(id, undefined);
+          }
+        }
         if (diffs[key]?.version !== change.version) {
           continue;
         }
@@ -656,6 +722,8 @@ export const App = () => {
   };
 
   const sections = new Map<Element, string>();
+  /** The part of a file each section shows (`partId`). */
+  const parts = new Map<Element, string>();
   // Rows are loaded a little before a file scrolls into view, so that it is ready when seen.
   const nearView = new IntersectionObserver(
     (entries) => {
@@ -669,11 +737,13 @@ export const App = () => {
     { rootMargin: '1500px 0px' },
   );
   onCleanup(() => nearView.disconnect());
-  const observe = (element: HTMLElement, key: string) => {
+  const observe = (element: HTMLElement, key: string, part: string) => {
     sections.set(element, key);
+    parts.set(element, part);
     nearView.observe(element);
     onCleanup(() => {
       sections.delete(element);
+      parts.delete(element);
       nearView.unobserve(element);
     });
   };
@@ -687,12 +757,14 @@ export const App = () => {
     // The file whose section starts last above the top of the view: in the grouped view the
     // files are not in the order of the review.
     let top = 0;
+    let part: string | undefined;
     let closest = -Infinity;
     for (const [element, key] of sections) {
       const { top: at } = element.getBoundingClientRect();
       if (at <= start + 1 && at > closest) {
         closest = at;
         top = indexOf().get(key) ?? 0;
+        part = parts.get(element);
       }
     }
     let group: number | null | undefined;
@@ -706,6 +778,7 @@ export const App = () => {
     batch(() => {
       setCurrentGroup(group);
       setCurrent(group === undefined ? top : -1);
+      setCurrentPart(group === undefined ? part : undefined);
     });
   };
   let scheduled = false;
@@ -736,26 +809,39 @@ export const App = () => {
     if (file === null || key === undefined || summary === undefined) {
       return;
     }
-    if (isCollapsed(key)) {
-      setChosen(key, { collapsed: false, done: isDone(summary) });
+    const place = grouping() === null ? undefined : placeOfComment(comment, key);
+    const id = partId(key, place);
+    if (isCollapsed(id, key, place)) {
+      setChosen(id, { collapsed: false, done: isPartDone(key, place) });
     }
     if (isWithheld(key)) {
       reveal(key);
     }
-    scrollToFile(file);
+    scrollToFile(file, place);
     jumpToThread(comment.id);
   };
-  const scrollToFile = (file: number) => {
-    document.getElementById(`file-${file}`)?.scrollIntoView({ block: 'start' });
+  /**
+   * Brings a file to the top of the view: in the grouped view its part in `place`, or its first
+   * part when no place is given.
+   */
+  const scrollToFile = (file: number, place?: Place) => {
+    const element =
+      place === undefined
+        ? document.querySelector(`[data-file="${file}"]`)
+        : document.getElementById(`file-${file}-${placeKey(place)}`);
+    element?.scrollIntoView({ block: 'start' });
     setCurrent(file);
   };
   /**
    * The threads shown in a file: unresolved ones on its rows, or outdated ones written on it. A
    * resolved thread is shown only in the comment list (REQ-WEB-COMMENT-RESOLVE).
    */
-  const commentsOf = (key: string) =>
+  const commentsOf = (key: string, place?: Place) =>
     (review()?.comments ?? []).filter(
-      (comment) => isInDiff(comment) && keyAt(comment.location.file) === key,
+      (comment) =>
+        isInDiff(comment) &&
+        keyAt(comment.location.file) === key &&
+        (place === undefined || placeOfComment(comment, key) === place),
     );
   const unresolvedIn = (key: string) => commentsOf(key).length;
   const unresolvedCount = () =>
@@ -850,13 +936,22 @@ export const App = () => {
   const [chosen, setChosen] = createStore<
     Record<string, { readonly collapsed: boolean; readonly done: boolean } | undefined>
   >({});
-  const isCollapsed = (key: string): boolean => {
-    const summary = summaryOf(key);
-    if (summary === undefined) {
+  /** Whether every changed line of a part of a file is reviewed (the whole file without a place). */
+  const isPartDone = (key: string, place: Place | undefined): boolean => {
+    const section = sectionOf(key, place);
+    if (section === undefined) {
+      const summary = summaryOf(key);
+      return summary !== undefined && isDone(summary);
+    }
+    return section.progress.total > 0 && section.progress.reviewed === section.progress.total;
+  };
+  /** Whether a part of a file is collapsed: once its lines are all reviewed, unless opened by hand. */
+  const isCollapsed = (id: string, key: string, place: Place | undefined): boolean => {
+    if (summaryOf(key) === undefined) {
       return false;
     }
-    const done = isDone(summary);
-    const choice = chosen[key];
+    const done = isPartDone(key, place);
+    const choice = chosen[id];
     return choice !== undefined && choice.done === done ? choice.collapsed : done;
   };
 
@@ -869,21 +964,49 @@ export const App = () => {
     load(key);
   };
 
-  /** Marks every change line of a file reviewed, or clears them all when all are. */
-  const toggleFile = (key: string) => {
+  /**
+   * Marks rows `first ..= last` of a file, or clears them, as a click does: the section's own
+   * lines only, so that none of another group's lines (folded away, or shown dimmed) is marked from
+   * here (REQ-WEB-GROUP). One mark per run of rows the section keeps.
+   */
+  const markRows = async (
+    key: string,
+    version: string,
+    first: number,
+    last: number,
+    reviewed: boolean,
+    section: Section | undefined,
+  ) => {
+    const rows = diffs[key]?.diff.rows ?? [];
+    const runs =
+      section === undefined
+        ? [{ first, last }]
+        : ownRuns(first, last, (row) => rows[row]?.kind === 'context' || section.owns(row));
+    for (const run of runs) {
+      await toggle(() => api.review.mark({ version, first: run.first, last: run.last, reviewed }));
+    }
+  };
+
+  /**
+   * Marks every change line of a file (of its part, in the grouped view) reviewed, or clears them
+   * all when all are.
+   */
+  const toggleFile = (key: string, place: Place | undefined) => {
     const summary = summaryOf(key);
+    const section = sectionOf(key, place);
     if (summary === undefined || summary.rowCount === 0) {
       return;
     }
-    const reviewedNow = !isDone(summary);
-    const { version } = summary;
-    void toggle(() =>
-      api.review.mark({ version, first: 0, last: summary.rowCount - 1, reviewed: reviewedNow }),
-    );
+    if (section !== undefined && diffs[key]?.version !== summary.version) {
+      // Which rows are the part's own is known once its rows are loaded.
+      return;
+    }
+    const reviewedNow = !isPartDone(key, place);
+    void markRows(key, summary.version, 0, summary.rowCount - 1, reviewedNow, section);
   };
 
   /** Clears rows whose change lines are all reviewed, and marks every change line otherwise. */
-  const toggleRows = (key: string, first: number, last: number) => {
+  const toggleRows = (key: string, first: number, last: number, section?: Section) => {
     const loaded = diffs[key];
     if (loaded === undefined) {
       return;
@@ -892,25 +1015,31 @@ export const App = () => {
     let allReviewed = true;
     let anyCheckable = false;
     for (let row = first; row <= last; row++) {
-      if (rows[row]?.checkable === true && rows[row]?.trackable === true) {
+      if (
+        rows[row]?.checkable === true &&
+        rows[row]?.trackable === true &&
+        (section === undefined || section.owns(row))
+      ) {
         anyCheckable = true;
         allReviewed &&= isRowReviewed(key, row);
       }
     }
+    if (section !== undefined && !anyCheckable) {
+      return;
+    }
     const reviewedNow = !(anyCheckable && allReviewed);
-    const { version } = loaded;
-    void toggle(() => api.review.mark({ version, first, last, reviewed: reviewedNow }));
+    void markRows(key, loaded.version, first, last, reviewedNow, section);
   };
 
-  const toggleHunk = (key: string, hunkIndex: number) => {
+  const toggleHunk = (key: string, hunkIndex: number, section?: Section) => {
     const hunk = diffs[key]?.diff.hunks[hunkIndex];
     if (hunk !== undefined) {
-      toggleRows(key, hunk.firstRow, hunk.firstRow + hunk.rowCount - 1);
+      toggleRows(key, hunk.firstRow, hunk.firstRow + hunk.rowCount - 1, section);
     }
   };
 
   /** A click on a change line toggles its block; one on an unchanged line does nothing. */
-  const clickRow = (key: string, row: number) => {
+  const clickRow = (key: string, row: number, section?: Section) => {
     const diff = diffs[key]?.diff;
     const hunk = diff?.hunks.find(
       (candidate) => row >= candidate.firstRow && row < candidate.firstRow + candidate.rowCount,
@@ -918,7 +1047,7 @@ export const App = () => {
     if (diff !== undefined && hunk !== undefined) {
       const block = blockAt(diff.rows, hunk, row);
       if (block !== undefined) {
-        toggleRows(key, block.first, block.last);
+        toggleRows(key, block.first, block.last, section);
       }
     }
   };
@@ -933,11 +1062,12 @@ export const App = () => {
    * Starts a comment on a row, or with Shift extends the one being written to it. What was written
    * goes with it to the rows chosen.
    */
-  const startOrExtendComment = (key: string, row: number, shift: boolean) => {
+  const startOrExtendComment = (key: string, row: number, shift: boolean, part: string) => {
     const loaded = diffs[key];
     if (loaded === undefined || draftSending()) {
       return;
     }
+    setDraftPart(part);
     const started = draft();
     const place = started !== undefined && started.file === key ? draftRows(started) : undefined;
     const range =
@@ -971,27 +1101,33 @@ export const App = () => {
     }
   };
 
-  /** A file's section of the diff: its header and, unless collapsed, its rows. */
-  const fileSection = (key: string, rowTag?: (row: number) => string | undefined) => {
-    let section: HTMLDivElement | undefined;
+  /**
+   * A file's section of the diff: its header and, unless collapsed, its rows. In the grouped view,
+   * the part of the file in `place` (REQ-WEB-GROUP).
+   */
+  const fileSection = (key: string, place?: Place) => {
+    const id = partId(key, place);
+    let element: HTMLDivElement | undefined;
     keepInViewOnCollapse(
-      () => section,
-      () => isCollapsed(key),
+      () => element,
+      () => isCollapsed(id, key, place),
     );
     const index = () => indexOf().get(key) ?? 0;
     const loaded = () => diffs[key];
+    const section = createMemo(() => sectionOf(key, place));
     return (
       <Show when={summaryOf(key)}>
         {(file) => (
           <div
-            id={`file-${index()}`}
+            id={place === undefined ? `file-${index()}` : `file-${index()}-${placeKey(place)}`}
+            data-file={index()}
             class="file-section"
-            ref={(element) => {
-              section = element;
-              observe(element, key);
+            ref={(div) => {
+              element = div;
+              observe(div, key, id);
             }}
             style={
-              loaded() === undefined && !isCollapsed(key) && !isWithheld(key)
+              loaded() === undefined && !isCollapsed(id, key, place) && !isWithheld(key)
                 ? { 'min-height': `${file().rowCount * 20 + 40}px` }
                 : undefined
             }
@@ -1001,27 +1137,31 @@ export const App = () => {
               diff={loaded()?.diff}
               version={loaded()?.version}
               isReviewed={(row) => isRowReviewed(key, row)}
-              collapsed={isCollapsed(key)}
+              collapsed={isCollapsed(id, key, place)}
               withheld={isWithheld(key)}
               onReveal={() => reveal(key)}
-              onCollapsedChange={(collapsed) => setChosen(key, { collapsed, done: isDone(file()) })}
-              onFileToggle={() => toggleFile(key)}
-              onRowClick={(row) => clickRow(key, row)}
-              onHunkToggle={(hunk) => toggleHunk(key, hunk)}
-              comments={commentsOf(key)}
+              onCollapsedChange={(collapsed) =>
+                setChosen(id, { collapsed, done: isPartDone(key, place) })
+              }
+              onFileToggle={() => toggleFile(key, place)}
+              onRowClick={(row) => clickRow(key, row, section())}
+              onHunkToggle={(hunk) => toggleHunk(key, hunk, section())}
+              comments={commentsOf(key, grouping() === null ? undefined : place)}
               draft={((written) =>
-                written === undefined || written.file !== key
+                written === undefined ||
+                written.file !== key ||
+                (grouping() !== null && draftPart() !== id)
                   ? undefined
                   : { body: written.body, sending: draftSending(), rows: draftRows(written) })(
                 draft(),
               )}
-              onCommentClick={(row, shift) => startOrExtendComment(key, row, shift)}
+              onCommentClick={(row, shift) => startOrExtendComment(key, row, shift, id)}
               onDraftInput={(body) =>
                 setDraft((written) => (written === undefined ? undefined : { ...written, body }))
               }
               onCommentAdd={(pending) => void addComment(pending)}
               onCommentCancel={() => setDraft(undefined)}
-              {...(rowTag === undefined ? {} : { rowTag })}
+              section={section()}
               {...threadActions}
             />
           </div>
@@ -1232,7 +1372,7 @@ export const App = () => {
                   <GroupNav
                     grouping={shown()}
                     files={review()?.files ?? []}
-                    current={current()}
+                    isCurrent={(file, place) => currentPart() === partId(keys()[file] ?? '', place)}
                     currentGroup={currentGroup()}
                     onGo={scrollToFile}
                   />
@@ -1270,20 +1410,8 @@ export const App = () => {
                               onOpenLink={(url) => void openLink(url)}
                             />
                           );
-                        case 'file': {
-                          const key = entryKey.slice(2);
-                          return fileSection(key, rowTagOf(key, shown.group));
-                        }
-                        case 'elsewhere':
-                          return (
-                            <button
-                              type="button"
-                              class="group-elsewhere"
-                              onClick={() => scrollToFile(shown.file)}
-                            >
-                              {`${review()?.files[shown.file]?.path ?? ''} has lines here too, shown under “${titles()[shown.shownIn] ?? ''}” above`}
-                            </button>
-                          );
+                        case 'file':
+                          return fileSection(fileOfPart(entryKey), shown.place);
                         case 'ungrouped':
                           return (
                             <section id={groupId(null)} class="group-header ungrouped">

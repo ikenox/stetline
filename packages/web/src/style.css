@@ -1612,32 +1612,30 @@ tr.flashing td,
   color: var(--fg);
   font-size: 14px;
 }
-.group-elsewhere {
+/* Another group's lines, or lines in no group, folded to one line in a file shown under a group,
+   which opens them in place. */
+tr.fold td {
+  padding: 0;
+  background: var(--subtle);
+}
+tr.fold button {
   display: block;
-  margin: 4px 12px 12px;
-  padding: 4px 8px;
-  border: 1px dashed var(--border);
-  border-radius: 6px;
+  width: 100%;
+  padding: 2px 12px;
+  border: none;
+  border-top: 1px dashed var(--border);
+  border-bottom: 1px dashed var(--border);
   background: none;
   color: var(--muted);
   font-size: 12px;
   text-align: left;
 }
-/* A changed row of another group, or of none, inside a file shown under a group: a dotted line in
-   a muted color, so that it is not taken for the bar of an unreviewed line (REQ-WEB-LINE-VISUAL). */
-tr.tagged td.text {
-  background-image: repeating-linear-gradient(to bottom, var(--muted) 0 2px, transparent 2px 5px);
-  background-size: 2px 100%;
-  background-repeat: no-repeat;
+tr.fold button:hover {
+  background: var(--accent-tint);
+  color: var(--fg);
 }
-.row-tag {
-  float: right;
-  margin: 0 4px;
-  padding: 0 6px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background: var(--bg);
-  color: var(--muted);
-  font-family: var(--sans-font);
-  font-size: 11px;
+/* Such a line opened in place: shown faded, and toggled only under its own group. */
+tr.foreign {
+  opacity: 0.55;
+  cursor: default;
 }

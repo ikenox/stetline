@@ -777,11 +777,24 @@ describe('Web UI', { timeout: 30_000 }, () => {
     // The file list shows that group as the place being read, not the last file before it.
     await nav.locator('.group-title.active', { hasText: 'Follow' }).waitFor();
     await expect(nav.locator('.file.active').count()).resolves.toBe(0);
-    // A line written since is in no group, and is marked so where it is shown.
+    // A line written since is in no group: under the group, it is folded away, and its file is
+    // shown again under the lines in no group.
     repo.write({ 'a.ts': ['a1', 'A2', 'new', ...lines('a', 10).slice(2)] });
-    await page.locator('tr.tagged', { hasText: 'new' }).waitFor();
-    await expect(page.locator('.row-tag').allTextContents()).resolves.toContain('In no group');
-    await expect(row('add', 'A2').getAttribute('class')).resolves.not.toContain('tagged');
+    const core = page.locator('.file-section[id$="-g0"]');
+    await core.locator('tr.fold', { hasText: '1 line in no group' }).waitFor();
+    await expect(core.locator('tr.add', { hasText: 'new' }).count()).resolves.toBe(0);
+    await page.locator('.file-section[id$="-u"]').locator('tr.add', { hasText: 'new' }).waitFor();
+    // A click under the group toggles the group's lines only, never the folded one: the part
+    // under the group is then all reviewed, and collapses.
+    await core.locator('tr.add', { hasText: 'A2' }).click();
+    await core.locator('table').waitFor({ state: 'detached' });
+    const ungrouped = page.locator('.file-section[id$="-u"]').locator('tr.add', { hasText: 'new' });
+    await expect(ungrouped.getAttribute('class')).resolves.not.toContain('reviewed');
+    // Opened in place, the folded line is shown, but not toggled from here.
+    await core.getByRole('button', { name: 'Expand file' }).click();
+    await core.locator('tr.fold button').click();
+    await core.locator('tr.foreign', { hasText: 'new' }).click();
+    await expect(ungrouped.getAttribute('class')).resolves.not.toContain('reviewed');
   });
 
   test('REQ-WEB-GROUP-VIEW: switches between the groups and the files, keeping the choice', async () => {
