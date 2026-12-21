@@ -43,7 +43,11 @@ describe('groupedEntries', () => {
       'r',
       'f:4',
     ]);
-    expect(entries.get('g:1')).toMatchObject({ kind: 'group', group: { title: 'Follow' } });
+    expect(entries.get('g:1')).toMatchObject({
+      kind: 'group',
+      group: { title: 'Follow' },
+      index: 1,
+    });
     expect(entries.get('e:1:0')).toEqual({ kind: 'elsewhere', file: 0, shownIn: 0 });
     expect(entries.get('f:1')).toEqual({ kind: 'file', file: 1, group: 1 });
     expect(entries.get('f:3')).toEqual({ kind: 'file', file: 3, group: null });

@@ -760,6 +760,20 @@ describe('Web UI', { timeout: 30_000 }, () => {
       'Follow',
     ]);
     await expect(page.locator('.group-header strong').textContent()).resolves.toBe('this');
+    // A group chosen in the file list comes to the top of the view, below the toolbar.
+    await nav.getByRole('button', { name: 'Follow' }).click();
+    await expect
+      .poll(() =>
+        page
+          .locator('.group-header', { hasText: 'Follow' })
+          .evaluate((element) =>
+            Math.round(
+              element.getBoundingClientRect().top -
+                (document.querySelector('.toolbar')?.getBoundingClientRect().bottom ?? 0),
+            ),
+          ),
+      )
+      .toBe(0);
     // A line written since is in no group, and is marked so where it is shown.
     repo.write({ 'a.ts': ['a1', 'A2', 'new', ...lines('a', 10).slice(2)] });
     await page.locator('tr.tagged', { hasText: 'new' }).waitFor();

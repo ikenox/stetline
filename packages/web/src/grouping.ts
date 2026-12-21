@@ -12,7 +12,7 @@ import type { Group, Grouping } from '@kaiko/api';
  * - `r`: the header of the files without changed lines.
  */
 export type GroupedEntry =
-  | { readonly kind: 'group'; readonly group: Group }
+  | { readonly kind: 'group'; readonly group: Group; readonly index: number }
   | { readonly kind: 'file'; readonly file: number; readonly group: number | null }
   | {
       readonly kind: 'elsewhere';
@@ -35,7 +35,7 @@ export const groupedEntries = (
   const entries = new Map<string, GroupedEntry>();
   const shownIn = new Map<number, number | null>();
   grouping.groups.forEach((group, index) => {
-    entries.set(`g:${index}`, { kind: 'group', group });
+    entries.set(`g:${index}`, { kind: 'group', group, index });
     for (const { file } of group.files) {
       const shown = shownIn.get(file);
       if (shown === undefined) {

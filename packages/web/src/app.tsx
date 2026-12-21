@@ -222,15 +222,25 @@ const storeView = (view: View): void => {
   }
 };
 
+/** The element ID of a group's header in the diff, by its number; `null` for the lines in no group. */
+const groupId = (index: number | null): string =>
+  index === null ? 'group-ungrouped' : `group-${index}`;
+
+/** Brings a group's header in the diff to the top of the view (REQ-WEB-GROUP). */
+const scrollToGroup = (index: number | null): void => {
+  document.getElementById(groupId(index))?.scrollIntoView({ block: 'start' });
+};
+
 /**
  * The header of a group in the grouped view (REQ-WEB-GROUP): its title and its summary as Markdown.
  * It shows no progress of its own: one long generated file would outweigh the rest of the group.
  */
 const GroupHeader = (props: {
   readonly group: Group;
+  readonly index: number;
   readonly onOpenLink: (url: string) => void;
 }) => (
-  <section class="group-header">
+  <section id={groupId(props.index)} class="group-header">
     <h2>
       <span>{props.group.title}</span>
     </h2>
@@ -273,11 +283,16 @@ const GroupNav = (props: {
       )}
     </Show>
   );
-  const GroupItem = (item: { readonly group: Group }) => (
+  const GroupItem = (item: { readonly group: Group; readonly index: number }) => (
     <div class="group">
-      <div class="group-title" title={item.group.summary}>
+      <button
+        type="button"
+        class="group-title"
+        title={item.group.summary}
+        onClick={() => scrollToGroup(item.index)}
+      >
         <span>{item.group.title}</span>
-      </div>
+      </button>
       <div class="group-children">
         <For each={item.group.files}>{(file) => <FileButton {...file} />}</For>
       </div>
@@ -285,12 +300,14 @@ const GroupNav = (props: {
   );
   return (
     <nav class="files grouped">
-      <For each={props.grouping.groups}>{(group) => <GroupItem group={group} />}</For>
+      <For each={props.grouping.groups}>
+        {(group, index) => <GroupItem group={group} index={index()} />}
+      </For>
       <Show when={props.grouping.ungrouped.length > 0}>
         <div class="group ungrouped">
-          <div class="group-title">
+          <button type="button" class="group-title" onClick={() => scrollToGroup(null)}>
             <span>{`In no group (${props.grouping.ungroupedLines} lines)`}</span>
-          </div>
+          </button>
           <div class="group-children">
             <For each={props.grouping.ungrouped}>{(file) => <FileButton {...file} />}</For>
           </div>
@@ -1217,6 +1234,7 @@ export const App = () => {
                           return (
                             <GroupHeader
                               group={shown.group}
+                              index={shown.index}
                               onOpenLink={(url) => void openLink(url)}
                             />
                           );
@@ -1236,7 +1254,7 @@ export const App = () => {
                           );
                         case 'ungrouped':
                           return (
-                            <section class="group-header ungrouped">
+                            <section id={groupId(null)} class="group-header ungrouped">
                               <h2>
                                 <span>{`In no group (${grouping()?.ungroupedLines ?? 0} lines)`}</span>
                               </h2>
