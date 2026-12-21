@@ -1134,7 +1134,7 @@ export const App = () => {
             }}
             style={
               loaded() === undefined && !isCollapsed(id, key, place) && !isWithheld(key)
-                ? { 'min-height': `${file().rowCount * 20 + 40}px` }
+                ? { 'min-height': `${file().rowCount * 24 + 40}px` }
                 : undefined
             }
           >

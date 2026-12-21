@@ -41,10 +41,10 @@
   --error-border: #d4a72c;
   --add: #e6ffec;
   --del: #ffebe9;
-  /* A hunk's header: a faint tint under text in the accent, a line between hunks rather than a
+  /* A hunk's header: a faint tint under muted text, as GitHub's, a line between hunks rather than a
      band like a file's header. */
   --hunk: #f3f9ff;
-  --hunk-fg: #0969da;
+  --hunk-fg: #59636e;
   /* The parts of a replaced line that changed, darker than the line's own color. */
   --add-changed: #abf2bc;
   --del-changed: #ffcecb;
@@ -75,42 +75,43 @@
   color: var(--fg);
 }
 @media (prefers-color-scheme: dark) {
+  /* GitHub's Dark dimmed, lower in contrast than its Dark default, as the code's highlighting. */
   :root {
-    --fg: #e6edf3;
-    --bg: #0d1117;
-    --muted: #9198a1;
-    --border: #3d444d;
-    --subtle: #151b23;
-    --file-header: #262c36;
-    --accent: #4493f8;
-    --accent-hover: #4493f855;
-    --accent-tint: rgb(68 147 248 / 15%);
-    --warning: #d29922;
-    --error-bg: #bb800926;
-    --error-border: #9e6a03;
-    --add: #2ea04326;
-    --del: #f8514926;
-    --hunk: #388bfd12;
-    --hunk-fg: #79b8ff;
-    --add-changed: #2ea04366;
-    --del-changed: #f8514966;
-    --pointed: rgb(68 147 248 / 10%);
-    --flash: rgb(68 147 248 / 40%);
-    --reviewed: #3fb950;
-    --unreviewed: #e3b341;
-    --reviewed-bar: #196c2e;
-    --additions: #3fb950;
-    --deletions: #f85149;
-    --button-bg: #212830;
-    --button-hover: #262c36;
-    --button-border: #3d444d;
-    --primary: #1f6feb;
-    --primary-hover: #388bfd;
-    --danger: #f85149;
-    --danger-tint: rgb(248 81 73 / 12%);
-    --card-shadow: 0 1px 3px rgb(1 4 9 / 50%);
-    --agent: #ab7df8;
-    --agent-tint: rgb(171 125 248 / 15%);
+    --fg: #adbac7;
+    --bg: #22272e;
+    --muted: #768390;
+    --border: #444c56;
+    --subtle: #1c2128;
+    --file-header: #2d333b;
+    --accent: #539bf5;
+    --accent-hover: #539bf555;
+    --accent-tint: rgb(83 155 245 / 15%);
+    --warning: #c69026;
+    --error-bg: #ae7c1426;
+    --error-border: #966600;
+    --add: #46954a26;
+    --del: #e5534b26;
+    --hunk: #4184e412;
+    --hunk-fg: #768390;
+    --add-changed: #46954a66;
+    --del-changed: #e5534b66;
+    --pointed: rgb(83 155 245 / 10%);
+    --flash: rgb(83 155 245 / 40%);
+    --reviewed: #57ab5a;
+    --unreviewed: #daaa3f;
+    --reviewed-bar: #2b6a30;
+    --additions: #57ab5a;
+    --deletions: #e5534b;
+    --button-bg: #373e47;
+    --button-hover: #444c56;
+    --button-border: #444c56;
+    --primary: #316dca;
+    --primary-hover: #4184e4;
+    --danger: #e5534b;
+    --danger-tint: rgb(229 83 75 / 12%);
+    --card-shadow: 0 1px 3px rgb(28 33 40 / 50%);
+    --agent: #b083f0;
+    --agent-tint: rgb(176 131 240 / 15%);
   }
 }
 body {
@@ -580,8 +581,9 @@ button {
 }
 td {
   padding: 0 6px;
-  /* Room between the lines of a wrapped line, as between the rows. */
-  line-height: 20px;
+  /* As GitHub's diff: 24px rows for 12px code. Room between the lines of a wrapped line, as
+     between the rows. */
+  line-height: 24px;
 }
 .file-body > table > tbody > tr > td[colspan='4'] {
   grid-column: 1 / -1;
@@ -701,7 +703,8 @@ tr.checkable.untrackable td.comment-gutter {
 }
 td.comment-gutter button {
   position: absolute;
-  top: 1px;
+  /* In the middle of the first line's 24px. */
+  top: 3px;
   left: 1px;
   z-index: 1;
   visibility: hidden;
