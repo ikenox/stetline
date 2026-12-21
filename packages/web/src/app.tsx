@@ -226,6 +226,12 @@ const storeView = (view: View): void => {
 const groupId = (index: number | null): string =>
   index === null ? 'group-ungrouped' : `group-${index}`;
 
+/** The group of a header's element ID (`groupId`). */
+const groupOfId = (id: string): number | null => {
+  const index = /^group-(\d+)$/.exec(id)?.[1];
+  return index === undefined ? null : Number(index);
+};
+
 /** Brings a group's header in the diff to the top of the view (REQ-WEB-GROUP). */
 const scrollToGroup = (index: number | null): void => {
   document.getElementById(groupId(index))?.scrollIntoView({ block: 'start' });
@@ -258,6 +264,8 @@ const GroupNav = (props: {
   readonly grouping: Grouping;
   readonly files: readonly FileSummary[];
   readonly current: number;
+  /** The group whose header is at the top of the view; undefined when a file is. */
+  readonly currentGroup: number | null | undefined;
   readonly onGo: (file: number) => void;
 }) => {
   const FileButton = (file: {
@@ -287,7 +295,7 @@ const GroupNav = (props: {
     <div class="group">
       <button
         type="button"
-        class="group-title"
+        classList={{ 'group-title': true, active: props.currentGroup === item.index }}
         title={item.group.summary}
         onClick={() => scrollToGroup(item.index)}
       >
@@ -305,7 +313,11 @@ const GroupNav = (props: {
       </For>
       <Show when={props.grouping.ungrouped.length > 0}>
         <div class="group ungrouped">
-          <button type="button" class="group-title" onClick={() => scrollToGroup(null)}>
+          <button
+            type="button"
+            classList={{ 'group-title': true, active: props.currentGroup === null }}
+            onClick={() => scrollToGroup(null)}
+          >
             <span>{`In no group (${props.grouping.ungroupedLines} lines)`}</span>
           </button>
           <div class="group-children">
@@ -366,6 +378,11 @@ export const App = () => {
   const [error, setError] = createSignal<string>();
   /** The file at the top of the view, by index, highlighted in the file list. */
   const [current, setCurrent] = createSignal(0);
+  /**
+   * The group whose header is at the top of the view, before any of its files (null for the lines
+   * in no group), highlighted in the file list in place of a file; undefined when a file is.
+   */
+  const [currentGroup, setCurrentGroup] = createSignal<number | null | undefined>();
   /** The comment being written, not sent yet (REQ-WEB-COMMENT). */
   const [draft, setDraft] = createSignal<Draft>();
   const [draftSending, setDraftSending] = createSignal(false);
@@ -661,7 +678,10 @@ export const App = () => {
     });
   };
 
-  /** Follows which file is at the top of the view. */
+  /**
+   * Follows which file is at the top of the view, or, in the grouped view, which group's header
+   * when no file of the group has come up to the top yet.
+   */
   const followScroll = () => {
     const start = viewTop();
     // The file whose section starts last above the top of the view: in the grouped view the
@@ -675,7 +695,18 @@ export const App = () => {
         top = indexOf().get(key) ?? 0;
       }
     }
-    setCurrent(top);
+    let group: number | null | undefined;
+    for (const header of document.querySelectorAll<HTMLElement>('.group-header[id]')) {
+      const { top: at } = header.getBoundingClientRect();
+      if (at <= start + 1 && at > closest) {
+        closest = at;
+        group = groupOfId(header.id);
+      }
+    }
+    batch(() => {
+      setCurrentGroup(group);
+      setCurrent(group === undefined ? top : -1);
+    });
   };
   let scheduled = false;
   const onScroll = () => {
@@ -1202,6 +1233,7 @@ export const App = () => {
                     grouping={shown()}
                     files={review()?.files ?? []}
                     current={current()}
+                    currentGroup={currentGroup()}
                     onGo={scrollToFile}
                   />
                 )}

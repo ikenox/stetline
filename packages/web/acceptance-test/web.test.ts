@@ -774,6 +774,9 @@ describe('Web UI', { timeout: 30_000 }, () => {
           ),
       )
       .toBe(0);
+    // The file list shows that group as the place being read, not the last file before it.
+    await nav.locator('.group-title.active', { hasText: 'Follow' }).waitFor();
+    await expect(nav.locator('.file.active').count()).resolves.toBe(0);
     // A line written since is in no group, and is marked so where it is shown.
     repo.write({ 'a.ts': ['a1', 'A2', 'new', ...lines('a', 10).slice(2)] });
     await page.locator('tr.tagged', { hasText: 'new' }).waitFor();

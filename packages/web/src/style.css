@@ -1578,6 +1578,9 @@ tr.flashing td,
 .files.grouped .group-title:hover {
   background: var(--accent-tint);
 }
+.files.grouped .group-title.active {
+  background: var(--subtle);
+}
 .files.grouped .group-children .file {
   padding-left: 24px;
 }
