@@ -223,8 +223,8 @@ const storeView = (view: View): void => {
 };
 
 /**
- * The header of a group in the grouped view (REQ-WEB-GROUP): its title with the progress of its
- * lines, and its summary as Markdown.
+ * The header of a group in the grouped view (REQ-WEB-GROUP): its title and its summary as Markdown.
+ * It shows no progress of its own: one long generated file would outweigh the rest of the group.
  */
 const GroupHeader = (props: {
   readonly group: Group;
@@ -232,7 +232,6 @@ const GroupHeader = (props: {
 }) => (
   <section class="group-header">
     <h2>
-      <Progress progress={props.group.progress} />
       <span>{props.group.title}</span>
     </h2>
     <Show when={props.group.summary.trim() !== ''}>
@@ -242,8 +241,8 @@ const GroupHeader = (props: {
 );
 
 /**
- * The file list by group (REQ-WEB-GROUP): the groups in order, each with the progress of its lines
- * and the files it has lines in, with the progress of those; then the files with lines in no group.
+ * The file list by group (REQ-WEB-GROUP): the groups in order, each with the files it has lines
+ * in and the progress of those lines; then the files with lines in no group.
  */
 const GroupNav = (props: {
   readonly grouping: Grouping;
@@ -277,7 +276,6 @@ const GroupNav = (props: {
   const GroupItem = (item: { readonly group: Group }) => (
     <div class="group">
       <div class="group-title" title={item.group.summary}>
-        <Progress progress={item.group.progress} />
         <span>{item.group.title}</span>
       </div>
       <div class="group-children">

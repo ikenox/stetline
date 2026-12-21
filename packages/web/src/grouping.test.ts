@@ -8,7 +8,6 @@ const group = (title: string, files: number[]): Group => ({
   title,
   summary: '',
   files: files.map((file) => ({ file, progress })),
-  progress,
 });
 
 const grouping: Grouping = {

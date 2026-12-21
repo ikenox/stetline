@@ -169,11 +169,6 @@ const toComment = (comment: CommentView, files: readonly DisplayedFile[]): Comme
   };
 };
 
-const sum = (progress: readonly LineProgress[]): LineProgress => ({
-  reviewed: progress.reduce((total, each) => total + each.reviewed, 0),
-  total: progress.reduce((total, each) => total + each.total, 0),
-});
-
 /**
  * The agent's grouping as it falls on the diff shown (REQ-WEB-GROUP): each group with the files it
  * has lines in now, first those its items named, in their order, and then any other
@@ -196,12 +191,7 @@ const toGrouping = (session: ReviewSession): Grouping | null => {
       const progress = perFile[file]?.get(index);
       return progress === undefined ? [] : [{ file, progress }];
     });
-    return {
-      title: group.title,
-      summary: group.summary,
-      files: groupFiles,
-      progress: sum(groupFiles.map((file) => file.progress)),
-    };
+    return { title: group.title, summary: group.summary, files: groupFiles };
   };
   const ungrouped: GroupFile[] = [];
   let ungroupedLines = 0;

@@ -160,8 +160,6 @@ export type Group = {
   readonly summary: string;
   /** The files it has lines in now, in the agent's order. */
   readonly files: readonly GroupFile[];
-  /** The progress of all its lines. */
-  readonly progress: LineProgress;
 };
 
 /** Rows `first ..= last` of a file, all changed lines of one group (its index), or of none (`null`). */

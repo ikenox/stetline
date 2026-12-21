@@ -1614,17 +1614,21 @@ tr.flashing td,
   font-size: 12px;
   text-align: left;
 }
-/* A changed row of another group, or of none, inside a file shown under a group. */
+/* A changed row of another group, or of none, inside a file shown under a group: a dotted line in
+   a muted color, so that it is not taken for the bar of an unreviewed line (REQ-WEB-LINE-VISUAL). */
 tr.tagged td.text {
-  box-shadow: inset 3px 0 0 var(--warning);
+  background-image: repeating-linear-gradient(to bottom, var(--muted) 0 2px, transparent 2px 5px);
+  background-size: 2px 100%;
+  background-repeat: no-repeat;
 }
 .row-tag {
   float: right;
   margin: 0 4px;
   padding: 0 6px;
+  border: 1px solid var(--border);
   border-radius: 999px;
-  background: var(--subtle);
-  color: var(--warning);
+  background: var(--bg);
+  color: var(--muted);
   font-family: var(--sans-font);
   font-size: 11px;
 }
