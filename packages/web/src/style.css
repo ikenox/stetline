@@ -1521,3 +1521,106 @@ tr.flashing td,
 .toast-close:hover {
   color: var(--fg);
 }
+
+/* Groups of changes (REQ-WEB-GROUP). */
+.toolbar .view-toggles {
+  display: inline-flex;
+}
+.toolbar .view-toggles button {
+  height: 24px;
+  padding: 0 8px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.toolbar .view-toggles button:first-child {
+  border-radius: 6px 0 0 6px;
+}
+.toolbar .view-toggles button:last-child {
+  margin-left: -1px;
+  border-radius: 0 6px 6px 0;
+}
+.toolbar .view-toggles button[aria-pressed='true'] {
+  background: var(--accent-tint);
+  color: var(--fg);
+}
+.toolbar .request-grouping {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 6px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.toolbar .request-grouping .count {
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--unreviewed);
+  color: var(--fg);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.files.grouped .group-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px 2px;
+  font-weight: 600;
+}
+.files.grouped .group-children {
+  padding-left: 12px;
+}
+.files.grouped .ungrouped .group-title {
+  color: var(--warning);
+}
+.group-header {
+  margin: 24px 0 8px;
+  padding: 0 4px;
+}
+.group-header h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 6px;
+  font-size: 16px;
+}
+.group-header.parent h2 {
+  font-size: 18px;
+}
+.group-header.ungrouped h2 {
+  color: var(--warning);
+}
+.group-header .group-parents {
+  color: var(--muted);
+  font-size: 12px;
+}
+.group-header .markdown {
+  color: var(--fg);
+  font-size: 14px;
+}
+.group-elsewhere {
+  display: block;
+  margin: 4px 0 12px;
+  padding: 4px 8px;
+  border: 1px dashed var(--border);
+  border-radius: 6px;
+  background: none;
+  color: var(--muted);
+  font-size: 12px;
+  text-align: left;
+}
+/* A changed row of another group, or of none, inside a file shown under a group. */
+tr.tagged td.text {
+  box-shadow: inset 3px 0 0 var(--warning);
+}
+.row-tag {
+  float: right;
+  margin: 0 4px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--subtle);
+  color: var(--warning);
+  font-family: var(--sans-font);
+  font-size: 11px;
+}

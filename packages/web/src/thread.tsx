@@ -79,7 +79,10 @@ export const placeOf = (comment: Comment): string => {
  * A comment's or a reply's text, rendered as Markdown (REQ-WEB-COMMENT-MARKDOWN). A link opens in
  * the user's default browser (REQ-WEB-LINK), so that following it does not leave the review.
  */
-const Body = (props: { readonly text: string; readonly onOpenLink: (url: string) => void }) => (
+export const Body = (props: {
+  readonly text: string;
+  readonly onOpenLink: (url: string) => void;
+}) => (
   <div
     class="markdown"
     innerHTML={renderMarkdown(props.text)}

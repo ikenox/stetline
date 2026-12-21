@@ -68,3 +68,42 @@ export const REPLY = {
     },
   },
 } as const;
+
+/** A group as the agent posts it: child groups or items (REQ-MCP-GROUP). */
+type GroupArgument = {
+  title: string;
+  summary: string;
+  groups?: GroupArgument[] | undefined;
+  items?: string[] | undefined;
+};
+
+const group: z.ZodType<GroupArgument> = z.lazy(() =>
+  z.object({
+    title: z.string().min(1).describe('What the group does, stated as what is now true.'),
+    summary: z.string().describe('A short summary of the group, in Markdown.'),
+    groups: z.array(group).optional().describe('Child groups, in reading order. Not with items.'),
+    items: z
+      .array(z.string().min(1))
+      .optional()
+      .describe(
+        'The changes it holds, in reading order: a path for every changed line of a file, or path:first-last (path:line) for the changed lines from new-side line first to last, with the removed lines shown before and between them. Name a removed file by its path. Not with groups.',
+      ),
+  }),
+);
+
+export const GROUP = {
+  name: 'kaiko_group',
+  config: {
+    title: 'Group the changes in Kaiko',
+    description: [
+      'Shows the changes under review in Kaiko in groups, each with a title and a Markdown summary, and either child groups or the files and line ranges it holds. Posting replaces the grouping there was; the reviewer’s progress is kept, as it is per line. Lines are named by line numbers as the files are now; from then on each group holds those lines by their identity in history, and a changed line no group holds is shown as ungrouped, also one written after posting. The result lists the changed lines no group holds.',
+      'How to group: when the branch serves several purposes, one top-level group per purpose (with one purpose, skip that level); when one purpose builds on another, the one it builds on first. Within a purpose, first the changes that are its point at the level of concepts, then the changes that follow from them (callers updated, types threaded through), then the completely mechanical ones (generated files, formatting, renames). Put each test in the group of the code it tests. Name whole files where a file belongs to one group, and line ranges only to split a file between groups. Leave no changed line ungrouped. Post again after changing the code, so that new lines and the summaries stay right.',
+    ].join('\n\n'),
+    inputSchema: {
+      cwd: OPEN.config.inputSchema.cwd,
+      worktree: OPEN.config.inputSchema.worktree,
+      branch: OPEN.config.inputSchema.branch,
+      groups: z.array(group).min(1).describe('The top-level groups, in reading order.'),
+    },
+  },
+} as const;

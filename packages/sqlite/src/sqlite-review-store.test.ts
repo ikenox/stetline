@@ -172,6 +172,30 @@ describe('comments', () => {
   });
 });
 
+describe('groupings', () => {
+  const grouping = (title: string) => ({
+    groups: [{ title, summary: 's', groups: [], items: [{ path: 'a.ts', keys: ['k'] }] }],
+  });
+
+  test('replaces the grouping of a workspace, apart from the others', async () => {
+    expect(await store.grouping('w1')).toBeNull();
+    await store.saveGrouping('w1', grouping('first'), 1);
+    await store.saveGrouping('w1', grouping('second'), 2);
+    await store.saveGrouping('w2', grouping('other'), 2);
+    expect(await store.grouping('w1')).toEqual(grouping('second'));
+    expect(await store.grouping('w2')).toEqual(grouping('other'));
+  });
+
+  test('prunes a grouping by its last use', async () => {
+    await store.saveGrouping('old', grouping('old'), 1);
+    await store.saveGrouping('touched', grouping('touched'), 1);
+    await store.touchGrouping('touched', 100);
+    await store.prune(50);
+    expect(await store.grouping('old')).toBeNull();
+    expect(await store.grouping('touched')).toEqual(grouping('touched'));
+  });
+});
+
 describe('snapshots', () => {
   const observe = async (worktree: string, tree: string, head: string, now: number) =>
     store.observeSnapshot(worktree, { tree, head }, now);

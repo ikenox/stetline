@@ -50,6 +50,11 @@ type Props = ThreadActions & {
   readonly onDraftInput: (body: string) => void;
   readonly onCommentAdd: (pending: boolean) => void;
   readonly onCommentCancel: () => void;
+  /**
+   * In the grouped view, what a changed row is when it is not of the group the file is shown under:
+   * the group it is in, or that it is in none (REQ-WEB-GROUP); undefined for the others.
+   */
+  readonly rowTag?: (row: number) => string | undefined;
 };
 
 /**
@@ -491,6 +496,7 @@ export const DiffView = (props: Props) => {
               reviewed: props.isReviewed(index()),
               untrackable: !row().trackable,
               checkable: row().checkable,
+              tagged: props.rowTag?.(index()) !== undefined,
               'block-first': blockEdges().firsts.has(index()),
               'block-last': blockEdges().lasts.has(index()),
               composing: inComposing(index()),
@@ -543,6 +549,14 @@ export const DiffView = (props: Props) => {
             <td class="line">{row().oldLine ?? ''}</td>
             <td class="line">{row().newLine ?? ''}</td>
             <td class="text">
+              {/* Named once, on the first row of a run of rows of the same other group. */}
+              <Show
+                when={
+                  props.rowTag?.(index()) !== props.rowTag?.(index() - 1) && props.rowTag?.(index())
+                }
+              >
+                {(tag) => <span class="row-tag">{tag()}</span>}
+              </Show>
               <code data-sign={sign(row())} style={{ '--hang': hangingIndent(row().text) }}>
                 <Code
                   tokens={tokensOf(row())}

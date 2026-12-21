@@ -743,6 +743,69 @@ describe('Web UI', { timeout: 30_000 }, () => {
     await expect.poll(() => page.getByLabel('Base').textContent()).toBe('HEAD~1');
   });
 
+  test('REQ-WEB-GROUP: shows the files under the groups the agent posted, with their summaries, and the lines in no group', async () => {
+    await server.group([
+      {
+        title: 'Purpose',
+        summary: 'Why **this**',
+        groups: [{ title: 'Core', summary: 'The point', items: ['a.ts:2'] }],
+      },
+    ]);
+    const nav = page.locator('nav.files.grouped');
+    await nav.waitFor();
+    await expect(nav.locator('.group-title').allTextContents()).resolves.toEqual([
+      'Purpose',
+      'Core',
+      'In no group (1 lines)',
+    ]);
+    await expect(nav.locator('.path').allTextContents()).resolves.toEqual(['a.ts', 'b.ts']);
+    await expect(page.locator('.group-header h2').allTextContents()).resolves.toEqual([
+      'Purpose',
+      'Core',
+      'In no group (1 lines)',
+    ]);
+    await expect(page.locator('.group-header strong').textContent()).resolves.toBe('this');
+    // A line written since is in no group, and is marked so where it is shown.
+    repo.write({ 'a.ts': ['a1', 'A2', 'new', ...lines('a', 10).slice(2)] });
+    await page.locator('tr.tagged', { hasText: 'new' }).waitFor();
+    await expect(page.locator('.row-tag').allTextContents()).resolves.toContain('In no group');
+    await expect(row('add', 'A2').getAttribute('class')).resolves.not.toContain('tagged');
+  });
+
+  test('REQ-WEB-GROUP-VIEW: switches between the groups and the files, keeping the choice', async () => {
+    await server.group([{ title: 'Core', summary: '', items: ['b.ts', 'a.ts'] }]);
+    const grouped = page.locator('nav.files.grouped');
+    await grouped.waitFor();
+    await expect(grouped.locator('.path').allTextContents()).resolves.toEqual(['b.ts', 'a.ts']);
+    await page.getByRole('button', { name: 'Files', exact: true }).click();
+    await grouped.waitFor({ state: 'detached' });
+    await expect(page.locator('.file-header .path').allTextContents()).resolves.toEqual([
+      'a.ts',
+      'b.ts',
+    ]);
+    await page.reload();
+    await row('add', 'A2').waitFor();
+    await expect(grouped.count()).resolves.toBe(0);
+    await page.getByRole('button', { name: 'Groups', exact: true }).click();
+    await grouped.waitFor();
+    await expect(page.locator('.file-header .path').allTextContents()).resolves.toEqual([
+      'b.ts',
+      'a.ts',
+    ]);
+  });
+
+  test('REQ-WEB-GROUP-REQUEST: asks the agent to group the changes, and to post the grouping again', async () => {
+    await page.getByRole('button', { name: 'Group changes' }).click();
+    await expect
+      .poll(() => sent().map((item) => item.text))
+      .toEqual([expect.stringMatching(/^The reviewer asks you to group the changes/)]);
+    await server.group([{ title: 'Core', summary: '', items: ['a.ts'] }]);
+    await page.getByRole('button', { name: /^Regroup/ }).click();
+    await expect
+      .poll(() => sent().map((item) => item.text))
+      .toEqual([expect.stringContaining('- b.ts:1')]);
+  });
+
   test.todo('REQ-WEB-LAYOUT: switches between unified and split layouts');
   const commentOn = (locator: Locator) =>
     locator.getByRole('button', { name: 'Comment on this line' });

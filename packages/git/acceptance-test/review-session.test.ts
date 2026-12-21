@@ -1035,3 +1035,112 @@ describe('snapshots of the working tree', () => {
     expect(refCount()).toBe(1);
   });
 });
+
+describe('groups of changes', () => {
+  /** The title of the group that holds a changed line, or null when none does. */
+  const groupAt = (
+    session: ReviewSession,
+    path: string,
+    kind: 'add' | 'del',
+    text: string,
+  ): string | null => {
+    const { file, row } = at(session, path, kind, text);
+    const key = session.files[file]?.rows[row]?.key;
+    const leaves = (groups: NonNullable<ReviewSession['grouping']>['groups']): typeof groups =>
+      groups.flatMap((group) => (group.groups.length > 0 ? leaves(group.groups) : [group]));
+    const holder = leaves(session.grouping?.groups ?? []).find((group) =>
+      group.items.some((item) => key !== null && key !== undefined && item.keys.includes(key)),
+    );
+    return holder?.title ?? null;
+  };
+
+  const two = [
+    { title: 'Top', summary: 'n1 and n2', items: ['a.ts:11'] },
+    { title: 'Bottom', summary: '', items: ['a.ts:12'] },
+  ];
+
+  test('REQ-APP-GROUP: a grouping belongs to the workspace, stays after reopening, and posting again replaces it', async () => {
+    env.repo.commit('add', { 'a.ts': [...lines('a', 10), 'n1', 'n2'] });
+    await (await open()).group(two);
+    const reopened = await open();
+    expect(reopened.grouping?.groups.map((group) => group.title)).toEqual(['Top', 'Bottom']);
+    await reopened.group([{ title: 'All', summary: '', items: ['a.ts'] }]);
+    expect((await open()).grouping?.groups.map((group) => group.title)).toEqual(['All']);
+    // Another branch is another workspace, without the grouping.
+    env.repo.git('checkout', '--quiet', '-b', 'other');
+    expect((await open()).grouping).toBeNull();
+  });
+
+  test('REQ-APP-GROUP-RESOLVE: line numbers name the lines as they are when posted, edits not yet shown included', async () => {
+    env.repo.commit('add', { 'a.ts': [...lines('a', 10), 'n1', 'n2'] });
+    const session = await open();
+    env.repo.write({ 'a.ts': ['top', ...lines('a', 10), 'n1', 'n2'] });
+    await session.group([
+      { title: 'Top', summary: '', items: ['a.ts:1'] },
+      { title: 'Rest', summary: '', items: ['a.ts:12-13'] },
+    ]);
+    expect(groupAt(session, 'a.ts', 'add', 'top')).toBe('Top');
+    expect(groupAt(session, 'a.ts', 'add', 'n1')).toBe('Rest');
+    expect(groupAt(session, 'a.ts', 'add', 'n2')).toBe('Rest');
+    expect(session.ungrouped).toEqual([]);
+  });
+
+  test('REQ-APP-GROUP-RESOLVE: a grouping that names what the diff does not have is not taken', async () => {
+    env.repo.commit('add', { 'a.ts': [...lines('a', 10), 'n1', 'n2'] });
+    const session = await open();
+    await session.group(two);
+    await expect(
+      session.group([{ title: 'Missing', summary: '', items: ['b.ts'] }]),
+    ).rejects.toThrow('b.ts is not a changed file of the diff');
+    expect((await open()).grouping?.groups.map((group) => group.title)).toEqual(['Top', 'Bottom']);
+  });
+
+  test('REQ-APP-GROUP-RESOLVE: the changed lines no group holds are reported', async () => {
+    env.repo.commit('add', { 'a.ts': [...lines('a', 10), 'n1', 'n2'] });
+    const session = await open();
+    const ungrouped = await session.group([{ title: 'Top', summary: '', items: ['a.ts:11'] }]);
+    expect(ungrouped).toEqual([
+      { path: 'a.ts', newLines: [12, 12], oldLines: null, untrackable: 0 },
+    ]);
+  });
+
+  test('REQ-APP-GROUP-TRACK: lines stay in their group through commits, edits elsewhere and renames', async () => {
+    env.repo.write({ 'a.ts': [...lines('a', 10), 'n1', 'n2'] });
+    await (await open()).group(two);
+    env.repo.commit('commit them', { 'a.ts': ['top', ...lines('a', 10), 'n1', 'n2'] });
+    env.repo.git('mv', 'a.ts', 'b.ts');
+    env.repo.commit('rename', {});
+    const session = await open();
+    expect(groupAt(session, 'b.ts', 'add', 'n1')).toBe('Top');
+    expect(groupAt(session, 'b.ts', 'add', 'n2')).toBe('Bottom');
+    expect(groupAt(session, 'b.ts', 'add', 'top')).toBeNull();
+  });
+
+  test('REQ-APP-GROUP-TRACK: a line written or rewritten after posting is in no group, even between lines of one', async () => {
+    env.repo.commit('add', { 'a.ts': [...lines('a', 10), 'n1', 'n2', 'n3'] });
+    await (await open()).group([{ title: 'All', summary: '', items: ['a.ts'] }]);
+    env.repo.write({ 'a.ts': [...lines('a', 10), 'n1', 'between', 'n2', 'N3'] });
+    const session = await open();
+    expect(groupAt(session, 'a.ts', 'add', 'n1')).toBe('All');
+    expect(groupAt(session, 'a.ts', 'add', 'n2')).toBe('All');
+    expect(groupAt(session, 'a.ts', 'add', 'between')).toBeNull();
+    expect(groupAt(session, 'a.ts', 'add', 'N3')).toBeNull();
+    // Posting the file again takes in what it has now.
+    await session.group([{ title: 'All', summary: '', items: ['a.ts'] }]);
+    expect(groupAt(session, 'a.ts', 'add', 'between')).toBe('All');
+  });
+
+  test('REQ-APP-GROUP-REQUEST: asks the agent for a grouping, and to post it again with the lines in no group', async () => {
+    env.repo.commit('add', { 'a.ts': [...lines('a', 10), 'n1', 'n2'] });
+    const session = await open();
+    await session.requestGrouping();
+    expect(env.deps.feedback.sent.at(-1)).toMatch(
+      /^The reviewer asks you to group the changes under review in Kaiko.* with kaiko_group\.$/,
+    );
+    await session.group([{ title: 'Top', summary: '', items: ['a.ts:11'] }]);
+    await session.requestGrouping();
+    const [ask, ...rest] = env.deps.feedback.sent.at(-1)?.split('\n') ?? [];
+    expect(ask).toMatch(/^The reviewer asks you to post the grouping .* again with kaiko_group\.$/);
+    expect(rest).toEqual(['These changed lines are in no group now:', '- a.ts:12']);
+  });
+});

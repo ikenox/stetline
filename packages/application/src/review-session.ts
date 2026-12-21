@@ -4,6 +4,8 @@ import { createComment, isUnread, lastAgentReplyAt, locateComment } from '@kaiko
 import { formatComment, formatReply } from '@kaiko/review';
 import type { Elsewhere } from '@kaiko/review';
 import type { Progress, Reviewed } from '@kaiko/review';
+import type { GroupInput, Grouping, UngroupedRun } from '@kaiko/review';
+import { formatGroupRequest, resolveGrouping, ungroupedRuns } from '@kaiko/review';
 import { checkableKeys, markRows, fileProgress, setKeys } from '@kaiko/review';
 
 import type { DiffCache } from './diff-cache';
@@ -45,6 +47,7 @@ export class ReviewSession {
   #loaded: LoadedTarget;
   #reviewed: Reviewed;
   #comments: Comment[];
+  #grouping: Grouping | null;
 
   private constructor(
     deps: Dependencies,
@@ -52,12 +55,14 @@ export class ReviewSession {
     loaded: LoadedTarget,
     reviewed: Reviewed,
     comments: Comment[],
+    grouping: Grouping | null,
   ) {
     this.#deps = deps;
     this.#spec = spec;
     this.#loaded = loaded;
     this.#reviewed = reviewed;
     this.#comments = comments;
+    this.#grouping = grouping;
   }
 
   /** Opens a target: loads it and prunes expired data. */
@@ -67,7 +72,8 @@ export class ReviewSession {
     const loaded = await loadTarget(deps, spec, now);
     const reviewed = await deps.store.reviewedKeys();
     const comments = await commentsOf(deps, loaded);
-    const session = new ReviewSession(deps, spec, loaded, reviewed, comments);
+    const grouping = await deps.store.grouping(loaded.workspace);
+    const session = new ReviewSession(deps, spec, loaded, reviewed, comments, grouping);
     await session.#touchDisplayed(now);
     return session;
   }
@@ -135,6 +141,45 @@ export class ReviewSession {
       location: locateComment(comment, this.#loaded.files),
       unread: isUnread(comment),
     }));
+  }
+
+  /** The grouping the agent last posted for the workspace (REQ-APP-GROUP), or null when none. */
+  get grouping(): Grouping | null {
+    return this.#grouping;
+  }
+
+  /** The runs of changed lines that no group holds (REQ-APP-GROUP-TRACK). */
+  get ungrouped(): readonly UngroupedRun[] {
+    return ungroupedRuns(this.#grouping, this.#loaded.files);
+  }
+
+  /**
+   * Puts the agent's grouping in place of the workspace's (REQ-APP-GROUP): loads the target again,
+   * so that the agent's line numbers are read against the target as it is now, and resolves the
+   * grouping against that diff (REQ-APP-GROUP-RESOLVE). Throws a `GroupingError` and keeps the
+   * grouping there was when it names something the diff does not have. Returns the runs of changed
+   * lines no group holds.
+   */
+  async group(groups: readonly GroupInput[]): Promise<readonly UngroupedRun[]> {
+    await this.refresh();
+    const grouping = resolveGrouping(groups, this.#loaded.files);
+    await this.#deps.store.saveGrouping(
+      this.#loaded.workspace,
+      grouping,
+      await this.#deps.clock.now(),
+    );
+    this.#grouping = grouping;
+    return this.ungrouped;
+  }
+
+  /**
+   * Asks the agent to group the changes, or to post its grouping again with the lines no group
+   * holds (REQ-APP-GROUP-REQUEST).
+   */
+  async requestGrouping(): Promise<void> {
+    await this.#deps.feedback.send(
+      formatGroupRequest(this.#grouping, this.ungrouped, this.#elsewhere),
+    );
   }
 
   /**
@@ -351,6 +396,7 @@ export class ReviewSession {
     this.#loaded = await loadTarget(this.#deps, this.#spec, now);
     this.#reviewed = await this.#deps.store.reviewedKeys();
     this.#comments = await commentsOf(this.#deps, this.#loaded);
+    this.#grouping = await this.#deps.store.grouping(this.#loaded.workspace);
     await this.#touchDisplayed(now);
   }
 
@@ -402,6 +448,9 @@ export class ReviewSession {
       .map((comment) => comment.id);
     if (current.length > 0) {
       await this.#deps.store.touchComments(this.#loaded.workspace, current, now);
+    }
+    if (this.#grouping !== null) {
+      await this.#deps.store.touchGrouping(this.#loaded.workspace, now);
     }
   }
 }

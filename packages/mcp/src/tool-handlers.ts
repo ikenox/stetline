@@ -1,8 +1,9 @@
 import type { KaikoServer, TargetSpec } from '@kaiko/server';
+import { formatRun } from '@kaiko/server';
 import type { McpServer, RegisteredTool } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { resolve } from 'node:path';
 
-import { FEEDBACK_FEED, OPEN, REPLY } from './tools';
+import { FEEDBACK_FEED, GROUP, OPEN, REPLY } from './tools';
 
 /** What the tools work on: the MCP server's own state, which outlives a reload of the tools. */
 export type ToolSession = {
@@ -14,6 +15,11 @@ export type ToolSession = {
    * made to show `spec`. `spec.home` may be any directory in the session's working tree.
    */
   appFor(dir: string, spec: TargetSpec): Promise<KaikoServer>;
+  /**
+   * The app server already started for the target of `spec` (its base aside), as `appFor` would
+   * find it, without making it show `spec`; undefined when none was started.
+   */
+  appStarted(dir: string, spec: TargetSpec): Promise<KaikoServer | undefined>;
   /** The app servers started so far. */
   servers(): Iterable<Promise<KaikoServer>>;
   /** Opens a URL in the user's default browser, for `kaiko_open` with `open_browser`. */
@@ -86,5 +92,50 @@ export const registerTools = (mcp: McpServer, session: ToolSession): RegisteredT
       ],
       isError: true,
     };
+  }),
+
+  // The target's app server as it is, so that its base stays; one is started when none is.
+  mcp.registerTool(GROUP.name, GROUP.config, async ({ worktree, branch, groups, ...input }) => {
+    if (worktree !== undefined && branch !== undefined) {
+      return {
+        content: [{ type: 'text', text: 'Give worktree or branch, not both.' }],
+        isError: true,
+      };
+    }
+    const cwd = resolve(session.startedIn, input.cwd ?? '.');
+    const spec: TargetSpec = {
+      target: branch === undefined ? { kind: 'worktree' } : { kind: 'branch', name: branch },
+      home: cwd,
+    };
+    const dir = resolve(cwd, worktree ?? '.');
+    const app = (await session.appStarted(dir, spec)) ?? (await session.appFor(dir, spec));
+    try {
+      const ungrouped = await app.group(groups);
+      const text =
+        ungrouped.length === 0
+          ? 'Grouped. Every changed line is in a group.'
+          : [
+              'Grouped. These changed lines are in no group:',
+              ...ungrouped.map((run) => `- ${formatRun(run)}`),
+            ].join('\n');
+      return { content: [{ type: 'text', text }] };
+    } catch (error) {
+      // By name, as the error's class comes from code that may have been loaded again since.
+      if (error instanceof Error && error.name === 'GroupingError') {
+        return {
+          content: [
+            {
+              type: 'text',
+              text: `The grouping was not taken:\n${error.message
+                .split('\n')
+                .map((problem) => `- ${problem}`)
+                .join('\n')}`,
+            },
+          ],
+          isError: true,
+        };
+      }
+      throw error;
+    }
   }),
 ];

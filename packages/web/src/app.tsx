@@ -1,4 +1,13 @@
-import type { Comment, FileDiff, FileSummary, PullRequest, Review, ReviewChange } from '@kaiko/api';
+import type {
+  Comment,
+  FileDiff,
+  FileSummary,
+  Group,
+  Grouping,
+  PullRequest,
+  Review,
+  ReviewChange,
+} from '@kaiko/api';
 import type { Accessor } from 'solid-js';
 import {
   batch,
@@ -22,8 +31,10 @@ import { DiffView, FilePath, Generated, isDone, LineStat, Progress } from './dif
 import type { Draft } from './draft';
 import { draftOn, fileKey, placeDraft } from './draft';
 import { createFileTreeLayout } from './file-tree-layout';
+import type { GroupedEntry } from './grouping';
+import { groupedEntries, leafTitles, rowGroups } from './grouping';
 import type { ThreadActions } from './thread';
-import { flashReplies, jumpToThread, pendingCount, Unresolved } from './thread';
+import { Body, flashReplies, jumpToThread, pendingCount, Unresolved } from './thread';
 import { createNotifications, Toasts } from './toasts';
 import { arrivals, createReadTracker, lastAgentReplyAt } from './unread';
 
@@ -190,6 +201,112 @@ const Footer = (props: {
   );
 };
 
+/** How the diff is read while a grouping exists (REQ-WEB-GROUP-VIEW). */
+type View = 'groups' | 'files';
+const VIEW_KEY = 'kaiko.view';
+
+/** The view last chosen, kept across visits; by group unless the files were chosen. */
+const storedView = (): View => {
+  try {
+    return localStorage.getItem(VIEW_KEY) === 'files' ? 'files' : 'groups';
+  } catch {
+    return 'groups';
+  }
+};
+
+const storeView = (view: View): void => {
+  try {
+    localStorage.setItem(VIEW_KEY, view);
+  } catch {
+    // Not kept: the next visit starts by group.
+  }
+};
+
+/**
+ * The header of a group in the grouped view (REQ-WEB-GROUP): the groups it is in, its title with
+ * the progress of its lines, and its summary as Markdown.
+ */
+const GroupHeader = (props: {
+  readonly group: Group;
+  readonly parents: readonly string[];
+  readonly onOpenLink: (url: string) => void;
+}) => (
+  <section classList={{ 'group-header': true, parent: props.group.leaf === null }}>
+    <Show when={props.parents.length > 0}>
+      <div class="group-parents">{props.parents.join(' › ')}</div>
+    </Show>
+    <h2>
+      <Progress progress={props.group.progress} />
+      <span>{props.group.title}</span>
+    </h2>
+    <Show when={props.group.summary.trim() !== ''}>
+      <Body text={props.group.summary} onOpenLink={props.onOpenLink} />
+    </Show>
+  </section>
+);
+
+/**
+ * The file list by group (REQ-WEB-GROUP): the tree of groups, each with the progress of its lines
+ * and the files it has lines in, with the progress of those; then the files with lines in no group.
+ */
+const GroupNav = (props: {
+  readonly grouping: Grouping;
+  readonly files: readonly FileSummary[];
+  readonly current: number;
+  readonly onGo: (file: number) => void;
+}) => {
+  const FileButton = (file: {
+    readonly file: number;
+    readonly progress: FileSummary['progress'];
+  }) => (
+    <Show when={props.files[file.file]}>
+      {(summary) => (
+        <button
+          type="button"
+          classList={{
+            file: true,
+            active: file.file === props.current,
+            done: file.progress.total > 0 && file.progress.reviewed === file.progress.total,
+          }}
+          onClick={() => props.onGo(file.file)}
+        >
+          <Progress progress={file.progress} />
+          <span class="path">
+            <FilePath file={summary()} />
+          </span>
+        </button>
+      )}
+    </Show>
+  );
+  const Node = (node: { readonly group: Group }) => (
+    <div class="group">
+      <div class="group-title" title={node.group.summary}>
+        <Progress progress={node.group.progress} />
+        <span>{node.group.title}</span>
+      </div>
+      <div class="group-children">
+        <For each={node.group.groups}>{(child) => <Node group={child} />}</For>
+        <For each={node.group.files}>{(file) => <FileButton {...file} />}</For>
+      </div>
+    </div>
+  );
+  return (
+    <nav class="files grouped">
+      <For each={props.grouping.groups}>{(group) => <Node group={group} />}</For>
+      <Show when={props.grouping.ungrouped.length > 0}>
+        <div class="group ungrouped">
+          <div class="group-title">
+            <span>{`In no group (${props.grouping.ungroupedLines} lines)`}</span>
+          </div>
+          <div class="group-children">
+            <For each={props.grouping.ungrouped}>{(file) => <FileButton {...file} />}</For>
+          </div>
+        </div>
+      </Show>
+    </nav>
+  );
+};
+
 /** Where the view starts below the toolbar, which stays at the top (REQ-WEB-TOOLBAR). */
 const viewTop = (): number =>
   document.querySelector('.toolbar')?.getBoundingClientRect().bottom ?? 0;
@@ -254,6 +371,64 @@ export const App = () => {
   };
 
   const layout = createFileTreeLayout();
+
+  /** The view chosen for reading while a grouping exists (REQ-WEB-GROUP-VIEW). */
+  const [viewChoice, setViewChoice] = createSignal<View>(storedView());
+  const chooseView = (view: View) => {
+    setViewChoice(view);
+    storeView(view);
+  };
+  /** The grouping shown: the agent's, unless there is none or the file view was chosen. */
+  const grouping = (): Grouping | null =>
+    viewChoice() === 'files' ? null : (review()?.grouping ?? null);
+  /**
+   * What the grouped view shows, by key (`groupedEntries`), a file by its `fileKey` so that it
+   * stays the same element of the page from one load to the next (REQ-WEB-FOLLOW).
+   */
+  const entries = createMemo((): ReadonlyMap<string, GroupedEntry> => {
+    const shown = grouping();
+    if (shown === null) {
+      return new Map();
+    }
+    return new Map(
+      [...groupedEntries(shown, keys().length)].map(([key, entry]) => [
+        entry.kind === 'file' ? `f:${keys()[entry.file] ?? key}` : key,
+        entry,
+      ]),
+    );
+  });
+  const entryKeys = createMemo(() => [...entries().keys()], [], {
+    equals: (a, b) => a.length === b.length && a.every((key, index) => key === b[index]),
+  });
+  const titles = createMemo(() => {
+    const shown = grouping();
+    return shown === null ? [] : leafTitles(shown);
+  });
+  /**
+   * What a changed row of a file is when not of the group the file is shown under: the group it
+   * is in, or that it is in none (REQ-WEB-GROUP).
+   */
+  const rowTagOf = (key: string, leaf: number | null) => {
+    const groups = createMemo(() => {
+      const shown = grouping();
+      const index = indexOf().get(key);
+      return shown === null || index === undefined ? new Map() : rowGroups(shown, index);
+    });
+    return (row: number): string | undefined => {
+      const group = groups().get(row);
+      if (group === undefined || group === leaf) {
+        return undefined;
+      }
+      return group === null ? 'In no group' : `In “${titles()[group] ?? ''}”`;
+    };
+  };
+  /** Asks the agent to group the changes, or to post its grouping again (REQ-WEB-GROUP-REQUEST). */
+  const [groupAsked, setGroupAsked] = createSignal(false);
+  const requestGrouping = async () => {
+    setGroupAsked(true);
+    await run(() => api.grouping.request());
+    setTimeout(() => setGroupAsked(false), 3000);
+  };
   /**
    * The agent's replies seen so far, per thread, and the notifications of those that arrived while
    * the page was open (REQ-WEB-COMMENT-NOTIFY).
@@ -479,11 +654,15 @@ export const App = () => {
   /** Follows which file is at the top of the view. */
   const followScroll = () => {
     const start = viewTop();
+    // The file whose section starts last above the top of the view: in the grouped view the
+    // files are not in the order of the review.
     let top = 0;
+    let closest = -Infinity;
     for (const [element, key] of sections) {
-      const index = indexOf().get(key) ?? 0;
-      if (element.getBoundingClientRect().top <= start + 1 && index > top) {
-        top = index;
+      const { top: at } = element.getBoundingClientRect();
+      if (at <= start + 1 && at > closest) {
+        closest = at;
+        top = indexOf().get(key) ?? 0;
       }
     }
     setCurrent(top);
@@ -751,6 +930,65 @@ export const App = () => {
     }
   };
 
+  /** A file's section of the diff: its header and, unless collapsed, its rows. */
+  const fileSection = (key: string, rowTag?: (row: number) => string | undefined) => {
+    let section: HTMLDivElement | undefined;
+    keepInViewOnCollapse(
+      () => section,
+      () => isCollapsed(key),
+    );
+    const index = () => indexOf().get(key) ?? 0;
+    const loaded = () => diffs[key];
+    return (
+      <Show when={summaryOf(key)}>
+        {(file) => (
+          <div
+            id={`file-${index()}`}
+            class="file-section"
+            ref={(element) => {
+              section = element;
+              observe(element, key);
+            }}
+            style={
+              loaded() === undefined && !isCollapsed(key) && !isWithheld(key)
+                ? { 'min-height': `${file().rowCount * 20 + 40}px` }
+                : undefined
+            }
+          >
+            <DiffView
+              file={file()}
+              diff={loaded()?.diff}
+              version={loaded()?.version}
+              isReviewed={(row) => isRowReviewed(key, row)}
+              collapsed={isCollapsed(key)}
+              withheld={isWithheld(key)}
+              onReveal={() => reveal(key)}
+              onCollapsedChange={(collapsed) => setChosen(key, { collapsed, done: isDone(file()) })}
+              onFileToggle={() => toggleFile(key)}
+              onRowClick={(row) => clickRow(key, row)}
+              onHunkToggle={(hunk) => toggleHunk(key, hunk)}
+              comments={commentsOf(key)}
+              draft={((written) =>
+                written === undefined || written.file !== key
+                  ? undefined
+                  : { body: written.body, sending: draftSending(), rows: draftRows(written) })(
+                draft(),
+              )}
+              onCommentClick={(row, shift) => startOrExtendComment(key, row, shift)}
+              onDraftInput={(body) =>
+                setDraft((written) => (written === undefined ? undefined : { ...written, body }))
+              }
+              onCommentAdd={(pending) => void addComment(pending)}
+              onCommentCancel={() => setDraft(undefined)}
+              {...(rowTag === undefined ? {} : { rowTag })}
+              {...threadActions}
+            />
+          </div>
+        )}
+      </Show>
+    );
+  };
+
   // The target and base the app server was opened with (REQ-WEB-TARGET); the page has no way to
   // switch them.
   void run(() => api.review.get());
@@ -820,6 +1058,49 @@ export const App = () => {
             </Show>
           </button>
         </div>
+        {/* By group or by file, while the agent's grouping exists (REQ-WEB-GROUP-VIEW). */}
+        <Show when={review()?.grouping}>
+          <div class="view-toggles" role="group" aria-label="View">
+            <button
+              type="button"
+              aria-pressed={viewChoice() === 'groups'}
+              onClick={() => chooseView('groups')}
+            >
+              Groups
+            </button>
+            <button
+              type="button"
+              aria-pressed={viewChoice() === 'files'}
+              onClick={() => chooseView('files')}
+            >
+              Files
+            </button>
+          </div>
+        </Show>
+        {/* Asks the agent to group the changes, or to post its grouping again with the lines in
+            no group (REQ-WEB-GROUP-REQUEST). */}
+        <Show when={review()}>
+          {(shown) => (
+            <button
+              type="button"
+              class="request-grouping"
+              disabled={groupAsked()}
+              title={
+                shown().grouping === null
+                  ? 'Ask the agent to group the changes'
+                  : 'Ask the agent to post its grouping again'
+              }
+              onClick={() => void requestGrouping()}
+            >
+              {groupAsked() ? 'Asked' : shown().grouping === null ? 'Group changes' : 'Regroup'}
+              <Show when={(shown().grouping?.ungroupedLines ?? 0) > 0 && !groupAsked()}>
+                <span class="count" title="Changed lines in no group">
+                  {shown().grouping?.ungroupedLines}
+                </span>
+              </Show>
+            </button>
+          )}
+        </Show>
         {/* What is kept to send later, with the way to send it all, wherever the reviewer is
             (REQ-WEB-COMMENT-PENDING). */}
         <Show when={pending() > 0}>
@@ -873,34 +1154,48 @@ export const App = () => {
                 />
               }
             >
-              <nav class="files">
-                <For each={keys()}>
-                  {(key) => (
-                    <Show when={summaryOf(key)}>
-                      {(file) => (
-                        <button
-                          type="button"
-                          classList={{
-                            file: true,
-                            active: indexOf().get(key) === current(),
-                            done:
-                              file().progress.total > 0 &&
-                              file().progress.reviewed === file().progress.total,
-                          }}
-                          onClick={() => scrollToFile(indexOf().get(key) ?? 0)}
-                        >
-                          <Progress progress={file().progress} />
-                          <span class="path">
-                            <FilePath file={file()} />
-                          </span>
-                          <Generated file={file()} />
-                          <Unresolved count={unresolvedIn(key)} />
-                        </button>
+              <Show
+                when={grouping()}
+                fallback={
+                  <nav class="files">
+                    <For each={keys()}>
+                      {(key) => (
+                        <Show when={summaryOf(key)}>
+                          {(file) => (
+                            <button
+                              type="button"
+                              classList={{
+                                file: true,
+                                active: indexOf().get(key) === current(),
+                                done:
+                                  file().progress.total > 0 &&
+                                  file().progress.reviewed === file().progress.total,
+                              }}
+                              onClick={() => scrollToFile(indexOf().get(key) ?? 0)}
+                            >
+                              <Progress progress={file().progress} />
+                              <span class="path">
+                                <FilePath file={file()} />
+                              </span>
+                              <Generated file={file()} />
+                              <Unresolved count={unresolvedIn(key)} />
+                            </button>
+                          )}
+                        </Show>
                       )}
-                    </Show>
-                  )}
-                </For>
-              </nav>
+                    </For>
+                  </nav>
+                }
+              >
+                {(shown) => (
+                  <GroupNav
+                    grouping={shown()}
+                    files={review()?.files ?? []}
+                    current={current()}
+                    onGo={scrollToFile}
+                  />
+                )}
+              </Show>
             </Show>
           </aside>
           <div
@@ -915,70 +1210,60 @@ export const App = () => {
           <Show when={review()?.files.length !== 0} fallback={<p class="empty">No changes.</p>}>
             {/* By the files' identities, so that a file kept from one load to the next is the same
                 element of the page (REQ-WEB-FOLLOW). */}
-            <For each={keys()}>
-              {(key) => {
-                let section: HTMLDivElement | undefined;
-                keepInViewOnCollapse(
-                  () => section,
-                  () => isCollapsed(key),
-                );
-                const index = () => indexOf().get(key) ?? 0;
-                const loaded = () => diffs[key];
-                return (
-                  <Show when={summaryOf(key)}>
-                    {(file) => (
-                      <div
-                        id={`file-${index()}`}
-                        class="file-section"
-                        ref={(element) => {
-                          section = element;
-                          observe(element, key);
-                        }}
-                        style={
-                          loaded() === undefined && !isCollapsed(key) && !isWithheld(key)
-                            ? { 'min-height': `${file().rowCount * 20 + 40}px` }
-                            : undefined
+            <Show
+              when={grouping() !== null}
+              fallback={<For each={keys()}>{(key) => fileSection(key)}</For>}
+            >
+              <For each={entryKeys()}>
+                {(entryKey) => (
+                  <Show when={entries().get(entryKey)}>
+                    {(entry) => {
+                      const shown = entry();
+                      switch (shown.kind) {
+                        case 'group':
+                          return (
+                            <GroupHeader
+                              group={shown.group}
+                              parents={shown.parents}
+                              onOpenLink={(url) => void openLink(url)}
+                            />
+                          );
+                        case 'file': {
+                          const key = entryKey.slice(2);
+                          return fileSection(key, rowTagOf(key, shown.leaf));
                         }
-                      >
-                        <DiffView
-                          file={file()}
-                          diff={loaded()?.diff}
-                          version={loaded()?.version}
-                          isReviewed={(row) => isRowReviewed(key, row)}
-                          collapsed={isCollapsed(key)}
-                          withheld={isWithheld(key)}
-                          onReveal={() => reveal(key)}
-                          onCollapsedChange={(collapsed) =>
-                            setChosen(key, { collapsed, done: isDone(file()) })
-                          }
-                          onFileToggle={() => toggleFile(key)}
-                          onRowClick={(row) => clickRow(key, row)}
-                          onHunkToggle={(hunk) => toggleHunk(key, hunk)}
-                          comments={commentsOf(key)}
-                          draft={((written) =>
-                            written === undefined || written.file !== key
-                              ? undefined
-                              : {
-                                  body: written.body,
-                                  sending: draftSending(),
-                                  rows: draftRows(written),
-                                })(draft())}
-                          onCommentClick={(row, shift) => startOrExtendComment(key, row, shift)}
-                          onDraftInput={(body) =>
-                            setDraft((written) =>
-                              written === undefined ? undefined : { ...written, body },
-                            )
-                          }
-                          onCommentAdd={(pending) => void addComment(pending)}
-                          onCommentCancel={() => setDraft(undefined)}
-                          {...threadActions}
-                        />
-                      </div>
-                    )}
+                        case 'elsewhere':
+                          return (
+                            <button
+                              type="button"
+                              class="group-elsewhere"
+                              onClick={() => scrollToFile(shown.file)}
+                            >
+                              {`${review()?.files[shown.file]?.path ?? ''} has lines here too, shown under “${titles()[shown.shownIn] ?? ''}” above`}
+                            </button>
+                          );
+                        case 'ungrouped':
+                          return (
+                            <section class="group-header ungrouped">
+                              <h2>
+                                <span>{`In no group (${grouping()?.ungroupedLines ?? 0} lines)`}</span>
+                              </h2>
+                            </section>
+                          );
+                        case 'rest':
+                          return (
+                            <section class="group-header">
+                              <h2>
+                                <span>Files without changed lines</span>
+                              </h2>
+                            </section>
+                          );
+                      }
+                    }}
                   </Show>
-                );
-              }}
-            </For>
+                )}
+              </For>
+            </Show>
             <Show when={review()}>
               {(shown) => <Footer files={shown().files} onGo={scrollToFile} />}
             </Show>

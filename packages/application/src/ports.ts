@@ -1,6 +1,6 @@
 import type { Ancestry, Commit, SnapshotRecord, SnapshotRef } from '@kaiko/lineage';
 import type { EdgeDiff } from '@kaiko/lineage';
-import type { Comment, Reply, ReplyAuthor } from '@kaiko/review';
+import type { Comment, Grouping, Reply, ReplyAuthor } from '@kaiko/review';
 
 export type CommandResult = {
   readonly exitCode: number;
@@ -72,6 +72,13 @@ export interface ReviewStore {
   deleteReply(workspace: string, id: string, author: ReplyAuthor, at: number): Promise<void>;
   /** Records that comments were used (displayed on their lines) now. */
   touchComments(workspace: string, ids: readonly string[], now: number): Promise<void>;
+
+  /** The grouping the agent last posted for a workspace (REQ-APP-GROUP), or null when none. */
+  grouping(workspace: string): Promise<Grouping | null>;
+  /** Puts a grouping in place of the workspace's, and records that it was used now. */
+  saveGrouping(workspace: string, grouping: Grouping, now: number): Promise<void>;
+  /** Records that the workspace's grouping was used (displayed) now. */
+  touchGrouping(workspace: string, now: number): Promise<void>;
 
   /** Snapshots observed on a working tree, in observation order. */
   snapshots(worktree: string): Promise<SnapshotRecord[]>;

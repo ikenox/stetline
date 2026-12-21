@@ -1,7 +1,7 @@
 import type { ReviewStore } from '@kaiko/application';
 import type { SnapshotRecord, SnapshotRef } from '@kaiko/lineage';
 import { observeWorkingTree } from '@kaiko/lineage';
-import type { Comment, Reply, ReplyAuthor } from '@kaiko/review';
+import type { Comment, Grouping, Reply, ReplyAuthor } from '@kaiko/review';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -44,6 +44,11 @@ CREATE TABLE IF NOT EXISTS workspace_comment_replies (
 );
 CREATE INDEX IF NOT EXISTS workspace_comment_replies_by_comment
   ON workspace_comment_replies (workspace, comment_id);
+CREATE TABLE IF NOT EXISTS workspace_groupings (
+  workspace TEXT PRIMARY KEY,
+  grouping TEXT NOT NULL,
+  last_used INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS migrations (name TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS snapshots (
   seq INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -108,6 +113,9 @@ const isReply = (value: unknown): value is Reply =>
   typeof value.body === 'string' &&
   'at' in value &&
   typeof value.at === 'number';
+
+const isGrouping = (value: unknown): value is Grouping =>
+  typeof value === 'object' && value !== null && 'groups' in value && Array.isArray(value.groups);
 
 const toSnapshot = (row: Record<string, unknown>): SnapshotRecord => ({
   seq: Number(row['seq']),
@@ -324,6 +332,32 @@ export class SqliteReviewStore implements ReviewStore {
     return Promise.resolve();
   }
 
+  grouping(workspace: string): Promise<Grouping | null> {
+    const row = this.#db
+      .prepare('SELECT grouping FROM workspace_groupings WHERE workspace = ?')
+      .get(workspace);
+    const grouping: unknown = row === undefined ? null : JSON.parse(String(row['grouping']));
+    return Promise.resolve(isGrouping(grouping) ? grouping : null);
+  }
+
+  saveGrouping(workspace: string, grouping: Grouping, now: number): Promise<void> {
+    this.#db
+      .prepare(
+        `INSERT INTO workspace_groupings (workspace, grouping, last_used) VALUES (?, ?, ?)
+         ON CONFLICT (workspace) DO UPDATE
+           SET grouping = excluded.grouping, last_used = excluded.last_used`,
+      )
+      .run(workspace, JSON.stringify(grouping), now);
+    return Promise.resolve();
+  }
+
+  touchGrouping(workspace: string, now: number): Promise<void> {
+    this.#db
+      .prepare('UPDATE workspace_groupings SET last_used = ? WHERE workspace = ?')
+      .run(now, workspace);
+    return Promise.resolve();
+  }
+
   snapshots(worktree: string): Promise<SnapshotRecord[]> {
     return Promise.resolve(this.#snapshots(worktree));
   }
@@ -359,6 +393,7 @@ export class SqliteReviewStore implements ReviewStore {
       this.#db.prepare('DELETE FROM reviewed WHERE last_used < ?').run(limit);
       this.#db.prepare('DELETE FROM comments WHERE last_used < ?').run(limit);
       this.#db.prepare('DELETE FROM workspace_comments WHERE last_used < ?').run(limit);
+      this.#db.prepare('DELETE FROM workspace_groupings WHERE last_used < ?').run(limit);
       this.#db
         .prepare(
           `DELETE FROM workspace_comment_replies WHERE NOT EXISTS (
