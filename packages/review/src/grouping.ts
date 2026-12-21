@@ -1,4 +1,4 @@
-import type { DisplayedFile, Row } from '@kaiko/lineage';
+import type { DisplayedFile, ReviewKey, Row } from '@kaiko/lineage';
 
 import type { Reviewed } from './review-state';
 import { isCheckable } from './review-state';
@@ -22,7 +22,7 @@ export type GroupInput = {
 export type GroupItem = {
   /** The path of the file when posted. */
   readonly path: string;
-  readonly keys: readonly string[];
+  readonly keys: readonly ReviewKey[];
 };
 
 export type Group = {
@@ -139,7 +139,7 @@ export const resolveGrouping = (
     problems.push('The grouping has no groups.');
   }
   const grouping = { groups: groups.map((group) => resolveGroup(group, files, problems)) };
-  const holder = new Map<string, number>();
+  const holder = new Map<ReviewKey, number>();
   grouping.groups.forEach((group, index) => {
     for (const item of group.items) {
       for (const key of item.keys) {
@@ -161,8 +161,8 @@ export const resolveGrouping = (
 };
 
 /** The group of each review key, by its index in the grouping. */
-export const groupOfKeys = (grouping: Grouping): ReadonlyMap<string, number> => {
-  const groupOf = new Map<string, number>();
+export const groupOfKeys = (grouping: Grouping): ReadonlyMap<ReviewKey, number> => {
+  const groupOf = new Map<ReviewKey, number>();
   grouping.groups.forEach((group, index) => {
     for (const item of group.items) {
       for (const key of item.keys) {
@@ -179,7 +179,7 @@ export const groupOfKeys = (grouping: Grouping): ReadonlyMap<string, number> => 
  * unchanged line, undefined.
  */
 export const placeRows = (
-  groupOf: ReadonlyMap<string, number>,
+  groupOf: ReadonlyMap<ReviewKey, number>,
   file: DisplayedFile,
 ): readonly (number | null | undefined)[] =>
   file.rows.map((row) =>
@@ -191,7 +191,7 @@ export type GroupProgress = { readonly reviewed: number; readonly total: number 
 
 /** The progress of each group a file has lines in, by its index in the grouping. */
 export const groupProgress = (
-  groupOf: ReadonlyMap<string, number>,
+  groupOf: ReadonlyMap<ReviewKey, number>,
   reviewed: Reviewed,
   file: DisplayedFile,
 ): ReadonlyMap<number, GroupProgress> => {
@@ -232,7 +232,7 @@ export const ungroupedRuns = (
   grouping: Grouping | null,
   files: readonly DisplayedFile[],
 ): readonly UngroupedRun[] => {
-  const groupOf = grouping === null ? new Map<string, number>() : groupOfKeys(grouping);
+  const groupOf = grouping === null ? new Map<ReviewKey, number>() : groupOfKeys(grouping);
   const runs: UngroupedRun[] = [];
   for (const file of files) {
     const places = placeRows(groupOf, file);

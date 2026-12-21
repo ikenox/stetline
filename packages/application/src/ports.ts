@@ -1,5 +1,5 @@
 import type { Ancestry, Commit, SnapshotRecord, SnapshotRef } from '@kaiko/lineage';
-import type { EdgeDiff } from '@kaiko/lineage';
+import type { EdgeDiff, ReviewKey } from '@kaiko/lineage';
 import type { Comment, Grouping, Reply, ReplyAuthor } from '@kaiko/review';
 
 export type CommandResult = {
@@ -28,12 +28,12 @@ export interface CommandRunner {
  */
 export interface ReviewStore {
   /** The review keys marked as reviewed. */
-  reviewedKeys(): Promise<ReadonlySet<string>>;
+  reviewedKeys(): Promise<ReadonlySet<ReviewKey>>;
   /** Marks keys as reviewed, keeping the time of keys that already are. */
-  addReviewed(keys: readonly string[], now: number): Promise<void>;
-  removeReviewed(keys: readonly string[]): Promise<void>;
+  addReviewed(keys: readonly ReviewKey[], now: number): Promise<void>;
+  removeReviewed(keys: readonly ReviewKey[]): Promise<void>;
   /** Records that reviewed keys were used (displayed) now. */
-  touchReviewed(keys: readonly string[], now: number): Promise<void>;
+  touchReviewed(keys: readonly ReviewKey[], now: number): Promise<void>;
 
   /** The comments of a workspace, in the order they were written, with their replies. */
   comments(workspace: string): Promise<Comment[]>;
