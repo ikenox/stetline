@@ -32,7 +32,7 @@ import type { Draft } from './draft';
 import { draftOn, fileKey, placeDraft } from './draft';
 import { createFileTreeLayout } from './file-tree-layout';
 import type { GroupedEntry } from './grouping';
-import { groupedEntries, leafTitles, rowGroups } from './grouping';
+import { groupedEntries, rowGroups } from './grouping';
 import type { ThreadActions } from './thread';
 import { Body, flashReplies, jumpToThread, pendingCount, Unresolved } from './thread';
 import { createNotifications, Toasts } from './toasts';
@@ -223,18 +223,14 @@ const storeView = (view: View): void => {
 };
 
 /**
- * The header of a group in the grouped view (REQ-WEB-GROUP): the groups it is in, its title with
- * the progress of its lines, and its summary as Markdown.
+ * The header of a group in the grouped view (REQ-WEB-GROUP): its title with the progress of its
+ * lines, and its summary as Markdown.
  */
 const GroupHeader = (props: {
   readonly group: Group;
-  readonly parents: readonly string[];
   readonly onOpenLink: (url: string) => void;
 }) => (
-  <section classList={{ 'group-header': true, parent: props.group.leaf === null }}>
-    <Show when={props.parents.length > 0}>
-      <div class="group-parents">{props.parents.join(' › ')}</div>
-    </Show>
+  <section class="group-header">
     <h2>
       <Progress progress={props.group.progress} />
       <span>{props.group.title}</span>
@@ -246,7 +242,7 @@ const GroupHeader = (props: {
 );
 
 /**
- * The file list by group (REQ-WEB-GROUP): the tree of groups, each with the progress of its lines
+ * The file list by group (REQ-WEB-GROUP): the groups in order, each with the progress of its lines
  * and the files it has lines in, with the progress of those; then the files with lines in no group.
  */
 const GroupNav = (props: {
@@ -278,21 +274,20 @@ const GroupNav = (props: {
       )}
     </Show>
   );
-  const Node = (node: { readonly group: Group }) => (
+  const GroupItem = (item: { readonly group: Group }) => (
     <div class="group">
-      <div class="group-title" title={node.group.summary}>
-        <Progress progress={node.group.progress} />
-        <span>{node.group.title}</span>
+      <div class="group-title" title={item.group.summary}>
+        <Progress progress={item.group.progress} />
+        <span>{item.group.title}</span>
       </div>
       <div class="group-children">
-        <For each={node.group.groups}>{(child) => <Node group={child} />}</For>
-        <For each={node.group.files}>{(file) => <FileButton {...file} />}</For>
+        <For each={item.group.files}>{(file) => <FileButton {...file} />}</For>
       </div>
     </div>
   );
   return (
     <nav class="files grouped">
-      <For each={props.grouping.groups}>{(group) => <Node group={group} />}</For>
+      <For each={props.grouping.groups}>{(group) => <GroupItem group={group} />}</For>
       <Show when={props.grouping.ungrouped.length > 0}>
         <div class="group ungrouped">
           <div class="group-title">
@@ -402,13 +397,13 @@ export const App = () => {
   });
   const titles = createMemo(() => {
     const shown = grouping();
-    return shown === null ? [] : leafTitles(shown);
+    return shown === null ? [] : shown.groups.map((group) => group.title);
   });
   /**
    * What a changed row of a file is when not of the group the file is shown under: the group it
    * is in, or that it is in none (REQ-WEB-GROUP).
    */
-  const rowTagOf = (key: string, leaf: number | null) => {
+  const rowTagOf = (key: string, own: number | null) => {
     const groups = createMemo(() => {
       const shown = grouping();
       const index = indexOf().get(key);
@@ -416,7 +411,7 @@ export const App = () => {
     });
     return (row: number): string | undefined => {
       const group = groups().get(row);
-      if (group === undefined || group === leaf) {
+      if (group === undefined || group === own) {
         return undefined;
       }
       return group === null ? 'In no group' : `In “${titles()[group] ?? ''}”`;
@@ -1224,13 +1219,12 @@ export const App = () => {
                           return (
                             <GroupHeader
                               group={shown.group}
-                              parents={shown.parents}
                               onOpenLink={(url) => void openLink(url)}
                             />
                           );
                         case 'file': {
                           const key = entryKey.slice(2);
-                          return fileSection(key, rowTagOf(key, shown.leaf));
+                          return fileSection(key, rowTagOf(key, shown.group));
                         }
                         case 'elsewhere':
                           return (

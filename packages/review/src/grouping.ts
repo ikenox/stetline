@@ -3,20 +3,19 @@ import type { DisplayedFile, Row } from '@kaiko/lineage';
 import type { Reviewed } from './review-state';
 import { isCheckable } from './review-state';
 
-// Groups of changes the agent posts (REQ-APP-GROUP): a tree of groups, each with a title and a
-// summary, whose leaves hold changed lines by their review keys. Which group a line is in is
-// decided by its key alone: a line no group holds is ungrouped, wherever it is (REQ-APP-GROUP-TRACK).
+// Groups of changes the agent posts (REQ-APP-GROUP): groups in order, each with a title and a
+// summary, holding changed lines by their review keys. Which group a line is in is decided by its
+// key alone: a line no group holds is ungrouped, wherever it is (REQ-APP-GROUP-TRACK).
 
-/** A group as the agent posts it: child groups or items, never both. */
+/** A group as the agent posts it. */
 export type GroupInput = {
   readonly title: string;
   readonly summary: string;
-  readonly groups?: readonly GroupInput[] | undefined;
   /**
    * `path` for every changed line of a file, or `path:first-last` for those of new-side lines with
    * the removed lines shown before and between them.
    */
-  readonly items?: readonly string[] | undefined;
+  readonly items: readonly string[];
 };
 
 /** What an item named when the grouping was posted: the changed lines it held. */
@@ -29,9 +28,7 @@ export type GroupItem = {
 export type Group = {
   readonly title: string;
   readonly summary: string;
-  /** Child groups, in order; empty for a group that holds items. */
-  readonly groups: readonly Group[];
-  /** Items, in order; empty for a group that holds child groups. */
+  /** In order. */
   readonly items: readonly GroupItem[];
 };
 
@@ -118,32 +115,14 @@ const resolveGroup = (
   files: readonly DisplayedFile[],
   problems: string[],
 ): Group => {
-  const groups = input.groups ?? [];
-  const items = input.items ?? [];
-  if (groups.length > 0 && items.length > 0) {
-    problems.push(`${input.title}: a group holds child groups or items, not both.`);
-  } else if (groups.length === 0 && items.length === 0) {
+  if (input.items.length === 0) {
     problems.push(`${input.title}: the group is empty.`);
   }
   return {
     title: input.title,
     summary: input.summary,
-    groups: groups.map((group) => resolveGroup(group, files, problems)),
-    items: items.flatMap((item) => resolveItem(item, files, problems) ?? []),
+    items: input.items.flatMap((item) => resolveItem(item, files, problems) ?? []),
   };
-};
-
-/** The groups that hold items, depth first: those a line can be in. */
-export const leafGroups = (grouping: Grouping): readonly Group[] => {
-  const leaves: Group[] = [];
-  const visit = (group: Group) => {
-    if (group.groups.length === 0) {
-      leaves.push(group);
-    }
-    group.groups.forEach(visit);
-  };
-  grouping.groups.forEach(visit);
-  return leaves;
 };
 
 /**
@@ -160,17 +139,16 @@ export const resolveGrouping = (
     problems.push('The grouping has no groups.');
   }
   const grouping = { groups: groups.map((group) => resolveGroup(group, files, problems)) };
-  const leaves = leafGroups(grouping);
   const holder = new Map<string, number>();
-  leaves.forEach((leaf, index) => {
-    for (const item of leaf.items) {
+  grouping.groups.forEach((group, index) => {
+    for (const item of group.items) {
       for (const key of item.keys) {
         const other = holder.get(key);
         if (other === index) {
-          problems.push(`${item.path}: a changed line is named twice in "${leaf.title}".`);
+          problems.push(`${item.path}: a changed line is named twice in "${group.title}".`);
         } else if (other !== undefined) {
-          const title = leaves[other]?.title ?? '';
-          problems.push(`${item.path}: a changed line is in both "${title}" and "${leaf.title}".`);
+          const title = grouping.groups[other]?.title ?? '';
+          problems.push(`${item.path}: a changed line is in both "${title}" and "${group.title}".`);
         }
         holder.set(key, index);
       }
@@ -182,11 +160,11 @@ export const resolveGrouping = (
   return grouping;
 };
 
-/** The leaf group of each review key, by its index in `leafGroups`. */
+/** The group of each review key, by its index in the grouping. */
 export const groupOfKeys = (grouping: Grouping): ReadonlyMap<string, number> => {
   const groupOf = new Map<string, number>();
-  leafGroups(grouping).forEach((leaf, index) => {
-    for (const item of leaf.items) {
+  grouping.groups.forEach((group, index) => {
+    for (const item of group.items) {
       for (const key of item.keys) {
         groupOf.set(key, index);
       }
@@ -196,7 +174,7 @@ export const groupOfKeys = (grouping: Grouping): ReadonlyMap<string, number> => 
 };
 
 /**
- * The leaf group of each row of a file, by its index in `leafGroups` (REQ-APP-GROUP-TRACK): for a
+ * The group of each row of a file, by its index in the grouping (REQ-APP-GROUP-TRACK): for a
  * changed line held by a group, that group; for any other changed line, null (ungrouped); for an
  * unchanged line, undefined.
  */
@@ -211,7 +189,7 @@ export const placeRows = (
 /** Reviewed and total trackable changed lines of a file in one group. */
 export type GroupProgress = { readonly reviewed: number; readonly total: number };
 
-/** The progress of each group a file has lines in, by its index in `leafGroups`. */
+/** The progress of each group a file has lines in, by its index in the grouping. */
 export const groupProgress = (
   groupOf: ReadonlyMap<string, number>,
   reviewed: Reviewed,

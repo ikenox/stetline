@@ -1585,15 +1585,8 @@ tr.flashing td,
   margin: 0 0 6px;
   font-size: 16px;
 }
-.group-header.parent h2 {
-  font-size: 18px;
-}
 .group-header.ungrouped h2 {
   color: var(--warning);
-}
-.group-header .group-parents {
-  color: var(--muted);
-  font-size: 12px;
 }
 .group-header .markdown {
   color: var(--fg);

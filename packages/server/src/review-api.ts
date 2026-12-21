@@ -28,7 +28,6 @@ import {
   groupOfKeys,
   groupProgress,
   InvalidRangeError,
-  leafGroups,
   placeRows,
   RowOutOfRangeError,
 } from '@kaiko/review';
@@ -176,8 +175,8 @@ const sum = (progress: readonly LineProgress[]): LineProgress => ({
 });
 
 /**
- * The agent's grouping as it falls on the diff shown (REQ-WEB-GROUP): each leaf group with the
- * files it has lines in now, first those its items named, in their order, and then any other
+ * The agent's grouping as it falls on the diff shown (REQ-WEB-GROUP): each group with the files it
+ * has lines in now, first those its items named, in their order, and then any other
  * (e.g. a file renamed since); the files with lines no group holds; and the runs of each file's
  * changed rows by group.
  */
@@ -187,40 +186,19 @@ const toGrouping = (session: ReviewSession): Grouping | null => {
     return null;
   }
   const groupOf = groupOfKeys(grouping);
-  const leaves = leafGroups(grouping);
   const perFile = files.map((file) => groupProgress(groupOf, reviewed, file));
-  const filesOf = (leaf: number, named: readonly string[]): GroupFile[] => {
+  const toGroup = (group: StoredGroup, index: number): Group => {
     const order = [
-      ...named.map((path) => fileAt(files, path)),
-      ...files.map((_file, index) => index),
+      ...group.items.map((item) => fileAt(files, item.path)),
+      ...files.map((_file, file) => file),
     ];
-    return [...new Set(order)].flatMap((file) => {
-      const progress = perFile[file]?.get(leaf);
+    const groupFiles = [...new Set(order)].flatMap((file) => {
+      const progress = perFile[file]?.get(index);
       return progress === undefined ? [] : [{ file, progress }];
     });
-  };
-  const toGroup = (group: StoredGroup): Group => {
-    if (group.groups.length > 0) {
-      const groups = group.groups.map(toGroup);
-      return {
-        title: group.title,
-        summary: group.summary,
-        groups,
-        leaf: null,
-        files: [],
-        progress: sum(groups.map((child) => child.progress)),
-      };
-    }
-    const leaf = leaves.indexOf(group);
-    const groupFiles = filesOf(
-      leaf,
-      group.items.map((item) => item.path),
-    );
     return {
       title: group.title,
       summary: group.summary,
-      groups: [],
-      leaf,
       files: groupFiles,
       progress: sum(groupFiles.map((file) => file.progress)),
     };

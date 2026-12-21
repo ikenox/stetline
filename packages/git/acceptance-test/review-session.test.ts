@@ -1046,9 +1046,7 @@ describe('groups of changes', () => {
   ): string | null => {
     const { file, row } = at(session, path, kind, text);
     const key = session.files[file]?.rows[row]?.key;
-    const leaves = (groups: NonNullable<ReviewSession['grouping']>['groups']): typeof groups =>
-      groups.flatMap((group) => (group.groups.length > 0 ? leaves(group.groups) : [group]));
-    const holder = leaves(session.grouping?.groups ?? []).find((group) =>
+    const holder = (session.grouping?.groups ?? []).find((group) =>
       group.items.some((item) => key !== null && key !== undefined && item.keys.includes(key)),
     );
     return holder?.title ?? null;

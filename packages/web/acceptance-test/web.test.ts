@@ -745,24 +745,19 @@ describe('Web UI', { timeout: 30_000 }, () => {
 
   test('REQ-WEB-GROUP: shows the files under the groups the agent posted, with their summaries, and the lines in no group', async () => {
     await server.group([
-      {
-        title: 'Purpose',
-        summary: 'Why **this**',
-        groups: [{ title: 'Core', summary: 'The point', items: ['a.ts:2'] }],
-      },
+      { title: 'Core', summary: 'Why **this**', items: ['a.ts:2'] },
+      { title: 'Follow', summary: 'What follows', items: ['b.ts'] },
     ]);
     const nav = page.locator('nav.files.grouped');
     await nav.waitFor();
     await expect(nav.locator('.group-title').allTextContents()).resolves.toEqual([
-      'Purpose',
       'Core',
-      'In no group (1 lines)',
+      'Follow',
     ]);
     await expect(nav.locator('.path').allTextContents()).resolves.toEqual(['a.ts', 'b.ts']);
     await expect(page.locator('.group-header h2').allTextContents()).resolves.toEqual([
-      'Purpose',
       'Core',
-      'In no group (1 lines)',
+      'Follow',
     ]);
     await expect(page.locator('.group-header strong').textContent()).resolves.toBe('this');
     // A line written since is in no group, and is marked so where it is shown.

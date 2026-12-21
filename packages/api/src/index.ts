@@ -153,22 +153,18 @@ export type LineProgress = { readonly reviewed: number; readonly total: number }
 /** A file's lines in a group, and their progress. */
 export type GroupFile = { readonly file: number; readonly progress: LineProgress };
 
-/** A group of changes the agent posted (REQ-WEB-GROUP): child groups, or the files it has lines in. */
+/** A group of changes the agent posted (REQ-WEB-GROUP): the files it has lines in. */
 export type Group = {
   readonly title: string;
   /** Markdown. */
   readonly summary: string;
-  /** Child groups, in order; empty for a group that holds lines. */
-  readonly groups: readonly Group[];
-  /** For a group that holds lines, its number among those groups (depth first); else null. */
-  readonly leaf: number | null;
-  /** The files it has lines in now, in the agent's order; empty for a group of groups. */
+  /** The files it has lines in now, in the agent's order. */
   readonly files: readonly GroupFile[];
-  /** The progress of every line under it. */
+  /** The progress of all its lines. */
   readonly progress: LineProgress;
 };
 
-/** Rows `first ..= last` of a file, all changed lines of one leaf group, or of none (`null`). */
+/** Rows `first ..= last` of a file, all changed lines of one group (its index), or of none (`null`). */
 export type GroupRun = {
   readonly first: number;
   readonly last: number;

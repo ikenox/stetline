@@ -7,7 +7,6 @@ import {
   groupOfKeys,
   GroupingError,
   groupProgress,
-  leafGroups,
   placeRows,
   resolveGrouping,
   ungroupedRuns,
@@ -61,16 +60,13 @@ describe('resolveGrouping', () => {
   test('REQ-APP-GROUP-RESOLVE: a file names its changed lines, a range those of its new-side lines and the removed lines between', () => {
     const grouping = resolveGrouping(
       [
-        {
-          title: 'Purpose',
-          summary: 'why',
-          groups: [leaf('Core', ['src/a.ts:2-3']), leaf('Rest', ['src/a.ts:4', 'src/gone.ts'])],
-        },
+        { title: 'Core', summary: 'why', items: ['src/a.ts:2-3'] },
+        leaf('Rest', ['src/a.ts:4', 'src/gone.ts']),
         leaf('New', ['src/b.ts']),
       ],
       files,
     );
-    expect(leafGroups(grouping).map((group) => group.items)).toEqual([
+    expect(grouping.groups.map((group) => group.items)).toEqual([
       // The line removed in its place is shown before it, and goes with it.
       [{ path: 'src/a.ts', keys: ['d2', 'a2'] }],
       [
@@ -85,13 +81,13 @@ describe('resolveGrouping', () => {
 
   test('REQ-APP-GROUP-RESOLVE: a range takes the removed lines inside it and right before it', () => {
     const grouping = resolveGrouping([leaf('All', ['src/a.ts:2'])], files);
-    expect(leafGroups(grouping)[0]?.items).toEqual([{ path: 'src/a.ts', keys: ['d2', 'a2'] }]);
+    expect(grouping.groups[0]?.items).toEqual([{ path: 'src/a.ts', keys: ['d2', 'a2'] }]);
   });
 
   test('REQ-APP-GROUP-RESOLVE: a path with a colon is a path when the diff has it', () => {
     const odd = makeFile('a:1', [row('add', 'x', null, 1)], 'added');
     const grouping = resolveGrouping([leaf('Odd', ['a:1'])], [odd]);
-    expect(leafGroups(grouping)[0]?.items).toEqual([{ path: 'a:1', keys: ['x'] }]);
+    expect(grouping.groups[0]?.items).toEqual([{ path: 'a:1', keys: ['x'] }]);
   });
 
   test('REQ-APP-GROUP-RESOLVE: names every problem and takes nothing', () => {
@@ -101,8 +97,7 @@ describe('resolveGrouping', () => {
           [
             leaf('One', ['src/a.ts', 'missing.ts', 'src/a.ts:1', 'src/a.ts:5-4']),
             leaf('Two', ['src/a.ts:4-5', 'src/gone.ts:1']),
-            { title: 'Both', summary: '', groups: [leaf('X', ['src/b.ts'])], items: ['src/b.ts'] },
-            { title: 'Empty', summary: '' },
+            leaf('Empty', []),
           ],
           files,
         );
@@ -116,7 +111,6 @@ describe('resolveGrouping', () => {
       'src/a.ts:1: the lines hold no changed line of the diff (name a removed file by its path alone).',
       'src/a.ts:5-4: lines 5-4 are not a range.',
       'src/gone.ts:1: the lines hold no changed line of the diff (name a removed file by its path alone).',
-      'Both: a group holds child groups or items, not both.',
       'Empty: the group is empty.',
       'src/a.ts: a changed line is in both "One" and "Two".',
     ]);

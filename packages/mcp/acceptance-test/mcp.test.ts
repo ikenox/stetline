@@ -332,27 +332,14 @@ describe("Kaiko's MCP server", () => {
     );
     const result = await client.callTool({
       name: 'kaiko_group',
-      arguments: {
-        groups: [
-          {
-            title: 'Purpose',
-            summary: 'Why',
-            groups: [{ title: 'Core', summary: '**A2**', items: ['a.ts:2'] }],
-          },
-        ],
-      },
+      arguments: { groups: [{ title: 'Core', summary: '**A2**', items: ['a.ts:2'] }] },
     });
     expect(result.isError).not.toBe(true);
     expect(JSON.stringify(result.content)).toContain('Every changed line is in a group.');
     const review = await api.review.get();
     expect(review.base.name).toBe('feature~1');
     expect(review.grouping?.groups).toMatchObject([
-      {
-        title: 'Purpose',
-        summary: 'Why',
-        leaf: null,
-        groups: [{ title: 'Core', summary: '**A2**', leaf: 0, files: [{ file: 0 }] }],
-      },
+      { title: 'Core', summary: '**A2**', files: [{ file: 0 }] },
     ]);
     expect(review.grouping?.ungroupedLines).toBe(0);
   });
