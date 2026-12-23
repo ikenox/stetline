@@ -1,5 +1,5 @@
-/** The columns a tab takes, which `tab-size` in style.css repeats. */
-const TAB_SIZE = 8;
+/** The columns a tab takes, as on GitHub, which `tab-size` in style.css repeats. */
+const TAB_SIZE = 4;
 
 /** The columns of the sign and the space after it, which `.sign` in style.css repeats. */
 export const SIGN_COLUMNS = 2;
