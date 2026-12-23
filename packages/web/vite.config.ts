@@ -13,5 +13,7 @@ export default defineConfig(({ mode }) => ({
     // The largest chunks are grammars for syntax highlighting, each loaded only for its language.
     chunkSizeWarningLimit: 1024,
   },
+  // The highlighting worker loads grammars lazily, which only a module worker can.
+  worker: { format: 'es' },
   test: { environment: 'node' },
 }));

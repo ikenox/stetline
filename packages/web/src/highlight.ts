@@ -1,5 +1,4 @@
 import type { Source } from '@kaiko/api';
-import type { HighlighterCore } from 'shiki/core';
 import type { BundledLanguage } from 'shiki/langs';
 import { bundledLanguages } from 'shiki/langs';
 
@@ -25,6 +24,12 @@ export type Highlighted = {
   readonly request: SourceRequest;
   readonly lines: readonly (readonly Token[])[];
 };
+
+/** Gives the tokens of each line of a text, or `undefined` when it takes too long. */
+export type Tokenize = (
+  text: string,
+  language: BundledLanguage,
+) => Promise<readonly (readonly Token[])[] | undefined>;
 
 const isLanguage = (name: string): name is BundledLanguage => Object.hasOwn(bundledLanguages, name);
 
@@ -69,70 +74,20 @@ export const tokensOfLine = (
   return content === text || `${content}\r` === text ? tokens : undefined;
 };
 
-/**
- * GitHub's themes, which the page's own backgrounds and diff colors follow: in the dark, the dimmed
- * one, lower in contrast than the default.
- */
-const THEMES = { light: 'github-light-default', dark: 'github-dark-dimmed' } as const;
-
-let highlighter: Promise<HighlighterCore> | undefined;
-
-/**
- * One highlighter for the page, loaded when it is first used so that the diff shows before it;
- * languages are loaded the first time they are used.
- */
-const getHighlighter = (): Promise<HighlighterCore> => {
-  highlighter ??= (async () => {
-    const [
-      { createHighlighterCore },
-      { createJavaScriptRegexEngine },
-      { default: light },
-      { default: dark },
-    ] = await Promise.all([
-      import('shiki/core'),
-      import('shiki/engine/javascript'),
-      import('shiki/themes/github-light-default.mjs'),
-      import('shiki/themes/github-dark-dimmed.mjs'),
-    ]);
-    return createHighlighterCore({
-      themes: [light, dark],
-      langs: [],
-      engine: createJavaScriptRegexEngine(),
-    });
-  })();
-  return highlighter;
-};
-
-/** The tokens of each line of `text`, highlighted as `language`. */
-export const tokenize = async (
-  text: string,
-  language: BundledLanguage,
-): Promise<readonly (readonly Token[])[]> => {
-  const instance = await getHighlighter();
-  await instance.loadLanguage(bundledLanguages[language]);
-  return instance
-    .codeToTokensWithThemes(text, { lang: language, themes: THEMES })
-    .map((line) =>
-      line.map((token) => ({
-        content: token.content,
-        color: token.variants['light']?.color,
-        dark: token.variants['dark']?.color,
-      })),
-    );
-};
-
 /** How many highlighted sources are kept. A source never changes, so it is kept as it is. */
 const CACHE_LIMIT = 200;
 const cache = new Map<string, Promise<Highlighted | undefined>>();
 
 /**
  * Highlights a source read with `read`, which gives `undefined` when the source could not be read
- * (e.g. the server is gone); it is read again when next asked. `undefined` when it cannot be read
- * whole (too large, missing) or highlighted (its grammar fails), so that it is shown plain.
+ * (e.g. the server is gone); it is read again when next asked. `tokenize` gives its tokens, or
+ * `undefined` when that takes too long. `undefined` when the source cannot be read whole (too
+ * large, missing) or highlighted (too slow, its grammar fails), so that it is shown plain.
  */
 export const highlight = (
   request: SourceRequest,
   read: (request: SourceRequest) => Promise<Source | undefined>,
+  tokenize: Tokenize,
 ): Promise<Highlighted | undefined> => {
   const key = JSON.stringify([request.blob, request.lines, request.language]);
   const cached = cache.get(key);
@@ -149,7 +104,8 @@ export const highlight = (
       if (source.kind !== 'text') {
         return undefined;
       }
-      return { request, lines: await tokenize(source.text, request.language) };
+      const lines = await tokenize(source.text, request.language);
+      return lines === undefined ? undefined : { request, lines };
     } catch {
       cache.delete(key);
       return undefined;

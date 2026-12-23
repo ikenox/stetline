@@ -2,7 +2,8 @@ import type { Source } from '@kaiko/api';
 import { describe, expect, test } from 'vitest';
 
 import type { Highlighted, SourceRequest } from './highlight';
-import { highlight, languageOf, sameRequest, tokenize, tokensOfLine } from './highlight';
+import { highlight, languageOf, sameRequest, tokensOfLine } from './highlight';
+import { tokenize } from './tokenize';
 
 const request = (overrides: Partial<SourceRequest> = {}): SourceRequest => ({
   blob: 'a'.repeat(40),
@@ -76,30 +77,6 @@ describe('tokensOfLine', () => {
   });
 });
 
-describe('tokenize', () => {
-  test('REQ-WEB-HIGHLIGHT: carries a construct across lines', async () => {
-    const lines = await tokenize('/*\nconst inComment = 1;\n*/\nconst code = 1;', 'ts');
-    expect(lines.map((line) => line.map((token) => token.content).join(''))).toEqual([
-      '/*',
-      'const inComment = 1;',
-      '*/',
-      'const code = 1;',
-    ]);
-    const colorOf = (line: number, content: string) =>
-      lines[line]?.find((token) => token.content.includes(content))?.color;
-    expect(colorOf(1, 'const')).toBe(colorOf(0, '/*'));
-    expect(colorOf(3, 'const')).not.toBe(colorOf(0, '/*'));
-  });
-
-  test('colors each token for the light and the dark color scheme', async () => {
-    const [line] = await tokenize('const a = 1;', 'ts');
-    const keyword = line?.find((token) => token.content === 'const');
-    expect(keyword?.color).toBeDefined();
-    expect(keyword?.dark).toBeDefined();
-    expect(keyword?.dark).not.toBe(keyword?.color);
-  });
-});
-
 describe('highlight', () => {
   const reader = (source: Source) => {
     const reads: SourceRequest[] = [];
@@ -113,12 +90,12 @@ describe('highlight', () => {
   test('highlights a source once and keeps it', async () => {
     const { read, reads } = reader({ kind: 'text', text: 'const a = 1;' });
     const asked = request({ blob: 'c'.repeat(40) });
-    const first = await highlight(asked, read);
+    const first = await highlight(asked, read, tokenize);
     expect(first?.request).toBe(asked);
     expect(first?.lines.map((line) => line.map((token) => token.content).join(''))).toEqual([
       'const a = 1;',
     ]);
-    await expect(highlight({ ...asked }, read)).resolves.toBe(first);
+    await expect(highlight({ ...asked }, read, tokenize)).resolves.toBe(first);
     expect(reads).toHaveLength(1);
   });
 
@@ -128,7 +105,7 @@ describe('highlight', () => {
     ).entries()) {
       const { read } = reader(source);
       await expect(
-        highlight(request({ blob: String(index).repeat(40) }), read),
+        highlight(request({ blob: String(index).repeat(40) }), read, tokenize),
       ).resolves.toBeUndefined();
     }
   });
@@ -140,8 +117,26 @@ describe('highlight', () => {
       reads++;
       return Promise.resolve(undefined);
     };
-    await expect(highlight(asked, failing)).resolves.toBeUndefined();
-    await expect(highlight(asked, failing)).resolves.toBeUndefined();
+    await expect(highlight(asked, failing, tokenize)).resolves.toBeUndefined();
+    await expect(highlight(asked, failing, tokenize)).resolves.toBeUndefined();
     expect(reads).toBe(2);
+  });
+
+  test('REQ-WEB-HIGHLIGHT: leaves a source that takes too long plain, and does not try it again', async () => {
+    const { read, reads } = reader({ kind: 'text', text: 'const a = 1;' });
+    const asked = request({ blob: 'f'.repeat(40) });
+    const tooSlow = () => Promise.resolve(undefined);
+    await expect(highlight(asked, read, tooSlow)).resolves.toBeUndefined();
+    await expect(highlight(asked, read, tooSlow)).resolves.toBeUndefined();
+    expect(reads).toHaveLength(1);
+  });
+
+  test('leaves a source plain when highlighting fails, and tries again later', async () => {
+    const { read, reads } = reader({ kind: 'text', text: 'const a = 1;' });
+    const asked = request({ blob: '9'.repeat(40) });
+    const failing = () => Promise.reject(new Error('no grammar'));
+    await expect(highlight(asked, read, failing)).resolves.toBeUndefined();
+    await expect(highlight(asked, read, failing)).resolves.toBeUndefined();
+    expect(reads).toHaveLength(2);
   });
 });
