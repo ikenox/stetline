@@ -1,6 +1,5 @@
 import type { Source } from '@kaiko/api';
 import type { BundledLanguage } from 'shiki/langs';
-import { bundledLanguages } from 'shiki/langs';
 
 /** A highlighted piece of a line, with its color in the light and in the dark color scheme. */
 export type Token = {
@@ -31,7 +30,11 @@ export type Tokenize = (
   language: BundledLanguage,
 ) => Promise<readonly (readonly Token[])[] | undefined>;
 
-const isLanguage = (name: string): name is BundledLanguage => Object.hasOwn(bundledLanguages, name);
+/** The names of the languages Shiki has a grammar for, put in by the build (vite.config.ts). */
+declare const __HIGHLIGHTED_LANGUAGES__: readonly string[];
+const languages: ReadonlySet<string> = new Set(__HIGHLIGHTED_LANGUAGES__);
+
+const isLanguage = (name: string): name is BundledLanguage => languages.has(name);
 
 /**
  * The language of a file, by its name: the extension (`a.ts`), or the whole name for files named
