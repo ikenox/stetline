@@ -159,6 +159,28 @@ describe('Web UI', { timeout: 30_000 }, () => {
     await expect(row('add', 'd1').locator('td.text span').count()).resolves.toBe(0);
   });
 
+  test('REQ-WEB-HIGHLIGHT: shows and operates the diff while a file is being highlighted', async () => {
+    // Highlighting that never ends: the worker is replaced by one that spins.
+    const other = await browser.newPage();
+    try {
+      await other.route(/tokenize-worker/, (route) =>
+        route.fulfill({ contentType: 'text/javascript', body: 'for (;;) {}' }),
+      );
+      await other.goto(server.url);
+      const added = other.locator('tr.add', { hasText: 'A2' });
+      await added.waitFor();
+      await expect(added.locator('td.text span[style]').count()).resolves.toBe(0);
+      // All of a.ts is reviewed by the click, so it collapses (REQ-WEB-FILE-COLLAPSE).
+      await added.click();
+      await other
+        .locator('.file-header', { hasText: 'a.ts' })
+        .getByRole('button', { name: 'Expand file' })
+        .waitFor();
+    } finally {
+      await other.close();
+    }
+  });
+
   test('REQ-WEB-INLINE-DIFF: marks the parts of a replaced line that changed', async () => {
     // e.ts is on the mainline, so that only the edit to it is a change of the branch.
     repo.setMainline(

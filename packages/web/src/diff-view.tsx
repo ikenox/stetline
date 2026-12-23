@@ -12,6 +12,7 @@ import type { CharRange } from './inline-diff';
 import { inlineChanges, piecesToShow } from './inline-diff';
 import type { ThreadActions, Writing } from './thread';
 import { Composer, flashingThread, Thread, Unresolved } from './thread';
+import { tokenizeInWorker } from './tokenize-in-worker';
 
 /**
  * The comment being written on the file (REQ-WEB-COMMENT): on rows `first ..= last`, or, with no
@@ -174,11 +175,15 @@ const createHighlighted = (
 ): Accessor<Highlighted | undefined> => {
   const current = createMemo(request, undefined, { equals: sameRequest });
   const [highlighted] = createResource(current, (next) =>
-    highlight(next, async ({ blob, lines }) => {
-      // A failed read has no data: the side is shown plain, and read again when next shown.
-      const { data } = await api.source.read({ blob, lines });
-      return data;
-    }),
+    highlight(
+      next,
+      async ({ blob, lines }) => {
+        // A failed read has no data: the side is shown plain, and read again when next shown.
+        const { data } = await api.source.read({ blob, lines });
+        return data;
+      },
+      tokenizeInWorker,
+    ),
   );
   // Tokens of the side shown before are not used while those of this side are on their way.
   return () => {
