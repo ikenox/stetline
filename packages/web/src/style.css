@@ -661,7 +661,7 @@ td.text code {
   text-indent: calc(-1 * var(--indent));
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  tab-size: 8;
+  tab-size: 4;
   font-family: var(--code-font);
 }
 tr.hunk td {

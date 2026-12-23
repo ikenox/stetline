@@ -12,8 +12,8 @@ describe('hangingIndent', () => {
   });
 
   test('advances a tab to the next tab stop', () => {
-    expect(hangingIndent('\treturn a;')).toBe(10);
-    expect(hangingIndent('  \treturn a;')).toBe(10);
+    expect(hangingIndent('\treturn a;')).toBe(6);
+    expect(hangingIndent('  \treturn a;')).toBe(6);
   });
 
   test('stops at the first character that is not whitespace', () => {
