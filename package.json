@@ -18,6 +18,7 @@
     "fix:fmt": "oxfmt --write .",
     "sample": "tsx scripts/sample-repo.ts",
     "build:packages": "node scripts/build-packages.ts",
+    "audit:packages": "node scripts/audit-packages.ts",
     "release:tag": "node scripts/release-tag.ts"
   },
   "devDependencies": {

@@ -5,13 +5,18 @@ on:
     branches: [main]
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
+permissions:
+  contents: read
 jobs:
   ci:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: ./.github/actions/setup-node
       - run: pnpm check
       - run: pnpm --filter @kaiko/web exec playwright install --with-deps chromium
       - run: pnpm test
       - run: pnpm build:packages
+      # Also run by the release workflow; here it fails before a version is tagged.
+      - uses: ./.github/actions/setup-gitleaks
+      - run: pnpm audit:packages
