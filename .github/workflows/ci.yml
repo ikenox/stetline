@@ -15,3 +15,6 @@ jobs:
       - run: pnpm --filter @kaiko/web exec playwright install --with-deps chromium
       - run: pnpm test
       - run: pnpm build:packages
+      # Also run by the release workflow; here it fails before a version is tagged.
+      - uses: ./.github/actions/setup-gitleaks
+      - run: pnpm audit:packages

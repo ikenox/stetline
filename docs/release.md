@@ -30,28 +30,34 @@ The repository's own `plugin.json` has no version: Claude Code reads it only whe
 
    It tags `v<version>` (`scripts/release-tag.ts`), and refuses unless the commit is the tip of `origin/main`, nothing is left uncommitted, and the version has no tag yet. Wait for CI on main to pass first: the release workflow does not run the checks and tests again.
 
-3. The pushed tag runs `.github/workflows/release.yml`, which builds the packages and stages both on npm (`npm stage publish`). It uploads through trusted publishing (OIDC), so the repository holds no token.
-4. Audit what was staged ([below](#auditing-the-staged-packages)). A published version cannot be taken back for certain, so this comes before the approval.
+3. The pushed tag runs `.github/workflows/release.yml`, which builds the packages, audits them ([below](#auditing-the-packages)) and stages both on npm (`npm stage publish`). It uploads through trusted publishing (OIDC), so the repository holds no token.
+4. Check that what was staged is what the tag builds ([below](#checking-what-was-staged)). A published version cannot be taken back for certain, so this comes before the approval.
 5. Approve both staged versions, with 2FA: on npmjs.com, in each package's "Staged Packages" tab, or with `npm stage list` and `npm stage approve <stage-id>` (npm 11.15.0 or later). Only then do they become `latest`. The workflow cannot approve, so whoever takes over CI or GitHub still cannot publish a version on their own.
 
 Approve the CLI and the plugin together: they carry the same bundle and are meant to go out as one release.
 
-## Auditing the staged packages
+## Auditing the packages
 
-Look for credentials and anything else that must not be public. On the commit of the release tag, with nothing uncommitted, build the packages again and scan them with [gitleaks](https://github.com/gitleaks/gitleaks):
+`pnpm audit:packages` (`scripts/audit-packages.ts`) fails if `dist/packages` holds something that must not be public:
+
+- **A file not known to belong in the packages**, e.g. `.env`, `.npmrc` or a source map. The script lists the files that belong; when a package gets a new kind of file, add it there.
+- **A path of the machine that built them**: the repository's folder or the home folder.
+- **A credential**, found by [gitleaks](https://github.com/gitleaks/gitleaks), which has to be installed to run the audit on your machine.
+
+The release workflow runs it on the very files it then stages, and stages nothing if it fails. CI runs it on every pull request and on main, so that a problem shows up before a version is tagged.
+
+## Checking what was staged
+
+The audit in the workflow does not help when CI or GitHub itself is taken over. So before approving, on the commit of the release tag, with nothing uncommitted, build the packages on your machine:
 
 ```sh
 pnpm install --frozen-lockfile
 pnpm build:packages
 (cd dist/packages/cli && npm pack --dry-run)
 (cd dist/packages/claude-plugin && npm pack --dry-run)
-gitleaks dir dist/packages --redact -v
-grep -rnE '/Users/|/home/runner|_authToken|PRIVATE KEY' dist/packages
 ```
 
-- **The build is what was staged**: the `shasum` that `npm pack` prints for each package is the one in the log of the release workflow. If it is not, the scan says nothing about the staged packages: find out why before approving.
-- **No credentials**: gitleaks finds no leaks, and `grep` prints nothing.
-- **No files that should not be there**: the list `npm pack` prints has only the bundles, the built Web UI, the plugin's hooks and manifests, `README.md` and `LICENSE`; no `.env`, `.npmrc`, source maps, logs or databases.
+The `shasum` that `npm pack` prints for each package must be that of the staged version, as npm shows it (`npm stage view <stage-id>`), not only as the workflow's log says. If it is not, find out why before approving.
 
 If something is wrong, do not approve: reject both with `npm stage reject <stage-id>`, fix it, and release a new version. A credential that got this far is to be revoked too, as it was uploaded to npm.
 
