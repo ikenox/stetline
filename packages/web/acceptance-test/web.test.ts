@@ -330,6 +330,35 @@ describe('Web UI', { timeout: 30_000 }, () => {
     await expect.poll(topOf).toBe(await toolbarBottom());
   });
 
+  test('REQ-WEB-FILE-COLLAPSE: slides what is below a file as it is opened and closed, unless motion is to be reduced', async () => {
+    const section = page.locator('.file-section', { has: page.getByText('a.ts', { exact: true }) });
+    await row('add', 'A2').waitFor();
+    /** Toggles a.ts, and tells how far from its new place the next file starts and ends to slide. */
+    const slide = () =>
+      section.evaluate((element) => {
+        const next = element.nextElementSibling;
+        const before = next?.getBoundingClientRect().top ?? 0;
+        element.querySelector<HTMLElement>('.collapse')?.click();
+        const slides = next?.getAnimations() ?? [];
+        const start = next?.getBoundingClientRect().top ?? 0;
+        for (const each of slides) {
+          each.finish();
+        }
+        const end = next?.getBoundingClientRect().top ?? 0;
+        return { slides: slides.length, jump: Math.round(start - before), moved: end - before };
+      });
+    // It starts from where it was, closing up and opening down.
+    const closed = await slide();
+    expect(closed).toMatchObject({ slides: 1, jump: 0 });
+    expect(closed.moved).toBeLessThan(0);
+    const opened = await slide();
+    expect(opened).toMatchObject({ slides: 1, jump: 0 });
+    expect(opened.moved).toBe(-closed.moved);
+
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await expect(slide()).resolves.toMatchObject({ slides: 0 });
+  });
+
   test('REQ-WEB-RENAME: shows where a file moved from, and says when a move changes nothing', async () => {
     // c.ts is on the mainline, so that its move is a change of the branch.
     repo.setMainline(repo.commit('add c', { 'c.ts': lines('c', 10) }));
@@ -890,9 +919,16 @@ describe('Web UI', { timeout: 30_000 }, () => {
     ]);
     const nav = page.locator('nav.files.grouped');
     await nav.waitFor();
-    await expect(nav.locator('.group-title').allTextContents()).resolves.toEqual([
+    await expect(nav.locator('.group-title .title').allTextContents()).resolves.toEqual([
       'Core',
       'Follow',
+    ]);
+    for (const place of [nav, page.locator('.group-header')]) {
+      await expect(place.locator('.group-number').allTextContents()).resolves.toEqual(['1', '2']);
+    }
+    await expect(page.locator('.group-header .group-files').allTextContents()).resolves.toEqual([
+      '1 file',
+      '1 file',
     ]);
     await expect(nav.locator('.path').allTextContents()).resolves.toEqual(['a.ts', 'b.ts']);
     await expect(page.locator('.group-header h2').allTextContents()).resolves.toEqual([
@@ -988,23 +1024,40 @@ describe('Web UI', { timeout: 30_000 }, () => {
     ]);
   });
 
-  test('REQ-WEB-GROUP-REQUEST: asks the agent to group the changes, and to post the grouping again, showing how many lines are in no group', async () => {
+  test('REQ-WEB-GROUP-REQUEST: asks the agent to group the changes, and to post the grouping again, showing whether some changes are in no group', async () => {
     const request = page.getByRole('button', { name: 'Group changes' });
     await expect(tooltipOf(request)).resolves.toBe('Ask the agent to group the changes');
     await request.click();
     await expect
       .poll(() => sent().map((item) => item.text))
       .toEqual([expect.stringMatching(/^The reviewer asks you to group the changes/)]);
+    // Waited for until the grouping comes, whatever else changes and when loaded again.
+    const waiting = page.getByRole('button', { name: 'Waiting for the grouping' });
+    await waiting.locator('.spinner').waitFor();
+    repo.write({ 'c.md': ['c1'] });
+    await row('add', 'c1').waitFor();
+    await page.reload();
+    await waiting.locator('.spinner').waitFor();
+    repo.write({ 'c.md': null });
+    await expect.poll(() => row('add', 'c1').count()).toBe(0);
     await server.group([{ title: 'Core', summary: '', items: ['a.ts'] }]);
     const regroup = page.getByRole('button', { name: /^Regroup/ });
-    await expect.poll(() => regroup.locator('.count').textContent()).toBe('1');
+    await regroup.locator('.dot').waitFor();
     await expect(tooltipOf(regroup)).resolves.toBe(
-      'Ask the agent to post its grouping again: 1 changed line is in no group',
+      'Ask the agent to post its grouping again: some changes are in no group',
     );
     await regroup.click();
     await expect
       .poll(() => sent().map((item) => item.text))
       .toEqual([expect.stringContaining('- b.ts:1')]);
+    // The same grouping posted again ends the wait too.
+    await waiting.locator('.spinner').waitFor();
+    await server.group([{ title: 'Core', summary: '', items: ['a.ts'] }]);
+    await regroup.locator('.dot').waitFor();
+    // Nothing is left out: no dot.
+    await server.group([{ title: 'All', summary: '', items: ['a.ts', 'b.ts'] }]);
+    await expect.poll(() => regroup.locator('.dot').count()).toBe(0);
+    await regroup.waitFor();
   });
 
   test.todo('REQ-WEB-LAYOUT: switches between unified and split layouts');

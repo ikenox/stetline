@@ -127,27 +127,36 @@ export const targetMoved = async (
   spec: TargetSpec,
   from: LoadedFrom,
 ): Promise<boolean> => {
+  // Asked all at once: each is a run of git, which mostly takes its start.
+  const { target } = spec;
   try {
-    if ((await resolveBase(local, spec.base)).commit !== from.base) {
-      return true;
-    }
-    if (spec.target.kind === 'branch') {
-      const branch = await resolveBranch(local, await local.root(), spec.target.name);
-      return branch.commit !== from.head || branch.unpushed !== from.unpushed;
-    }
+    const [base, moved] = await Promise.all([
+      resolveBase(local, spec.base),
+      target.kind === 'branch'
+        ? local
+            .root()
+            .then((root) => resolveBranch(local, root, target.name))
+            .then((branch) => branch.commit !== from.head || branch.unpushed !== from.unpushed)
+        : workingTreeMoved(local, from),
+    ]);
+    return base.commit !== from.base || moved;
   } catch (error) {
     if (error instanceof TargetUnavailableError) {
       return true;
     }
     throw error;
   }
-  if ((await local.branch()) !== from.branch || (await local.head()) !== from.head) {
-    return true;
-  }
-  if ((await unpushedOf(local, from.branch, from.head)) !== from.unpushed) {
-    return true;
-  }
-  return from.tree !== null && local.snapshotDiffers(from.tree);
+};
+
+/** Whether the working tree's branch, HEAD, contents or unpushed commits are not as in `from`. */
+const workingTreeMoved = async (local: LocalRepository, from: LoadedFrom): Promise<boolean> => {
+  const [branch, head, unpushed, differs] = await Promise.all([
+    local.branch(),
+    local.head(),
+    unpushedOf(local, from.branch, from.head),
+    from.tree !== null && local.snapshotDiffers(from.tree),
+  ]);
+  return branch !== from.branch || head !== from.head || unpushed !== from.unpushed || differs;
 };
 
 const LOCAL_BRANCH = 'refs/heads/';
@@ -234,8 +243,9 @@ export const loadTarget = async (
   const { local } = deps;
   const cache = deps.diffCache ?? new DiffCache();
   const diff = (from: string, to: string) => cache.get(from, to, () => local.diff(from, to));
-  const worktree = await local.root();
-  const base = await resolveBase(local, spec.base);
+  // What does not wait for another is asked at once: each is a run of git, which mostly takes its
+  // start.
+  const [worktree, base] = await Promise.all([local.root(), resolveBase(local, spec.base)]);
 
   let place: TargetPlace;
   let head: string;
@@ -243,13 +253,16 @@ export const loadTarget = async (
   let label: string;
   let tree: string | null = null;
   if (spec.target.kind === 'worktree') {
-    head = await local.head();
-    const branch = await local.branch();
-    tree = await local.snapshot();
-    const uncommitted = knownDiff(await diff(head, tree), `${head}..${tree}`).length > 0;
-    const unpushed = await unpushedOf(local, branch, head);
+    const [at, branch, taken] = await Promise.all([local.head(), local.branch(), local.snapshot()]);
+    head = at;
+    tree = taken;
+    const [changed, unpushed, snapshot] = await Promise.all([
+      diff(head, tree),
+      unpushedOf(local, branch, head),
+      recordSnapshot(deps, worktree, { tree, head }, now),
+    ]);
+    const uncommitted = knownDiff(changed, `${head}..${tree}`).length > 0;
     place = { kind: 'worktree', worktree, branch, uncommitted, unpushed };
-    const snapshot = await recordSnapshot(deps, worktree, { tree, head }, now);
     target = { kind: 'working-tree', snapshot };
     label = `the changes of the working tree against ${base.name}, including uncommitted changes`;
   } else {
@@ -265,8 +278,12 @@ export const loadTarget = async (
       `the base ${base.name} has no common ancestor with the target`,
     );
   }
-  const commits: readonly Commit[] = await local.commits(mergeBase, head);
   const { old, newTree, newState } = displayedDiff(target, mergeBase);
+  const [commits, displayed]: readonly [readonly Commit[], EdgeDiff] = await Promise.all([
+    local.commits(mergeBase, head),
+    // Not cached: it is large, and another at each edit.
+    local.diff(old, newTree),
+  ]);
 
   const graph = await buildGraph({
     commits,
@@ -278,7 +295,7 @@ export const loadTarget = async (
     localDiff: diff,
     hasLocalCommit: () => Promise.resolve(true),
   });
-  const display = knownDiff(await local.diff(old, newTree), `${old}..${newTree}`);
+  const display = knownDiff(displayed, `${old}..${newTree}`);
   const loaded = finish({
     worktree,
     workspace: workspaceOf(place),

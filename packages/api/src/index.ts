@@ -199,6 +199,8 @@ export type Review = {
   readonly comments: readonly Comment[];
   /** The agent's grouping of the changes (REQ-WEB-GROUP), or null when it posted none. */
   readonly grouping: Grouping | null;
+  /** Whether the agent was asked for a grouping and has not posted it yet. */
+  readonly groupingAwaited: boolean;
   /** Why lines cannot be tracked, and broken invariants. */
   readonly errors: readonly string[];
 };
@@ -210,6 +212,10 @@ const review = type<Review>();
 const change = type<ReviewChange>();
 const fileDiff = type<FileDiff>();
 const index = z.number().int().nonnegative();
+/** Rows `first ..= last` of a file. */
+const rowRange = z
+  .object({ first: index, last: index })
+  .refine((range) => range.first <= range.last, 'first must not be after last');
 /** A full object name, whose content never changes. */
 const objectName = z.string().regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/);
 
@@ -263,13 +269,9 @@ export const contract = {
     get: onReview.output(review),
     /** The rows of one file of the review, by its version. */
     file: onRows.input(z.object({ version })).output(fileDiff),
-    /** Marks the change lines among rows `first ..= last` of a file as reviewed, or clears them. */
+    /** Marks the change lines among ranges of rows of a file as reviewed, or clears them. */
     mark: onRows
-      .input(
-        z
-          .object({ version, first: index, last: index, reviewed: z.boolean() })
-          .refine((range) => range.first <= range.last, 'first must not be after last'),
-      )
+      .input(z.object({ version, ranges: z.array(rowRange).min(1), reviewed: z.boolean() }))
       .output(change),
     reset: onReview.output(review),
     /**

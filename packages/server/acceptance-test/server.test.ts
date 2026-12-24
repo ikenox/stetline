@@ -158,7 +158,7 @@ describe('server', () => {
     // An error of the contract's, which a client can tell from others by its code.
     await expect(api.review.file(stale)).rejects.toMatchObject({ code: 'STALE', defined: true });
     await expect(
-      api.review.mark({ ...stale, first: 0, last: 0, reviewed: true }),
+      api.review.mark({ ...stale, ranges: [{ first: 0, last: 0 }], reviewed: true }),
     ).rejects.toMatchObject({ code: 'STALE' });
     await expect(
       api.comments.add({ ...stale, first: 0, last: 0, body: 'Why?' }),
@@ -170,7 +170,7 @@ describe('server', () => {
     expect(shown).toContain(b);
     await expect(api.review.file({ version: b ?? '' })).resolves.toBeDefined();
     await expect(
-      api.review.mark({ version: b ?? '', first: 0, last: 0, reviewed: true }),
+      api.review.mark({ version: b ?? '', ranges: [{ first: 0, last: 0 }], reviewed: true }),
     ).resolves.toBeDefined();
   }, 30_000);
 
@@ -211,7 +211,7 @@ describe('server', () => {
 
     await expect(api.review.file({ version: 'nothing' })).rejects.toMatchObject(declared('STALE'));
     await expect(
-      api.review.mark({ version, first: 0, last: 99, reviewed: true }),
+      api.review.mark({ version, ranges: [{ first: 0, last: 99 }], reviewed: true }),
     ).rejects.toMatchObject(declared('OUT_OF_RANGE'));
     await expect(
       api.comments.add({ version, first: 0, last: 99, body: 'Why?' }),
@@ -232,7 +232,7 @@ describe('server', () => {
     }
     // Input the contract refuses is not an error of the API's own.
     await expect(
-      api.review.mark({ version, first: 2, last: 1, reviewed: true }),
+      api.review.mark({ version, ranges: [{ first: 2, last: 1 }], reviewed: true }),
     ).rejects.toMatchObject({ code: 'BAD_REQUEST', defined: false });
   });
 

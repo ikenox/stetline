@@ -11,6 +11,7 @@ import type {
 import type { Accessor } from 'solid-js';
 import {
   batch,
+  createComputed,
   createEffect,
   createMemo,
   createResource,
@@ -297,7 +298,23 @@ const scrollToGroup = (index: number | null): void => {
 };
 
 /**
- * The header of a group in the grouped view (REQ-WEB-GROUP): its title and its summary as Markdown.
+ * A group's number in the order to read them, the same in the file list and in the diff. Not read
+ * out: the groups are in order anyway.
+ */
+const GroupNumber = (props: { readonly index: number }) => (
+  <span class="group-number" aria-hidden="true">
+    {props.index + 1}
+  </span>
+);
+
+/** How many files a group, or no group, has lines in. */
+const GroupFiles = (props: { readonly count: number }) => (
+  <span class="group-files">{`${props.count} ${props.count === 1 ? 'file' : 'files'}`}</span>
+);
+
+/**
+ * The header of a group in the grouped view (REQ-WEB-GROUP): its number, its title, how many files
+ * it has lines in, and its summary as Markdown.
  * It shows no progress of its own: one long generated file would outweigh the rest of the group.
  */
 const GroupHeader = (props: {
@@ -306,9 +323,9 @@ const GroupHeader = (props: {
   readonly onOpenLink: (url: string) => void;
 }) => (
   <section id={groupId(props.index)} class="group-header">
-    <h2>
-      <span>{props.group.title}</span>
-    </h2>
+    <GroupNumber index={props.index} />
+    <h2>{props.group.title}</h2>
+    <GroupFiles count={props.group.files.length} />
     <Show when={props.group.summary.trim() !== ''}>
       <Body text={props.group.summary} onOpenLink={props.onOpenLink} />
     </Show>
@@ -360,7 +377,8 @@ const GroupNav = (props: {
         title={item.group.summary}
         onClick={() => scrollToGroup(item.index)}
       >
-        <span>{item.group.title}</span>
+        <GroupNumber index={item.index} />
+        <span class="title">{item.group.title}</span>
       </button>
       <div class="group-children">
         <For each={item.group.files}>{(file) => <FileButton {...file} place={item.index} />}</For>
@@ -379,7 +397,10 @@ const GroupNav = (props: {
             classList={{ 'group-title': true, active: props.currentGroup === null }}
             onClick={() => scrollToGroup(null)}
           >
-            <span>{`In no group (${props.grouping.ungroupedLines} lines)`}</span>
+            <span class="group-number" aria-hidden="true">
+              <span class="dot" />
+            </span>
+            <span class="title">In no group</span>
           </button>
           <div class="group-children">
             <For each={props.grouping.ungrouped}>
@@ -396,16 +417,79 @@ const GroupNav = (props: {
 const viewTop = (): number =>
   document.querySelector('.toolbar')?.getBoundingClientRect().bottom ?? 0;
 
+/** How long what is below a file slides when the file is opened or closed, in milliseconds. */
+const SLIDE_MS = 100;
+/** The slides under way. */
+let slides: Animation[] = [];
+
 /**
- * Keeps a file in view when it collapses (REQ-WEB-FILE-COLLAPSE) while read from inside: the
+ * Slides what is below a section from where it was (`before`, the top of what follows it) to where
+ * it is now, so that the eye can follow a file being opened or closed (REQ-WEB-FILE-COLLAPSE). The
+ * page is laid out at once and only drawn on its way, so that a large file costs no more, and
+ * nothing that reads the layout has to wait. What is out of the view on either end is cut short to
+ * its edge, so that a long file does not make the slide a flash.
+ */
+const slideBelow = (section: HTMLElement, before: number): void => {
+  const next = section.nextElementSibling;
+  if (next === null || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    return;
+  }
+  const after = next.getBoundingClientRect().top;
+  const edge = window.innerHeight;
+  const from = Math.min(before, edge) - after;
+  const to = Math.min(after, edge) - after;
+  if (from === to) {
+    return;
+  }
+  // Only what is seen on the way: the rest of a long review is not drawn anyway.
+  const highest = Math.min(from, to);
+  for (let below: Element | null = next; below !== null; below = below.nextElementSibling) {
+    if (below.getBoundingClientRect().top + highest >= edge) {
+      break;
+    }
+    slides.push(
+      below.animate(
+        [{ transform: `translateY(${from}px)` }, { transform: `translateY(${to}px)` }],
+        { duration: SLIDE_MS, easing: 'ease-out' },
+      ),
+    );
+  }
+};
+
+/**
+ * Slides what is below a file when it is opened or closed (`slideBelow`), and keeps the file in view
+ * when it collapses (REQ-WEB-FILE-COLLAPSE) while read from inside: the
  * collapsed header would otherwise end up out of the view, and the view somewhere in the files
  * after it. Instead the header comes to the top of the view, below the toolbar, with the next file
  * right below it.
  */
-const keepInViewOnCollapse = (
+const followCollapse = (
   section: () => HTMLElement | undefined,
   collapsed: Accessor<boolean>,
 ): void => {
+  /** The top of what follows the section before the change; undefined when it is not in view. */
+  let nextTop: number | undefined;
+  // Runs before the page is changed, unlike an effect.
+  createComputed(
+    on(
+      collapsed,
+      () => {
+        const element = section();
+        const rect = element?.getBoundingClientRect();
+        // With the section out of the view, the browser keeps what is seen in place by itself.
+        nextTop =
+          rect !== undefined && rect.bottom > viewTop() && rect.top < window.innerHeight
+            ? element?.nextElementSibling?.getBoundingClientRect().top
+            : undefined;
+        // Where things are is read below from the layout, without a slide still under way.
+        for (const slide of slides) {
+          slide.cancel();
+        }
+        slides = [];
+      },
+      { defer: true },
+    ),
+  );
   createEffect(
     on(collapsed, (now, before) => {
       const element = section();
@@ -422,6 +506,10 @@ const keepInViewOnCollapse = (
         };
         place();
         requestAnimationFrame(place);
+      }
+      if (nextTop !== undefined && element !== undefined) {
+        slideBelow(element, nextTop);
+        nextTop = undefined;
       }
     }),
   );
@@ -556,32 +644,34 @@ export const App = () => {
     return places[0];
   };
   /** Asks the agent to group the changes, or to post its grouping again (REQ-WEB-GROUP-REQUEST). */
-  const [groupAsked, setGroupAsked] = createSignal(false);
-  /** How many changed lines are in no group, while a grouping exists. */
-  const ungroupedLines = () => review()?.grouping?.ungroupedLines ?? 0;
+  const [askingToGroup, setAskingToGroup] = createSignal(false);
+  /** Whether the agent is asked for a grouping, until it posts one. */
+  const groupAwaited = () => askingToGroup() || review()?.groupingAwaited === true;
+  /** Whether changed lines the agent can still group are in no group, while a grouping exists. */
+  const someUngrouped = () => (review()?.grouping?.ungroupedLines ?? 0) > 0;
   /** What the control of the comment list does, and what the numbers on it are. */
   const commentsTooltip = () => {
     const act = layout.open() && layout.view() === 'comments' ? 'Hide' : 'Show';
     const unread = unreadCount() > 0 ? `, ${unreadCount()} unread` : '';
     return `${act} the comment list: ${unresolvedCount()} unresolved${unread}`;
   };
-  /** What the control that asks for a grouping does, or did. */
+  /** What the control that asks for a grouping does, or waits for. */
   const groupTooltip = () => {
-    if (groupAsked()) {
-      return 'Asked the agent';
+    if (groupAwaited()) {
+      return 'Waiting for the agent to group the changes. Click to ask again';
     }
     if ((review()?.grouping ?? null) === null) {
       return 'Ask the agent to group the changes';
     }
-    const left = ungroupedLines();
-    return left === 0
-      ? 'Ask the agent to post its grouping again'
-      : `Ask the agent to post its grouping again: ${left} changed ${left === 1 ? 'line is' : 'lines are'} in no group`;
+    return `Ask the agent to post its grouping again${someUngrouped() ? ': some changes are in no group' : ''}`;
   };
   const requestGrouping = async () => {
-    setGroupAsked(true);
-    await run(() => api.grouping.request());
-    setTimeout(() => setGroupAsked(false), 3000);
+    setAskingToGroup(true);
+    try {
+      await run(() => api.grouping.request());
+    } finally {
+      setAskingToGroup(false);
+    }
   };
   /**
    * The agent's replies seen so far, per thread, and the notifications of those that arrived while
@@ -1032,7 +1122,7 @@ export const App = () => {
   /**
    * Marks rows `first ..= last` of a file, or clears them, as a click does: the section's own
    * lines only, so that none of another group's lines (folded away, or shown dimmed) is marked from
-   * here (REQ-WEB-GROUP). One mark per run of rows the section keeps.
+   * here (REQ-WEB-GROUP).
    */
   const markRows = async (
     key: string,
@@ -1047,8 +1137,8 @@ export const App = () => {
       section === undefined
         ? [{ first, last }]
         : ownRuns(first, last, (row) => rows[row]?.kind === 'context' || section.owns(row));
-    for (const run of runs) {
-      await toggle(() => api.review.mark({ version, first: run.first, last: run.last, reviewed }));
+    if (runs.length > 0) {
+      await toggle(() => api.review.mark({ version, ranges: [...runs], reviewed }));
     }
   };
 
@@ -1179,7 +1269,7 @@ export const App = () => {
   const fileSection = (key: string, place?: Place) => {
     const id = partId(key, place);
     let element: HTMLDivElement | undefined;
-    keepInViewOnCollapse(
+    followCollapse(
       () => element,
       () => isCollapsed(id, key, place),
     );
@@ -1337,14 +1427,14 @@ export const App = () => {
             <button
               type="button"
               class="request-grouping"
-              disabled={groupAsked()}
+              disabled={askingToGroup()}
               aria-label={
-                groupAsked()
-                  ? 'Asked'
+                groupAwaited()
+                  ? 'Waiting for the grouping'
                   : shown().grouping === null
                     ? 'Group changes'
-                    : ungroupedLines() > 0
-                      ? `Regroup, ${ungroupedLines()} changed lines in no group`
+                    : someUngrouped()
+                      ? 'Regroup, some changes are in no group'
                       : 'Regroup'
               }
               aria-description={groupTooltip()}
@@ -1352,9 +1442,12 @@ export const App = () => {
               onClick={() => void requestGrouping()}
             >
               {/* A list with a sparkle, in the agent's color: the agent does it, unlike the switch of
-                  the view beside it. A check mark once the agent is asked. */}
+                  the view beside it. A turning ring from when it is asked until it posts a grouping. */}
               <svg viewBox="0 0 16 16" aria-hidden="true">
-                <Show when={!groupAsked()} fallback={<path d="M3 8.5l3.5 3.5L13 4.5" />}>
+                <Show
+                  when={!groupAwaited()}
+                  fallback={<path class="spinner" d="M8 2.25A5.75 5.75 0 1 1 2.25 8" />}
+                >
                   <path d="M2 4.5h3.5M2 8.75h5.5M2 13h11" />
                   <path
                     class="sparkle"
@@ -1362,8 +1455,8 @@ export const App = () => {
                   />
                 </Show>
               </svg>
-              <Show when={ungroupedLines() > 0 && !groupAsked()}>
-                <span class="count">{ungroupedLines()}</span>
+              <Show when={someUngrouped() && !groupAwaited()}>
+                <span class="dot" />
               </Show>
             </button>
           )}
@@ -1501,17 +1594,14 @@ export const App = () => {
                         case 'ungrouped':
                           return (
                             <section id={groupId(null)} class="group-header ungrouped">
-                              <h2>
-                                <span>{`In no group (${grouping()?.ungroupedLines ?? 0} lines)`}</span>
-                              </h2>
+                              <h2>In no group</h2>
+                              <GroupFiles count={grouping()?.ungrouped.length ?? 0} />
                             </section>
                           );
                         case 'rest':
                           return (
-                            <section class="group-header">
-                              <h2>
-                                <span>Other files</span>
-                              </h2>
+                            <section class="group-header rest">
+                              <h2>Other files</h2>
                             </section>
                           );
                       }

@@ -241,6 +241,7 @@ const toReview = (versionOf: VersionOf, session: ReviewSession): Review => ({
   files: session.files.map((file, index) => toSummary(versionOf, session, file, index)),
   comments: session.comments.map((comment) => toComment(comment, session.files)),
   grouping: toGrouping(session),
+  groupingAwaited: session.groupingAwaited,
   errors: session.errors,
 });
 
@@ -296,19 +297,24 @@ export const createReviewApi = (
 
   /**
    * Loads the review again after a change, when that would show something else, and tells open
-   * Web UIs (REQ-SERVER-WATCH). A failure (e.g. git holds a lock) is logged and left for the next
+   * Web UIs (REQ-SERVER-WATCH). Loading runs apart from the calls, which are answered with the
+   * review shown meanwhile; only putting what was loaded in its place takes its turn among them. A
+   * failure (e.g. git holds a lock) is logged and left for the next
    * change.
    */
   const follow = async (): Promise<void> => {
     try {
-      await serially(async () => {
+      // Again when a call loaded the review meanwhile, or another target was opened.
+      let shown = false;
+      while (!shown) {
         const reviewing = current;
         if (reviewing === undefined || closed || !(await reviewing.moved())) {
           return;
         }
-        await reviewing.refresh();
-        changes.publish('review', { kind: 'loaded' });
-      });
+        const show = await reviewing.load();
+        shown = await serially(async () => !closed && current === reviewing && (await show()));
+      }
+      changes.publish('review', { kind: 'loaded' });
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       options.log?.(`could not load the review again: ${message}`);
@@ -480,7 +486,7 @@ export const createReviewApi = (
         serially(async () => {
           const { reviewing, index } = await fileOf(input.version, errors);
           return change(reviewing, index, errors, (session) =>
-            session.mark(index, input.first, input.last, input.reviewed),
+            session.mark(index, input.ranges, input.reviewed),
           );
         }),
       ),

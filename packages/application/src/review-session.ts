@@ -48,6 +48,8 @@ export class ReviewSession {
   #reviewed: Reviewed;
   #comments: Comment[];
   #grouping: Grouping | null;
+  /** The workspace the agent was asked to group the changes of and has not since, if any. */
+  #groupingAwaited: string | null = null;
 
   private constructor(
     deps: Dependencies,
@@ -148,6 +150,11 @@ export class ReviewSession {
     return this.#grouping;
   }
 
+  /** Whether the agent was asked for a grouping and has not posted it yet (REQ-APP-GROUP-REQUEST). */
+  get groupingAwaited(): boolean {
+    return this.#groupingAwaited === this.#loaded.workspace;
+  }
+
   /** The runs of changed lines that no group holds (REQ-APP-GROUP-TRACK). */
   get ungrouped(): readonly UngroupedRun[] {
     return ungroupedRuns(this.#grouping, this.#loaded.files);
@@ -169,6 +176,7 @@ export class ReviewSession {
       await this.#deps.clock.now(),
     );
     this.#grouping = grouping;
+    this.#groupingAwaited = null;
     return this.ungrouped;
   }
 
@@ -182,15 +190,21 @@ export class ReviewSession {
     await this.#deps.feedback.send(
       formatGroupRequest(this.#grouping, this.ungrouped, this.#elsewhere),
     );
+    this.#groupingAwaited = this.#loaded.workspace;
   }
 
   /**
-   * Marks the change lines among rows `first ..= last` of a file as reviewed, or clears them
-   * (REQ-APP-MARK).
+   * Marks the change lines among ranges of rows (`first ..= last`) of a file as reviewed, or clears
+   * them, all in one step (REQ-APP-MARK).
    */
-  async mark(fileIndex: number, first: number, last: number, reviewed: boolean): Promise<void> {
+  async mark(
+    fileIndex: number,
+    ranges: readonly { readonly first: number; readonly last: number }[],
+    reviewed: boolean,
+  ): Promise<void> {
+    const file = this.#file(fileIndex);
     await this.#setReviewed(
-      markRows(this.#reviewed, this.#file(fileIndex), { first, last }, reviewed),
+      ranges.reduce((marked, range) => markRows(marked, file, range, reviewed), this.#reviewed),
     );
   }
 
@@ -395,7 +409,30 @@ export class ReviewSession {
   /** Reloads the target, taking a new snapshot for local changes. */
   async refresh(): Promise<void> {
     const now = await this.#deps.clock.now();
-    this.#loaded = await loadTarget(this.#deps, this.#spec, now);
+    await this.#show(await loadTarget(this.#deps, this.#spec, now), now);
+  }
+
+  /**
+   * Loads the target again without changing the session, which goes on with what it shows, as
+   * loading takes long. Returns how to show what was loaded, which takes a moment. That returns
+   * false, and shows nothing, when the session was refreshed since: what it shows is newer.
+   */
+  async load(): Promise<() => Promise<boolean>> {
+    const before = this.#loaded;
+    const now = await this.#deps.clock.now();
+    const loaded = await loadTarget(this.#deps, this.#spec, now);
+    return async () => {
+      if (this.#loaded !== before) {
+        return false;
+      }
+      await this.#show(loaded, now);
+      return true;
+    };
+  }
+
+  /** Shows a target loaded, with the review state and the comments as they are now. */
+  async #show(loaded: LoadedTarget, now: number): Promise<void> {
+    this.#loaded = loaded;
     this.#reviewed = await this.#deps.store.reviewedKeys();
     this.#comments = await commentsOf(this.#deps, this.#loaded);
     this.#grouping = await this.#deps.store.grouping(this.#loaded.workspace);
