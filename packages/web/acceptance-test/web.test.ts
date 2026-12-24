@@ -103,6 +103,17 @@ const recordTabs = async (): Promise<() => Promise<string | null>> => {
   return () => page.locator('body').getAttribute('data-tabs');
 };
 
+/** The tooltip an element of the toolbar shows while it is pointed at. */
+const tooltipOf = async (locator: Locator): Promise<string> => {
+  const visibility = () =>
+    locator.evaluate((element) => getComputedStyle(element, '::after').visibility);
+  await page.mouse.move(0, 400);
+  await expect.poll(visibility).toBe('hidden');
+  await locator.hover();
+  await expect.poll(visibility).toBe('visible');
+  return (await locator.getAttribute('data-tooltip')) ?? '';
+};
+
 /** Opens a file that collapsed once all of it was reviewed (REQ-WEB-FILE-COLLAPSE). */
 const expand = (path: string) =>
   page
@@ -627,6 +638,29 @@ describe('Web UI', { timeout: 30_000 }, () => {
       .toBe(await toolbarBottom());
   });
 
+  test('REQ-WEB-TOOLBAR: says what each control does in a tooltip', async () => {
+    await writeComment(row('add', 'A2'), 'Why?');
+    await row('add', 'b1').hover();
+    await commentOn(row('add', 'b1')).click();
+    await page.getByLabel('Comment', { exact: true }).fill('Later');
+    await page.keyboard.press('Shift+ControlOrMeta+Enter');
+    await server.group([{ title: 'All', summary: '', items: ['a.ts', 'b.ts'] }]);
+    await page.getByRole('button', { name: 'Regroup' }).waitFor();
+    await page.getByRole('button', { name: 'Send 1 pending' }).waitFor();
+    const tooltips: string[] = [];
+    for (const button of await page.locator('header.toolbar button').all()) {
+      tooltips.push(await tooltipOf(button));
+    }
+    expect(tooltips).toEqual([
+      'Hide the file list',
+      'Show the comment list: 2 unresolved',
+      'Show the changes by group',
+      'Show the changes by file',
+      'Ask the agent to post its grouping again',
+      'Send the pending comments and replies to the agent',
+    ]);
+  });
+
   test('REQ-WEB-TARGET: shows the changes of the branch with the uncommitted ones, with no switch', async () => {
     repo.write({ 'c.ts': ['c1'] });
     // A committed change of the branch and an uncommitted one, side by side.
@@ -733,6 +767,90 @@ describe('Web UI', { timeout: 30_000 }, () => {
     await expect.poll(() => asked).toEqual(['feature..main', 'feature..main', 'feature..other']);
     await expect.poll(() => page.getByLabel('Base').textContent()).toBe('other');
     await expect(link.count()).resolves.toBe(0);
+  });
+
+  test('REQ-WEB-UNCOMMITTED: says after the pull request that the diff has uncommitted changes, while it has', async () => {
+    const uncommitted = 'Shown here but not in the pull request: uncommitted changes';
+    const mark = page.getByRole('img', { name: uncommitted });
+    // Without a pull request, there is nothing to take the diff for.
+    repo.write({ 'c.ts': ['c1'] });
+    await row('add', 'c1').waitFor();
+    await expect(mark.count()).resolves.toBe(0);
+
+    await page.close();
+    await server.close();
+    repo.git('remote', 'add', 'origin', 'https://example.com/origin.git');
+    server = await startServer({
+      openBrowser: record,
+      cwd: repo.dir,
+      pullRequests: {
+        find: () =>
+          Promise.resolve([
+            { number: 12, title: 'T', url: 'https://example.com/12', state: 'open' },
+          ]),
+      },
+    });
+    page = await browser.newPage();
+    await page.goto(server.url);
+    const link = page.getByRole('link', { name: 'Pull request #12, open' });
+    await link.waitFor();
+    const shown = page.getByRole('img', { name: uncommitted });
+    await shown.waitFor();
+    await expect(tooltipOf(shown)).resolves.toBe(uncommitted);
+
+    // Followed as the changes are committed and others are made.
+    repo.git('add', '--all');
+    repo.git('commit', '--quiet', '-m', 'commit it');
+    await expect.poll(() => shown.count()).toBe(0);
+    await expect(link.count()).resolves.toBe(1);
+    repo.write({ 'c.ts': ['c2'] });
+    await shown.waitFor();
+
+    // A branch target never shows what is uncommitted.
+    await server.open({ target: { kind: 'branch', name: 'feature' } });
+    await page.getByLabel('Branch').waitFor();
+    await link.waitFor();
+    await expect(shown.count()).resolves.toBe(0);
+  });
+
+  test('REQ-WEB-UNPUSHED: says after the pull request that the diff has commits not pushed, until they are', async () => {
+    const remote = new GitFixture();
+    try {
+      await page.close();
+      await server.close();
+      repo.git('remote', 'add', 'origin', remote.dir);
+      repo.git('push', '--quiet', '--set-upstream', 'origin', 'feature');
+      server = await startServer({
+        openBrowser: record,
+        cwd: repo.dir,
+        pullRequests: {
+          find: () =>
+            Promise.resolve([
+              { number: 12, title: 'T', url: 'https://example.com/12', state: 'open' },
+            ]),
+        },
+      });
+      page = await browser.newPage();
+      await page.goto(server.url);
+      await page.getByRole('link', { name: 'Pull request #12, open' }).waitFor();
+      const mark = page.getByRole('img', { name: /not in the pull request/ });
+      /** What the mark says is not in the pull request, and how many icons it has. */
+      const marked = async () => [
+        (await tooltipOf(mark)).replace(/^.*: /, ''),
+        await mark.locator('svg').count(),
+      ];
+      await expect(mark.count()).resolves.toBe(0);
+
+      repo.commit('more', { 'c.ts': ['c1'] });
+      await expect.poll(marked).toEqual(['unpushed commits', 1]);
+      repo.write({ 'c.ts': ['c2'] });
+      await expect.poll(marked).toEqual(['unpushed commits and uncommitted changes', 2]);
+      // A push alone, which changes nothing in the diff, is seen.
+      repo.git('push', '--quiet');
+      await expect.poll(marked).toEqual(['uncommitted changes', 1]);
+    } finally {
+      remote.dispose();
+    }
   });
 
   test('REQ-WEB-LINK: tells when a link could not be opened, rather than doing nothing', async () => {
@@ -871,13 +989,18 @@ describe('Web UI', { timeout: 30_000 }, () => {
   });
 
   test('REQ-WEB-GROUP-REQUEST: asks the agent to group the changes, and to post the grouping again, showing how many lines are in no group', async () => {
-    await page.getByRole('button', { name: 'Group changes' }).click();
+    const request = page.getByRole('button', { name: 'Group changes' });
+    await expect(tooltipOf(request)).resolves.toBe('Ask the agent to group the changes');
+    await request.click();
     await expect
       .poll(() => sent().map((item) => item.text))
       .toEqual([expect.stringMatching(/^The reviewer asks you to group the changes/)]);
     await server.group([{ title: 'Core', summary: '', items: ['a.ts'] }]);
     const regroup = page.getByRole('button', { name: /^Regroup/ });
     await expect.poll(() => regroup.locator('.count').textContent()).toBe('1');
+    await expect(tooltipOf(regroup)).resolves.toBe(
+      'Ask the agent to post its grouping again: 1 changed line is in no group',
+    );
     await regroup.click();
     await expect
       .poll(() => sent().map((item) => item.text))

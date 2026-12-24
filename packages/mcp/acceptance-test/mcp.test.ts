@@ -131,13 +131,13 @@ describe("Kaiko's MCP server", () => {
     expect(await openUrl({ cwd: root })).toBe(url);
     const api: ApiClient = createORPCClient(new RPCLink({ url: `${url}rpc` }));
     const review = await api.review.get();
-    expect(review.target).toEqual({ kind: 'worktree', worktree: root, branch: 'other' });
+    expect(review.target).toMatchObject({ kind: 'worktree', worktree: root, branch: 'other' });
     expect(review.files.map((file) => file.path)).toEqual(['b.ts']);
   });
 
   test('REQ-MCP-OPEN: without a directory, shows the working tree the server was started in', async () => {
     const api: ApiClient = createORPCClient(new RPCLink({ url: `${await openUrl()}rpc` }));
-    expect((await api.review.get()).target).toEqual({
+    expect((await api.review.get()).target).toMatchObject({
       kind: 'worktree',
       worktree: repo.git('rev-parse', '--show-toplevel'),
       branch: 'feature',

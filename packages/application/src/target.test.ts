@@ -54,6 +54,8 @@ const setup = (
     /** The merge-base of a base and a head, by `base..head`; BASE when absent. */
     readonly mergeBases?: Readonly<Record<string, string | null>>;
     readonly branch?: string | null;
+    /** The commits not pushed, as `ref commit`. */
+    readonly unpushed?: readonly string[];
   } = {},
 ) => {
   const commits = options.commits ?? [
@@ -83,6 +85,8 @@ const setup = (
     },
     ref: (name) => Promise.resolve(options.refs?.[name] ?? { kind: 'missing' }),
     remoteBranch: () => Promise.resolve(null),
+    unpushed: (ref, commit) =>
+      Promise.resolve(options.unpushed?.includes(`${ref} ${commit}`) ?? false),
     mergeBase: (a, b) => {
       const known = options.mergeBases?.[`${a}..${b}`];
       return Promise.resolve(known === undefined ? BASE : known);
@@ -148,7 +152,13 @@ describe('loadTarget', () => {
     expect(records).toEqual([{ tree: TREE, head: C2, seq: 0, observedAt: 10 }]);
     expect(commitsCalls).toEqual([`${BASE}..${C2}`]);
     expect(loaded.worktree).toBe('/repo');
-    expect(loaded.target).toEqual({ kind: 'worktree', worktree: '/repo', branch: 'feature' });
+    expect(loaded.target).toEqual({
+      kind: 'worktree',
+      worktree: '/repo',
+      branch: 'feature',
+      uncommitted: false,
+      unpushed: false,
+    });
     expect(loaded.workspace).toBe('refs/heads/feature');
     expect(loaded.base).toEqual({ name: 'origin/main', commit: MAINLINE });
     expect(loaded.label).toBe(
@@ -160,6 +170,35 @@ describe('loadTarget', () => {
     expect(loaded.files[0]?.rows[0]?.key).not.toBeNull();
     expect(loaded.untrackableReason).toBeUndefined();
     expect(loaded.violations).toEqual([]);
+  });
+
+  test('REQ-APP-TARGET-WORKTREE: tells whether the snapshot differs from HEAD, whatever the base', async () => {
+    const { deps } = setup({ diffs: { [`${C2}..${TREE}`]: { kind: 'known', files: [addLine] } } });
+    const loaded = await loadTarget(deps, WORKTREE, 10);
+    expect(loaded.files).toEqual([]);
+    expect(loaded.target).toMatchObject({ kind: 'worktree', uncommitted: true });
+  });
+
+  test('REQ-APP-UNPUSHED: tells whether the tip of the branch checked out, or of a branch target, is pushed', async () => {
+    const unpushed = [`refs/heads/feature ${C2}`];
+    const names = { 'refs/heads/feature': C2 };
+    const refs: Record<string, RefLookup> = { feature: { kind: 'ref', ref: 'refs/heads/feature' } };
+    const load = async (
+      spec: TargetSpec,
+      options: { readonly branch?: null; readonly unpushed?: readonly string[] },
+    ) => (await loadTarget(setup({ names, refs, ...options }).deps, spec, 10)).target.unpushed;
+    expect(await load(WORKTREE, { unpushed })).toBe(true);
+    expect(await load(WORKTREE, {})).toBe(false);
+    expect(await load(WORKTREE, { unpushed, branch: null })).toBe(false);
+    expect(await load(branchTarget('feature'), { unpushed })).toBe(true);
+    expect(await load(branchTarget('feature'), {})).toBe(false);
+  });
+
+  test('REQ-APP-TARGET-WORKTREE: rejects a working tree that cannot be compared with HEAD', async () => {
+    const { deps } = setup({
+      diffs: { [`${C2}..${TREE}`]: { kind: 'unknown', reason: 'too large' } },
+    });
+    await expect(loadTarget(deps, WORKTREE, 10)).rejects.toThrow(TargetUnavailableError);
   });
 
   test('REQ-APP-BASE: diffs from the merge-base with the given base, by its name', async () => {
@@ -220,6 +259,7 @@ describe('loadTarget', () => {
       branch: 'origin/feature',
       ref: 'refs/remotes/origin/feature',
       commit: TIP,
+      unpushed: false,
     });
     expect(loaded.workspace).toBe('refs/remotes/origin/feature');
     expect(loaded.label).toBe('the changes of branch origin/feature against origin/main');
@@ -255,13 +295,22 @@ describe('loadTarget', () => {
   test('REQ-APP-WORKSPACE: a target belongs to its branch, or to its working tree on a detached HEAD', async () => {
     const detached = await loadTarget(setup({ branch: null }).deps, WORKTREE, 10);
     expect(detached.workspace).toBe('worktree:/repo');
-    expect(workspaceOf({ kind: 'worktree', worktree: '/repo', branch: 'feature' })).toBe(
+    expect(
+      workspaceOf({
+        kind: 'worktree',
+        worktree: '/repo',
+        branch: 'feature',
+        uncommitted: false,
+        unpushed: false,
+      }),
+    ).toBe(
       workspaceOf({
         kind: 'branch',
         repository: '/other',
         branch: 'feature',
         ref: 'refs/heads/feature',
         commit: TIP,
+        unpushed: false,
       }),
     );
   });

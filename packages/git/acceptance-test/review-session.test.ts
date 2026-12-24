@@ -196,7 +196,27 @@ describe('review targets', () => {
       kind: 'worktree',
       worktree: env.repo.git('rev-parse', '--show-toplevel'),
       branch: 'feature',
+      uncommitted: true,
+      unpushed: false,
     });
+  });
+
+  test('REQ-APP-TARGET-WORKTREE: tells whether anything is uncommitted, as the working tree changes', async () => {
+    env.repo.commit('committed', { 'b.ts': ['b1'], '.gitignore': ['ignored'] });
+    const session = await open();
+    const uncommitted = async () => {
+      await session.refresh();
+      return session.target.kind === 'worktree' && session.target.uncommitted;
+    };
+    expect(await uncommitted()).toBe(false);
+    env.repo.write({ ignored: ['x'] });
+    expect(await uncommitted()).toBe(false);
+    env.repo.write({ 'untracked.ts': ['u1'] });
+    expect(await uncommitted()).toBe(true);
+    env.repo.git('add', 'untracked.ts');
+    expect(await uncommitted()).toBe(true);
+    env.repo.git('commit', '--quiet', '-m', 'add it');
+    expect(await uncommitted()).toBe(false);
   });
 
   test('REQ-APP-BASE: shows the changes against a base given by name, such as HEAD', async () => {
@@ -229,6 +249,43 @@ describe('review targets', () => {
     await expect(open({ base: 'unrelated', target: { kind: 'worktree' } })).rejects.toThrow(
       'has no common ancestor',
     );
+  });
+
+  test('REQ-APP-UNPUSHED: tells of commits not pushed, until they are pushed', async () => {
+    const remote = new GitFixture();
+    try {
+      env.repo.git('remote', 'add', 'origin', remote.dir);
+      env.repo.commit('one', { 'b.ts': ['b1'] });
+      const session = await open();
+      const branch = await open({ target: { kind: 'branch', name: 'feature' } });
+      /** Loads both again when they moved, and tells whether each has unpushed commits. */
+      const unpushed = async () => {
+        const told: boolean[] = [];
+        for (const each of [session, branch]) {
+          if (await each.moved()) {
+            await each.refresh();
+          }
+          told.push(each.target.unpushed);
+        }
+        return told;
+      };
+      // Never pushed: there is no branch on the remote to tell from.
+      expect(await unpushed()).toEqual([false, false]);
+      // Pushed without an upstream, then with one.
+      env.repo.git('push', '--quiet', 'origin', 'feature');
+      expect(await unpushed()).toEqual([false, false]);
+      env.repo.commit('two', { 'b.ts': ['b2'] });
+      expect(await unpushed()).toEqual([true, true]);
+      env.repo.git('push', '--quiet', '--set-upstream', 'origin', 'feature');
+      expect(await unpushed()).toEqual([false, false]);
+      // A commit amended after it was pushed is another one.
+      env.repo.git('commit', '--quiet', '--amend', '-m', 'two, amended');
+      expect(await unpushed()).toEqual([true, true]);
+      const pushed = await open({ target: { kind: 'branch', name: 'origin/feature' } });
+      expect(pushed.target.unpushed).toBe(false);
+    } finally {
+      remote.dispose();
+    }
   });
 
   test('REQ-APP-PULL-REQUEST: finds the pull request by the names of the branches on the remote', async () => {

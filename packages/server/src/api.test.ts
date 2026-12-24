@@ -45,6 +45,8 @@ describe('review API', () => {
       kind: 'worktree',
       worktree: repo.git('rev-parse', '--show-toplevel'),
       branch: 'feature',
+      uncommitted: false,
+      unpushed: false,
     });
     expect(review.base).toEqual({
       name: 'origin/main',

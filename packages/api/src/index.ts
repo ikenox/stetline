@@ -10,6 +10,10 @@ export type Target =
       readonly worktree: string;
       /** The branch checked out in the working tree, or null when HEAD is detached. */
       readonly branch: string | null;
+      /** Whether the working tree has uncommitted changes, untracked files included. */
+      readonly uncommitted: boolean;
+      /** Whether HEAD has commits not pushed to its branch on the remote. */
+      readonly unpushed: boolean;
     }
   | {
       readonly kind: 'branch';
@@ -21,6 +25,8 @@ export type Target =
       readonly ref: string;
       /** The tip of the branch. */
       readonly commit: string;
+      /** Whether a local branch has commits not pushed to it on the remote. */
+      readonly unpushed: boolean;
     };
 
 export type Row = {

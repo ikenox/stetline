@@ -181,6 +181,13 @@ export interface LocalRepository {
    * remote, and a ref that is not a branch.
    */
   remoteBranch(ref: string): Promise<string | null>;
+  /**
+   * Whether `commit`, the tip of a local branch given by its full ref, has commits that the branch
+   * on its remote did not have when last pushed or fetched: the branch's upstream, or without an
+   * upstream on a remote, the branches of its name on the remotes. False when there is no such
+   * branch to tell from, and for a ref that is not a local branch.
+   */
+  unpushed(ref: string, commit: string): Promise<boolean>;
   /** The best common ancestor of two commits, or null when they have none. */
   mergeBase(a: string, b: string): Promise<string | null>;
   /** Commits reachable from `to` but not from `from`, with their parents. */
