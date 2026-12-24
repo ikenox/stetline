@@ -31,9 +31,29 @@ The repository's own `plugin.json` has no version: Claude Code reads it only whe
    It tags `v<version>` (`scripts/release-tag.ts`), and refuses unless the commit is the tip of `origin/main`, nothing is left uncommitted, and the version has no tag yet. Wait for CI on main to pass first: the release workflow does not run the checks and tests again.
 
 3. The pushed tag runs `.github/workflows/release.yml`, which builds the packages and stages both on npm (`npm stage publish`). It uploads through trusted publishing (OIDC), so the repository holds no token.
-4. Approve both staged versions, with 2FA: on npmjs.com, in each package's "Staged Packages" tab, or with `npm stage list` and `npm stage approve <stage-id>` (npm 11.15.0 or later). Only then do they become `latest`. The workflow cannot approve, so whoever takes over CI or GitHub still cannot publish a version on their own.
+4. Audit what was staged ([below](#auditing-the-staged-packages)). A published version cannot be taken back for certain, so this comes before the approval.
+5. Approve both staged versions, with 2FA: on npmjs.com, in each package's "Staged Packages" tab, or with `npm stage list` and `npm stage approve <stage-id>` (npm 11.15.0 or later). Only then do they become `latest`. The workflow cannot approve, so whoever takes over CI or GitHub still cannot publish a version on their own.
 
 Approve the CLI and the plugin together: they carry the same bundle and are meant to go out as one release.
+
+## Auditing the staged packages
+
+Look for credentials and anything else that must not be public. On the commit of the release tag, with nothing uncommitted, build the packages again and scan them with [gitleaks](https://github.com/gitleaks/gitleaks):
+
+```sh
+pnpm install --frozen-lockfile
+pnpm build:packages
+(cd dist/packages/cli && npm pack --dry-run)
+(cd dist/packages/claude-plugin && npm pack --dry-run)
+gitleaks dir dist/packages --redact -v
+grep -rnE '/Users/|/home/runner|_authToken|PRIVATE KEY' dist/packages
+```
+
+- **The build is what was staged**: the `shasum` that `npm pack` prints for each package is the one in the log of the release workflow. If it is not, the scan says nothing about the staged packages: find out why before approving.
+- **No credentials**: gitleaks finds no leaks, and `grep` prints nothing.
+- **No files that should not be there**: the list `npm pack` prints has only the bundles, the built Web UI, the plugin's hooks and manifests, `README.md` and `LICENSE`; no `.env`, `.npmrc`, source maps, logs or databases.
+
+If something is wrong, do not approve: reject both with `npm stage reject <stage-id>`, fix it, and release a new version. A credential that got this far is to be revoked too, as it was uploaded to npm.
 
 ## The first publish, and npm's settings
 
