@@ -241,6 +241,7 @@ const toReview = (versionOf: VersionOf, session: ReviewSession): Review => ({
   files: session.files.map((file, index) => toSummary(versionOf, session, file, index)),
   comments: session.comments.map((comment) => toComment(comment, session.files)),
   grouping: toGrouping(session),
+  groupingAwaited: session.groupingAwaited,
   errors: session.errors,
 });
 

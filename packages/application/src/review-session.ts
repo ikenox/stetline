@@ -48,6 +48,8 @@ export class ReviewSession {
   #reviewed: Reviewed;
   #comments: Comment[];
   #grouping: Grouping | null;
+  /** The workspace the agent was asked to group the changes of and has not since, if any. */
+  #groupingAwaited: string | null = null;
 
   private constructor(
     deps: Dependencies,
@@ -148,6 +150,11 @@ export class ReviewSession {
     return this.#grouping;
   }
 
+  /** Whether the agent was asked for a grouping and has not posted it yet (REQ-APP-GROUP-REQUEST). */
+  get groupingAwaited(): boolean {
+    return this.#groupingAwaited === this.#loaded.workspace;
+  }
+
   /** The runs of changed lines that no group holds (REQ-APP-GROUP-TRACK). */
   get ungrouped(): readonly UngroupedRun[] {
     return ungroupedRuns(this.#grouping, this.#loaded.files);
@@ -169,6 +176,7 @@ export class ReviewSession {
       await this.#deps.clock.now(),
     );
     this.#grouping = grouping;
+    this.#groupingAwaited = null;
     return this.ungrouped;
   }
 
@@ -182,6 +190,7 @@ export class ReviewSession {
     await this.#deps.feedback.send(
       formatGroupRequest(this.#grouping, this.ungrouped, this.#elsewhere),
     );
+    this.#groupingAwaited = this.#loaded.workspace;
   }
 
   /**

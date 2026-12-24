@@ -1214,11 +1214,23 @@ describe('groups of changes', () => {
   test('REQ-APP-GROUP-REQUEST: asks the agent for a grouping, and to post it again with the lines in no group', async () => {
     env.repo.commit('add', { 'a.ts': [...lines('a', 10), 'n1', 'n2'] });
     const session = await open();
+    expect(session.groupingAwaited).toBe(false);
     await session.requestGrouping();
+    expect(session.groupingAwaited).toBe(true);
     expect(env.deps.feedback.sent.at(-1)).toMatch(
       /^The reviewer asks you to group the changes under review in Kaiko.* with kaiko_group\.$/,
     );
+    // Awaited through a refresh and a grouping that is refused, until one is taken; and only on
+    // the branch it was asked for.
+    await session.refresh();
+    await expect(session.group([])).rejects.toMatchObject({ name: 'GroupingError' });
+    expect(session.groupingAwaited).toBe(true);
+    env.repo.git('checkout', '--quiet', '-b', 'elsewhere');
+    await session.refresh();
+    expect(session.groupingAwaited).toBe(false);
+    env.repo.git('checkout', '--quiet', 'feature');
     await session.group([{ title: 'Top', summary: '', items: ['a.ts:11'] }]);
+    expect(session.groupingAwaited).toBe(false);
     await session.requestGrouping();
     const [ask, ...rest] = env.deps.feedback.sent.at(-1)?.split('\n') ?? [];
     expect(ask).toMatch(/^The reviewer asks you to post the grouping .* again with kaiko_group\.$/);
