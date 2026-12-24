@@ -9,13 +9,16 @@ on:
     tags: ['v*']
 permissions:
   contents: read
-  id-token: write
+# Only the last job can publish to npm (id-token), and it runs neither the dependencies the build
+# installs nor gitleaks. It takes the packages from the build by the artifact's ID, so that the
+# audit, which runs gitleaks, has no way to change what is staged.
 jobs:
-  publish:
+  build:
     runs-on: ubuntu-latest
-    environment: npm
+    outputs:
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: ./.github/actions/setup-node
       - name: Check that the tag is the root package.json's version
         run: |
@@ -26,14 +29,55 @@ jobs:
           fi
       # The checks and tests ran in CI on main: `pnpm release:tag` tags only the tip of origin/main.
       - run: pnpm build:packages
-      # What is staged below is what is audited here: nothing is staged if it fails.
+      - id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: packages
+          path: dist/packages
+          if-no-files-found: error
+          # .mcp.json and .claude-plugin, and whatever the audit has to find.
+          include-hidden-files: true
+
+  audit:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      # Without the dependencies: the script needs none.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: package.json
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.build.outputs.artifact-id }}
+          path: dist/packages
       - uses: ./.github/actions/setup-gitleaks
-      - run: pnpm audit:packages
+      - run: node scripts/audit-packages.ts
+
+  publish:
+    needs: [build, audit]
+    runs-on: ubuntu-latest
+    environment: npm
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: package.json
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.build.outputs.artifact-id }}
+          path: dist/packages
       # Staged publishing needs npm 11.15.0 or later, which comes with Node 26.
       - run: npm --version
       # Verbose, so that the log says why npm could not get a token through OIDC, if it cannot:
       # it then goes on without one and fails with no more than ENEEDAUTH.
-      - run: npm stage publish --loglevel verbose
+      # Without scripts: one that got into a package.json in the build would run with the id-token.
+      - run: npm stage publish --ignore-scripts --loglevel verbose
         working-directory: dist/packages/cli
-      - run: npm stage publish --loglevel verbose
+      - run: npm stage publish --ignore-scripts --loglevel verbose
         working-directory: dist/packages/claude-plugin

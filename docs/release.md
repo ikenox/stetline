@@ -44,7 +44,9 @@ Approve the CLI and the plugin together: they carry the same bundle and are mean
 - **A path of the machine that built them**: the repository's folder or the home folder.
 - **A credential**, found by [gitleaks](https://github.com/gitleaks/gitleaks), which has to be installed to run the audit on your machine.
 
-The release workflow runs it on the very files it then stages, and stages nothing if it fails. CI runs it on every pull request and on main, so that a problem shows up before a version is tagged.
+The release workflow runs it on the very files it then stages, and stages nothing if it fails. Building, auditing and staging are jobs of their own, and only the last can publish to npm: neither the dependencies the build installs nor gitleaks run where they could publish. What a dependency does to the packages while they are built is not kept out by this.
+
+The actions of others that the workflows use are pinned to a commit, not to a tag, which can be moved. CI runs it on every pull request and on main, so that a problem shows up before a version is tagged.
 
 ## Checking what was staged
 

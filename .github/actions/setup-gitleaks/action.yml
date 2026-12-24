@@ -4,8 +4,8 @@ description: Install the pinned gitleaks, which `pnpm audit:packages` runs
 runs:
   using: composite
   steps:
-    # Downloaded and checked against a checksum kept here, not through an action of its own: the
-    # release job can publish to npm, so it runs as little code of others as it can.
+    # Downloaded and checked against a checksum kept here, not through an action of its own, which
+    # would be more code of others to trust.
     - name: Install gitleaks
       shell: bash
       env:
