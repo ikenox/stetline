@@ -440,7 +440,8 @@ export const Thread = (
 
 /**
  * The number of unresolved threads, as a speech bubble with the count (REQ-WEB-COMMENT-UNRESOLVED).
- * Shown only while there are some, unless `always`.
+ * Shown only while there are some, unless `always`, as on the toolbar's control, which says the
+ * count in its own tooltip.
  */
 export const Unresolved = (props: { readonly count: number; readonly always?: boolean }) => (
   <Show when={props.count > 0 || props.always === true}>
@@ -448,7 +449,11 @@ export const Unresolved = (props: { readonly count: number; readonly always?: bo
       class="unresolved"
       role="img"
       aria-label={`${props.count} unresolved ${props.count === 1 ? 'comment' : 'comments'}`}
-      title={`${props.count} unresolved ${props.count === 1 ? 'comment' : 'comments'}`}
+      title={
+        props.always === true
+          ? undefined
+          : `${props.count} unresolved ${props.count === 1 ? 'comment' : 'comments'}`
+      }
     >
       {/* A speech bubble, drawn as an outline. */}
       <svg viewBox="0 0 16 16" aria-hidden="true">

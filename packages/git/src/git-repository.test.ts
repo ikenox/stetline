@@ -127,6 +127,41 @@ describe('GitRepository', () => {
     expect(await git.remoteBranch('refs/tags/v1')).toBeNull();
   });
 
+  test('unpushed compares with the upstream on its remote, or else with the branches of the same name', async () => {
+    const one = repo.commit('one', { 'a.ts': ['a'] });
+    const two = repo.commit('two', { 'a.ts': ['b'] });
+    repo.git('remote', 'add', 'origin', 'https://example.com/origin.git');
+    repo.git('remote', 'add', 'fork', 'https://example.com/fork.git');
+    repo.git('branch', '--quiet', 'topic', two);
+    const topic = 'refs/heads/topic';
+    // Nothing on a remote to tell from; a ref under the branch's name is another branch.
+    expect(await git.unpushed(topic, two)).toBe(false);
+    repo.git('update-ref', 'refs/remotes/origin/topic/sub', one);
+    expect(await git.unpushed(topic, two)).toBe(false);
+    repo.git('update-ref', '-d', 'refs/remotes/origin/topic/sub');
+
+    // Without an upstream: pushed once on any remote.
+    repo.git('update-ref', 'refs/remotes/origin/topic', one);
+    expect(await git.unpushed(topic, two)).toBe(true);
+    expect(await git.unpushed(topic, one)).toBe(false);
+    repo.git('update-ref', 'refs/remotes/fork/topic', two);
+    expect(await git.unpushed(topic, two)).toBe(false);
+
+    // With one, the upstream alone.
+    repo.git('update-ref', 'refs/remotes/origin/pushed-name', one);
+    repo.git('branch', '--quiet', '--set-upstream-to', 'origin/pushed-name', 'topic');
+    expect(await git.unpushed(topic, two)).toBe(true);
+    // The remote's branch is ahead: nothing is left to push.
+    repo.git('update-ref', 'refs/remotes/origin/pushed-name', two);
+    expect(await git.unpushed(topic, one)).toBe(false);
+    // The upstream is gone.
+    repo.git('update-ref', '-d', 'refs/remotes/origin/pushed-name');
+    expect(await git.unpushed(topic, two)).toBe(false);
+
+    expect(await git.unpushed('refs/remotes/origin/topic', two)).toBe(false);
+    expect(await git.unpushed('refs/tags/v1', two)).toBe(false);
+  });
+
   test('mergeBase gives the best common ancestor, or null when there is none', async () => {
     const base = repo.commit('base', { 'a.ts': ['a'] });
     const one = repo.commit('one', { 'a.ts': ['b'] });

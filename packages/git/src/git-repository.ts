@@ -256,28 +256,77 @@ export class GitRepository implements LocalRepository {
    */
   async remoteBranch(ref: string): Promise<string | null> {
     if (ref.startsWith(LOCAL_BRANCH)) {
-      const output = await this.#git([
-        'for-each-ref',
-        '--format=%(refname)%00%(upstream:remotename)%00%(upstream:remoteref)',
-        ref,
-      ]);
-      for (const line of output.split('\n')) {
-        const [name, remote, remoteRef] = line.split('\0');
-        if (name === ref && remote !== undefined && remote !== '' && remote !== '.') {
-          return remoteRef?.startsWith(LOCAL_BRANCH) === true
-            ? remoteRef.slice(LOCAL_BRANCH.length)
-            : null;
-        }
-      }
-      return null;
+      const remoteRef = (await this.#upstream(ref))?.remoteRef;
+      return remoteRef?.startsWith(LOCAL_BRANCH) === true
+        ? remoteRef.slice(LOCAL_BRANCH.length)
+        : null;
     }
     if (ref.startsWith(REMOTE_BRANCH)) {
-      const remotes = (await this.#git(['remote'])).split('\n').filter((name) => name !== '');
+      const remotes = await this.#remotes();
       const remote = remotes.find((name) => ref.startsWith(`${REMOTE_BRANCH}${name}/`));
       const name = remote === undefined ? '' : ref.slice(`${REMOTE_BRANCH}${remote}/`.length);
       return name === '' || name === 'HEAD' ? null : name;
     }
     return null;
+  }
+
+  /**
+   * A local branch's upstream when it is on a remote: its ref there, and the remote-tracking ref
+   * that follows it (empty when none does).
+   */
+  async #upstream(
+    ref: string,
+  ): Promise<{ readonly remoteRef: string; readonly tracking: string } | null> {
+    const output = await this.#git([
+      'for-each-ref',
+      '--format=%(refname)%00%(upstream:remotename)%00%(upstream:remoteref)%00%(upstream)',
+      ref,
+    ]);
+    for (const line of output.split('\n')) {
+      const [name, remote = '', remoteRef = '', tracking = ''] = line.split('\0');
+      if (name === ref && remote !== '' && remote !== '.') {
+        return { remoteRef, tracking };
+      }
+    }
+    return null;
+  }
+
+  async #remotes(): Promise<readonly string[]> {
+    return (await this.#git(['remote'])).split('\n').filter((name) => name !== '');
+  }
+
+  /**
+   * Told from the remote-tracking refs alone, which git updates at a push and a fetch: nothing is
+   * asked of the remote.
+   */
+  async unpushed(ref: string, commit: string): Promise<boolean> {
+    if (!ref.startsWith(LOCAL_BRANCH)) {
+      return false;
+    }
+    const upstream = await this.#upstream(ref);
+    const name = ref.slice(LOCAL_BRANCH.length);
+    const candidates = new Set(
+      upstream === null
+        ? (await this.#remotes()).map((remote) => `${REMOTE_BRANCH}${remote}/${name}`)
+        : [upstream.tracking].filter((tracking) => tracking !== ''),
+    );
+    if (candidates.size === 0) {
+      return false;
+    }
+    // A pattern also matches the refs under it: only the refs asked for are kept.
+    const tracking = (await this.#git(['for-each-ref', '--format=%(refname)', ...candidates]))
+      .split('\n')
+      .filter((found) => candidates.has(found));
+    if (tracking.length === 0) {
+      return false;
+    }
+    const ahead = await this.#git([
+      'rev-list',
+      '--max-count=1',
+      commit,
+      ...tracking.map((found) => `^${found}`),
+    ]);
+    return ahead.trim() !== '';
   }
 
   async mergeBase(a: string, b: string): Promise<string | null> {

@@ -350,6 +350,11 @@ describe('server', () => {
         await expect(api.review.get()).resolves.toMatchObject({
           target: { kind: 'branch', commit },
         });
+        // The branch on the remote, as a push or a fetch leaves it: now the commit is unpushed.
+        repo.git('remote', 'add', 'origin', 'https://example.com/origin.git');
+        repo.git('update-ref', 'refs/remotes/origin/topic', tip);
+        await expect(changes.next()).resolves.toEqual({ done: false, value: { kind: 'loaded' } });
+        await expect(api.review.get()).resolves.toMatchObject({ target: { unpushed: true } });
       } finally {
         controller.abort();
       }

@@ -27,6 +27,7 @@ const repository = (
     mainline: unused,
     commit: unused,
     ref: (name) => Promise.resolve(refs[name] ?? { kind: 'missing' }),
+    unpushed: unused,
     remoteBranch: (ref) => Promise.resolve(remote[ref] ?? null),
     mergeBase: unused,
     commits: unused,
@@ -58,6 +59,8 @@ const worktree = (branch: string | null): TargetPlace => ({
   kind: 'worktree',
   worktree: '/repo',
   branch,
+  uncommitted: false,
+  unpushed: false,
 });
 
 const ORIGIN_MAIN: Readonly<Record<string, RefLookup>> = {
@@ -94,6 +97,7 @@ describe('pullRequestOf', () => {
       branch: 'origin/feature',
       ref: 'refs/remotes/origin/feature',
       commit: 'c'.repeat(40),
+      unpushed: false,
     };
     await pullRequestOf(local, pullRequests, target, 'origin/main');
     expect(asked).toEqual(['feature..main']);

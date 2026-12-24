@@ -121,6 +121,45 @@ const PullRequestLink = (props: {
   </a>
 );
 
+/**
+ * The icons of what the diff shown has on top of the pull request, from GitHub's Octicons (MIT): an
+ * arrow up for commits to push, a pencil for edits to commit.
+ */
+const ARROW_UP =
+  'M3.47 7.78a.75.75 0 0 1 0-1.06l4.25-4.25a.75.75 0 0 1 1.06 0l4.25 4.25a.751.751 0 0 1-.018 1.042.751.751 0 0 1-1.042.018L9 4.81v7.44a.75.75 0 0 1-1.5 0V4.81L4.53 7.78a.75.75 0 0 1-1.06 0Z';
+const PENCIL =
+  'M11.013 1.427a1.75 1.75 0 0 1 2.474 0l1.086 1.086a1.75 1.75 0 0 1 0 2.474l-8.61 8.61c-.21.21-.47.364-.756.445l-3.251.93a.75.75 0 0 1-.927-.928l.929-3.25c.081-.286.235-.547.445-.758l8.61-8.61Zm.176 4.823L9.75 4.81l-6.286 6.287a.253.253 0 0 0-.064.108l-.558 1.953 1.953-.558a.253.253 0 0 0 .108-.064Zm1.238-3.763a.25.25 0 0 0-.354 0L10.811 3.75l1.439 1.44 1.263-1.263a.25.25 0 0 0 0-.354Z';
+
+/**
+ * Marks after the pull request what the diff shown has on top of it: commits not pushed
+ * (REQ-WEB-UNPUSHED) and uncommitted changes (REQ-WEB-UNCOMMITTED).
+ */
+const OnTop = (props: { readonly target: Review['target'] }) => {
+  const marks = () => [
+    ...(props.target.unpushed ? [{ icon: ARROW_UP, what: 'unpushed commits' }] : []),
+    ...(props.target.kind === 'worktree' && props.target.uncommitted
+      ? [{ icon: PENCIL, what: 'uncommitted changes' }]
+      : []),
+  ];
+  const label = () =>
+    `Shown here but not in the pull request: ${marks()
+      .map((mark) => mark.what)
+      .join(' and ')}`;
+  return (
+    <Show when={marks().length > 0}>
+      <span class="on-top" role="img" aria-label={label()} data-tooltip={label()}>
+        <For each={marks()}>
+          {(mark) => (
+            <svg viewBox="0 0 16 16" aria-hidden="true">
+              <path d={mark.icon} />
+            </svg>
+          )}
+        </For>
+      </span>
+    </Show>
+  );
+};
+
 const Place = (props: {
   readonly review: Review;
   readonly pullRequest: PullRequest | null;
@@ -166,7 +205,12 @@ const Place = (props: {
         {props.review.base.name}
       </span>
       <Show when={props.pullRequest}>
-        {(pullRequest) => <PullRequestLink pullRequest={pullRequest()} onOpen={props.onOpenLink} />}
+        {(pullRequest) => (
+          <>
+            <PullRequestLink pullRequest={pullRequest()} onOpen={props.onOpenLink} />
+            <OnTop target={props.review.target} />
+          </>
+        )}
       </Show>
     </span>
   );
@@ -513,6 +557,27 @@ export const App = () => {
   };
   /** Asks the agent to group the changes, or to post its grouping again (REQ-WEB-GROUP-REQUEST). */
   const [groupAsked, setGroupAsked] = createSignal(false);
+  /** How many changed lines are in no group, while a grouping exists. */
+  const ungroupedLines = () => review()?.grouping?.ungroupedLines ?? 0;
+  /** What the control of the comment list does, and what the numbers on it are. */
+  const commentsTooltip = () => {
+    const act = layout.open() && layout.view() === 'comments' ? 'Hide' : 'Show';
+    const unread = unreadCount() > 0 ? `, ${unreadCount()} unread` : '';
+    return `${act} the comment list: ${unresolvedCount()} unresolved${unread}`;
+  };
+  /** What the control that asks for a grouping does, or did. */
+  const groupTooltip = () => {
+    if (groupAsked()) {
+      return 'Asked the agent';
+    }
+    if ((review()?.grouping ?? null) === null) {
+      return 'Ask the agent to group the changes';
+    }
+    const left = ungroupedLines();
+    return left === 0
+      ? 'Ask the agent to post its grouping again'
+      : `Ask the agent to post its grouping again: ${left} changed ${left === 1 ? 'line is' : 'lines are'} in no group`;
+  };
   const requestGrouping = async () => {
     setGroupAsked(true);
     await run(() => api.grouping.request());
@@ -1213,7 +1278,7 @@ export const App = () => {
             type="button"
             class="files-toggle"
             aria-label="File tree"
-            title="Files"
+            data-tooltip={`${layout.open() && layout.view() === 'files' ? 'Hide' : 'Show'} the file list`}
             aria-pressed={layout.open() && layout.view() === 'files'}
             onClick={() => layout.toggleView('files')}
           >
@@ -1228,7 +1293,7 @@ export const App = () => {
             type="button"
             class="comments-toggle"
             aria-label="Comments"
-            title="Comments"
+            data-tooltip={commentsTooltip()}
             aria-pressed={layout.open() && layout.view() === 'comments'}
             onClick={() => layout.toggleView('comments')}
           >
@@ -1238,7 +1303,6 @@ export const App = () => {
                 class="unread"
                 role="img"
                 aria-label={`${unreadCount()} unread ${unreadCount() === 1 ? 'comment' : 'comments'}`}
-                title={`${unreadCount()} unread ${unreadCount() === 1 ? 'comment' : 'comments'}`}
               >
                 {unreadCount()}
               </span>
@@ -1250,6 +1314,7 @@ export const App = () => {
           <div class="view-toggles" role="group" aria-label="View">
             <button
               type="button"
+              data-tooltip="Show the changes by group"
               aria-pressed={viewChoice() === 'groups'}
               onClick={() => chooseView('groups')}
             >
@@ -1257,6 +1322,7 @@ export const App = () => {
             </button>
             <button
               type="button"
+              data-tooltip="Show the changes by file"
               aria-pressed={viewChoice() === 'files'}
               onClick={() => chooseView('files')}
             >
@@ -1272,18 +1338,32 @@ export const App = () => {
               type="button"
               class="request-grouping"
               disabled={groupAsked()}
-              title={
-                shown().grouping === null
-                  ? 'Ask the agent to group the changes'
-                  : 'Ask the agent to post its grouping again'
+              aria-label={
+                groupAsked()
+                  ? 'Asked'
+                  : shown().grouping === null
+                    ? 'Group changes'
+                    : ungroupedLines() > 0
+                      ? `Regroup, ${ungroupedLines()} changed lines in no group`
+                      : 'Regroup'
               }
+              aria-description={groupTooltip()}
+              data-tooltip={groupTooltip()}
               onClick={() => void requestGrouping()}
             >
-              {groupAsked() ? 'Asked' : shown().grouping === null ? 'Group changes' : 'Regroup'}
-              <Show when={(shown().grouping?.ungroupedLines ?? 0) > 0 && !groupAsked()}>
-                <span class="count" title="Changed lines in no group">
-                  {shown().grouping?.ungroupedLines}
-                </span>
+              {/* A list with a sparkle, in the agent's color: the agent does it, unlike the switch of
+                  the view beside it. A check mark once the agent is asked. */}
+              <svg viewBox="0 0 16 16" aria-hidden="true">
+                <Show when={!groupAsked()} fallback={<path d="M3 8.5l3.5 3.5L13 4.5" />}>
+                  <path d="M2 4.5h3.5M2 8.75h5.5M2 13h11" />
+                  <path
+                    class="sparkle"
+                    d="M11.5.5c.45 2.7 1.3 3.55 4 4-2.7.45-3.55 1.3-4 4-.45-2.7-1.3-3.55-4-4 2.7-.45 3.55-1.3 4-4Z"
+                  />
+                </Show>
+              </svg>
+              <Show when={ungroupedLines() > 0 && !groupAsked()}>
+                <span class="count">{ungroupedLines()}</span>
               </Show>
             </button>
           )}
@@ -1295,7 +1375,7 @@ export const App = () => {
             type="button"
             class="send-pending"
             aria-label={`Send ${pending()} pending`}
-            title="Send the pending comments and replies to the agent"
+            data-tooltip="Send the pending comments and replies to the agent"
             onClick={sendAll}
           >
             <span class="label">Send pending</span>

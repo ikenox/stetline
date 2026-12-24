@@ -42,6 +42,13 @@ export type TargetPlace =
       readonly worktree: string;
       /** The branch checked out in the working tree, or null when HEAD is detached. */
       readonly branch: string | null;
+      /**
+       * Whether the snapshot displayed differs from HEAD: there are uncommitted changes, untracked
+       * files included.
+       */
+      readonly uncommitted: boolean;
+      /** Whether HEAD has commits not pushed to its branch on the remote. */
+      readonly unpushed: boolean;
     }
   | {
       readonly kind: 'branch';
@@ -53,6 +60,8 @@ export type TargetPlace =
       readonly ref: string;
       /** The tip of the branch. */
       readonly commit: string;
+      /** Whether a local branch has commits not pushed to it on the remote. */
+      readonly unpushed: boolean;
     };
 
 export class TargetUnavailableError extends Error {
@@ -100,6 +109,8 @@ export type LoadedFrom = {
   readonly head: string;
   /** The branch checked out in the working tree (null when detached), for a working tree. */
   readonly branch: string | null;
+  /** Whether the target had commits not pushed. */
+  readonly unpushed: boolean;
   /** The tree of the snapshot of the working tree, for a working tree. */
   readonly tree: string | null;
 };
@@ -107,7 +118,7 @@ export type LoadedFrom = {
 /**
  * Whether what `spec` was loaded from (`from`) moved, so that loading it again would show
  * something else (REQ-SERVER-WATCH): the base or the branch now stands for another commit, or the
- * working tree's branch, HEAD or contents changed. A target that cannot be loaded now has moved.
+ * working tree's branch, HEAD or contents changed, or its commits were pushed. A target that cannot be loaded now has moved.
  * Nothing is written or recorded (REQ-APP-OBSERVE records only what is displayed): the contents
  * are compared with the snapshot without writing another.
  */
@@ -121,9 +132,8 @@ export const targetMoved = async (
       return true;
     }
     if (spec.target.kind === 'branch') {
-      return (
-        (await resolveBranch(local, await local.root(), spec.target.name)).commit !== from.head
-      );
+      const branch = await resolveBranch(local, await local.root(), spec.target.name);
+      return branch.commit !== from.head || branch.unpushed !== from.unpushed;
     }
   } catch (error) {
     if (error instanceof TargetUnavailableError) {
@@ -132,6 +142,9 @@ export const targetMoved = async (
     throw error;
   }
   if ((await local.branch()) !== from.branch || (await local.head()) !== from.head) {
+    return true;
+  }
+  if ((await unpushedOf(local, from.branch, from.head)) !== from.unpushed) {
     return true;
   }
   return from.tree !== null && local.snapshotDiffers(from.tree);
@@ -150,6 +163,13 @@ export const workspaceOf = (place: TargetPlace): string => {
   }
   return place.branch === null ? `worktree:${place.worktree}` : `${LOCAL_BRANCH}${place.branch}`;
 };
+
+/** Whether a working tree's HEAD has commits not pushed; false when it is detached. */
+const unpushedOf = async (
+  local: LocalRepository,
+  branch: string | null,
+  head: string,
+): Promise<boolean> => branch !== null && local.unpushed(`${LOCAL_BRANCH}${branch}`, head);
 
 /** The base given by name, or the mainline (REQ-APP-BASE, REQ-APP-BASE-UNKNOWN). */
 const resolveBase = async (
@@ -192,7 +212,14 @@ const resolveBranch = async (
   if (prefix === undefined || commit.kind !== 'commit') {
     throw new TargetUnavailableError(`${name} is not a branch, but ${ref}`);
   }
-  return { kind: 'branch', repository, branch: ref.slice(prefix.length), ref, commit: commit.sha };
+  return {
+    kind: 'branch',
+    repository,
+    branch: ref.slice(prefix.length),
+    ref,
+    commit: commit.sha,
+    unpushed: await local.unpushed(ref, commit.sha),
+  };
 };
 
 /**
@@ -205,6 +232,8 @@ export const loadTarget = async (
   now: number,
 ): Promise<LoadedTarget> => {
   const { local } = deps;
+  const cache = deps.diffCache ?? new DiffCache();
+  const diff = (from: string, to: string) => cache.get(from, to, () => local.diff(from, to));
   const worktree = await local.root();
   const base = await resolveBase(local, spec.base);
 
@@ -215,8 +244,11 @@ export const loadTarget = async (
   let tree: string | null = null;
   if (spec.target.kind === 'worktree') {
     head = await local.head();
-    place = { kind: 'worktree', worktree, branch: await local.branch() };
+    const branch = await local.branch();
     tree = await local.snapshot();
+    const uncommitted = knownDiff(await diff(head, tree), `${head}..${tree}`).length > 0;
+    const unpushed = await unpushedOf(local, branch, head);
+    place = { kind: 'worktree', worktree, branch, uncommitted, unpushed };
     const snapshot = await recordSnapshot(deps, worktree, { tree, head }, now);
     target = { kind: 'working-tree', snapshot };
     label = `the changes of the working tree against ${base.name}, including uncommitted changes`;
@@ -236,8 +268,6 @@ export const loadTarget = async (
   const commits: readonly Commit[] = await local.commits(mergeBase, head);
   const { old, newTree, newState } = displayedDiff(target, mergeBase);
 
-  const cache = deps.diffCache ?? new DiffCache();
-  const diff = (from: string, to: string) => cache.get(from, to, () => local.diff(from, to));
   const graph = await buildGraph({
     commits,
     displayOld: old,
@@ -263,6 +293,7 @@ export const loadTarget = async (
       base: base.commit,
       head,
       branch: place.kind === 'worktree' ? place.branch : null,
+      unpushed: place.unpushed,
       tree,
     },
   });
