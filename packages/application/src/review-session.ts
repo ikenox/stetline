@@ -185,12 +185,17 @@ export class ReviewSession {
   }
 
   /**
-   * Marks the change lines among rows `first ..= last` of a file as reviewed, or clears them
-   * (REQ-APP-MARK).
+   * Marks the change lines among ranges of rows (`first ..= last`) of a file as reviewed, or clears
+   * them, all in one step (REQ-APP-MARK).
    */
-  async mark(fileIndex: number, first: number, last: number, reviewed: boolean): Promise<void> {
+  async mark(
+    fileIndex: number,
+    ranges: readonly { readonly first: number; readonly last: number }[],
+    reviewed: boolean,
+  ): Promise<void> {
+    const file = this.#file(fileIndex);
     await this.#setReviewed(
-      markRows(this.#reviewed, this.#file(fileIndex), { first, last }, reviewed),
+      ranges.reduce((marked, range) => markRows(marked, file, range, reviewed), this.#reviewed),
     );
   }
 
@@ -395,7 +400,30 @@ export class ReviewSession {
   /** Reloads the target, taking a new snapshot for local changes. */
   async refresh(): Promise<void> {
     const now = await this.#deps.clock.now();
-    this.#loaded = await loadTarget(this.#deps, this.#spec, now);
+    await this.#show(await loadTarget(this.#deps, this.#spec, now), now);
+  }
+
+  /**
+   * Loads the target again without changing the session, which goes on with what it shows, as
+   * loading takes long. Returns how to show what was loaded, which takes a moment. That returns
+   * false, and shows nothing, when the session was refreshed since: what it shows is newer.
+   */
+  async load(): Promise<() => Promise<boolean>> {
+    const before = this.#loaded;
+    const now = await this.#deps.clock.now();
+    const loaded = await loadTarget(this.#deps, this.#spec, now);
+    return async () => {
+      if (this.#loaded !== before) {
+        return false;
+      }
+      await this.#show(loaded, now);
+      return true;
+    };
+  }
+
+  /** Shows a target loaded, with the review state and the comments as they are now. */
+  async #show(loaded: LoadedTarget, now: number): Promise<void> {
+    this.#loaded = loaded;
     this.#reviewed = await this.#deps.store.reviewedKeys();
     this.#comments = await commentsOf(this.#deps, this.#loaded);
     this.#grouping = await this.#deps.store.grouping(this.#loaded.workspace);

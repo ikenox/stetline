@@ -94,14 +94,32 @@ export class GitRepository implements LocalRepository {
   readonly #runner: CommandRunner;
   readonly #cwd: string;
   #snapshotting: Promise<unknown> = Promise.resolve();
+  #root: (() => Promise<string>) | undefined;
+  #indexPath: (() => Promise<string>) | undefined;
 
   constructor(runner: CommandRunner, cwd: string) {
     this.#runner = runner;
     this.#cwd = cwd;
   }
 
-  async root(): Promise<string> {
-    return (await this.#git(['rev-parse', '--show-toplevel'])).trim();
+  /** Asked of git once: the working directory never moves to another working tree. */
+  root(): Promise<string> {
+    this.#root ??= this.#once(async () =>
+      (await this.#git(['rev-parse', '--show-toplevel'])).trim(),
+    );
+    return this.#root();
+  }
+
+  /** Keeps the answer of a call that always has the same; a failed call is made again. */
+  #once<T>(call: () => Promise<T>): () => Promise<T> {
+    let kept: Promise<T> | undefined;
+    return () => {
+      kept ??= call().catch((error: unknown) => {
+        kept = undefined;
+        throw error;
+      });
+      return kept;
+    };
   }
 
   async branch(): Promise<string | null> {
@@ -372,8 +390,10 @@ export class GitRepository implements LocalRepository {
   }
 
   async #snapshot(): Promise<string> {
-    const options = await this.#kaikoIndex();
-    const head = await this.#run(['rev-parse', '--verify', '--quiet', 'HEAD^{commit}']);
+    const [options, head] = await Promise.all([
+      this.#kaikoIndex(),
+      this.#run(['rev-parse', '--verify', '--quiet', 'HEAD^{commit}']),
+    ]);
     // `--reset` keeps the stats of the files whose contents match HEAD's, so that `git add --all`
     // reads only the files that differ, and replaces the others whatever the working tree holds.
     await this.#gitWaitingForIndex(
@@ -389,10 +409,13 @@ export class GitRepository implements LocalRepository {
     readonly cwd: string;
     readonly env: Readonly<Record<string, string>>;
   }> {
-    const indexPath = (
-      await this.#git(['rev-parse', '--path-format=absolute', '--git-path', 'kaiko-index'])
-    ).trim();
-    return { cwd: await this.root(), env: { GIT_INDEX_FILE: indexPath } };
+    this.#indexPath ??= this.#once(async () =>
+      (
+        await this.#git(['rev-parse', '--path-format=absolute', '--git-path', 'kaiko-index'])
+      ).trim(),
+    );
+    const [cwd, indexPath] = await Promise.all([this.root(), this.#indexPath()]);
+    return { cwd, env: { GIT_INDEX_FILE: indexPath } };
   }
 
   /**

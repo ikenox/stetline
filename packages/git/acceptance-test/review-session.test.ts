@@ -114,7 +114,7 @@ const isReviewedAt = (
 /** Toggles one change line, as a click in the Web UI does. */
 const click = async (session: ReviewSession, path: string, kind: 'add' | 'del', text: string) => {
   const { file, row } = at(session, path, kind, text);
-  await session.mark(file, row, row, !isReviewedAt(session, path, kind, text));
+  await session.mark(file, [{ first: row, last: row }], !isReviewedAt(session, path, kind, text));
 };
 
 const changes = (session: ReviewSession, path: string) =>
@@ -126,7 +126,7 @@ const reviewAll = async (session: ReviewSession) => {
   for (const [file, displayed] of session.files.entries()) {
     for (const [row, candidate] of displayed.rows.entries()) {
       if (candidate.key !== null && !session.reviewed.has(candidate.key)) {
-        await session.mark(file, row, row, true);
+        await session.mark(file, [{ first: row, last: row }], true);
       }
     }
   }
@@ -249,6 +249,21 @@ describe('review targets', () => {
     await expect(open({ base: 'unrelated', target: { kind: 'worktree' } })).rejects.toThrow(
       'has no common ancestor',
     );
+  });
+
+  test('REQ-APP-OBSERVE: what was loaded aside is shown only when the session was not refreshed since', async () => {
+    const session = await open();
+    env.repo.write({ 'b.ts': ['b1'] });
+    const show = await session.load();
+    expect(session.files).toEqual([]);
+    expect(await show()).toBe(true);
+    expect(session.files.map((file) => file.path)).toEqual(['b.ts']);
+
+    const older = await session.load();
+    env.repo.write({ 'c.ts': ['c1'] });
+    await session.refresh();
+    expect(await older()).toBe(false);
+    expect(session.files.map((file) => file.path)).toEqual(['b.ts', 'c.ts']);
   });
 
   test('REQ-APP-UNPUSHED: tells of commits not pushed, until they are pushed', async () => {
@@ -412,7 +427,7 @@ describe('line review', () => {
     const session = await open();
     const { file, row } = at(session, 'a.ts', 'add', 'A2');
     expect(session.files[file]?.rows[row]?.trackable).toBe(false);
-    await session.mark(file, row, row, true);
+    await session.mark(file, [{ first: row, last: row }], true);
     expect(session.reviewed.size).toBe(0);
     // The deleted line comes from the merge base, which needs no unknown edge, so it stays trackable.
     expect(session.progress(file)).toEqual({ reviewed: 0, total: 1, untrackable: 1 });
@@ -435,9 +450,9 @@ describe('ranges', () => {
     const file = fileIndex(session, 'a.ts');
     const first = at(session, 'a.ts', 'add', 'x1').row;
     const third = at(session, 'a.ts', 'add', 'x3').row;
-    await session.mark(file, first, third, true);
+    await session.mark(file, [{ first, last: third }], true);
     expect(states(session, ['x1', 'x2', 'x3', 'x4'])).toEqual([true, true, true, false]);
-    await session.mark(file, first + 1, third, false);
+    await session.mark(file, [{ first: first + 1, last: third }], false);
     expect(states(session, ['x1', 'x2', 'x3'])).toEqual([true, false, false]);
     expect(isReviewedAt(session, 'b.ts', 'add', 'b1')).toBe(false);
     expect(states(await open(), ['x1', 'x2', 'x3'])).toEqual([true, false, false]);
@@ -446,7 +461,7 @@ describe('ranges', () => {
   test('REQ-APP-MARK: rejects a range outside the file', async () => {
     const session = await open();
     const file = fileIndex(session, 'b.ts');
-    await expect(session.mark(file, 0, 99, true)).rejects.toThrow();
+    await expect(session.mark(file, [{ first: 0, last: 99 }], true)).rejects.toThrow();
   });
 });
 

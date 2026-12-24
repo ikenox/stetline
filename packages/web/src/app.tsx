@@ -1032,7 +1032,7 @@ export const App = () => {
   /**
    * Marks rows `first ..= last` of a file, or clears them, as a click does: the section's own
    * lines only, so that none of another group's lines (folded away, or shown dimmed) is marked from
-   * here (REQ-WEB-GROUP). One mark per run of rows the section keeps.
+   * here (REQ-WEB-GROUP).
    */
   const markRows = async (
     key: string,
@@ -1047,8 +1047,8 @@ export const App = () => {
       section === undefined
         ? [{ first, last }]
         : ownRuns(first, last, (row) => rows[row]?.kind === 'context' || section.owns(row));
-    for (const run of runs) {
-      await toggle(() => api.review.mark({ version, first: run.first, last: run.last, reviewed }));
+    if (runs.length > 0) {
+      await toggle(() => api.review.mark({ version, ranges: [...runs], reviewed }));
     }
   };
 

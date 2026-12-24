@@ -1,11 +1,17 @@
 import type { ApiClient } from '@kaiko/api';
+import { GitRepository } from '@kaiko/git';
 import { GitFixture, lines } from '@kaiko/git/test-support';
+import { SqliteReviewStore } from '@kaiko/sqlite';
 import { createORPCClient } from '@orpc/client';
 import { RPCLink } from '@orpc/client/fetch';
+import { createRouterClient } from '@orpc/server';
+import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 
 import { startServer } from './index';
 import type { KaikoServer } from './index';
+import { nodeCommandRunner } from './node-command-runner';
+import { createReviewApi } from './review-api';
 
 let repo: GitFixture;
 let server: KaikoServer;
@@ -73,20 +79,27 @@ describe('review API', () => {
   test('a mark returns only the rows it changed, and the change is kept in the database', async () => {
     const rows = (await api.review.file({ version })).rows;
     const row = rows.findIndex((r) => r.text === 'A2');
-    const after = await api.review.mark({ version, first: row, last: row, reviewed: true });
+    const after = await api.review.mark({
+      version,
+      ranges: [{ first: row, last: row }],
+      reviewed: true,
+    });
     expect(after.changes).toEqual([{ version, first: row, last: row, reviewed: true }]);
     expect(after.review.files[0]?.progress).toEqual({ reviewed: 1, total: 2 });
 
-    const all = await api.review.mark({ version, first: 0, last: rows.length - 1, reviewed: true });
+    const all = await api.review.mark({
+      version,
+      ranges: [{ first: 0, last: rows.length - 1 }],
+      reviewed: true,
+    });
     expect(all.changes).toEqual([{ version, first: row - 1, last: row - 1, reviewed: true }]);
     const cleared = await api.review.mark({
       version,
-      first: 0,
-      last: rows.length - 1,
+      ranges: [{ first: 0, last: rows.length - 1 }],
       reviewed: false,
     });
     expect(cleared.changes).toEqual([{ version, first: row - 1, last: row, reviewed: false }]);
-    await api.review.mark({ version, first: row, last: row, reviewed: true });
+    await api.review.mark({ version, ranges: [{ first: row, last: row }], reviewed: true });
 
     await server.close();
     server = await startServer({ openBrowser: () => undefined, cwd: repo.dir });
@@ -96,10 +109,10 @@ describe('review API', () => {
 
   test('rejects a mark outside the file or with a reversed range', async () => {
     await expect(
-      api.review.mark({ version, first: 0, last: 99, reviewed: true }),
+      api.review.mark({ version, ranges: [{ first: 0, last: 99 }], reviewed: true }),
     ).rejects.toMatchObject({ code: 'OUT_OF_RANGE' });
     await expect(
-      api.review.mark({ version, first: 2, last: 1, reviewed: true }),
+      api.review.mark({ version, ranges: [{ first: 2, last: 1 }], reviewed: true }),
     ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
   });
 
@@ -119,7 +132,11 @@ describe('review API', () => {
       rows.map((row) => row.anchor),
     );
     // A review mark is no part of the version.
-    await api.review.mark({ version, first: 0, last: rows.length - 1, reviewed: true });
+    await api.review.mark({
+      version,
+      ranges: [{ first: 0, last: rows.length - 1 }],
+      reviewed: true,
+    });
     expect((await api.review.get()).files[0]?.version).toBe(version);
   });
 
@@ -242,7 +259,75 @@ describe('review API', () => {
 
   test('rejects invalid input', async () => {
     await expect(
-      api.review.mark({ version, first: -1, last: 0, reviewed: true }),
+      api.review.mark({ version, ranges: [{ first: -1, last: 0 }], reviewed: true }),
     ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+  });
+});
+
+describe('loading the review again', () => {
+  test('REQ-SERVER-WATCH: answers calls with the review as it was while it loads, and keeps their marks', async () => {
+    /** While set, taking a snapshot waits for it, as a load that takes long. */
+    let held: PromiseWithResolvers<undefined> | undefined;
+    const loading = Promise.withResolvers<undefined>();
+    const local = new GitRepository(
+      {
+        run: async (argv, options) => {
+          if (held !== undefined && argv.includes('read-tree')) {
+            loading.resolve(undefined);
+            await held.promise;
+          }
+          return nodeCommandRunner.run(argv, options);
+        },
+      },
+      repo.dir,
+    );
+    const store = SqliteReviewStore.open(join(repo.dir, '.git', 'other.db'));
+    let changed: (() => Promise<void>) | undefined;
+    const { router, close } = createReviewApi(
+      {
+        local,
+        store,
+        feedback: { send: () => Promise.resolve() },
+        clock: { now: () => Promise.resolve(Date.now()) },
+      },
+      undefined,
+      {
+        openBrowser: () => undefined,
+        watch: (onChange) => {
+          changed = onChange;
+          return { close: () => undefined, watching: () => [] };
+        },
+      },
+    );
+    const direct = createRouterClient(router);
+    try {
+      const shown = await direct.review.get();
+      const file = shown.files[0];
+      repo.write({ 'b.ts': ['b1'] });
+      held = Promise.withResolvers<undefined>();
+      const followed = changed?.();
+      await loading.promise;
+
+      const { review } = await direct.review.mark({
+        version: file?.version ?? '',
+        ranges: [{ first: 0, last: (file?.rowCount ?? 0) - 1 }],
+        reviewed: true,
+      });
+      expect(review.files.map((each) => [each.path, each.progress.reviewed])).toEqual([
+        ['a.ts', 2],
+      ]);
+
+      held.resolve(undefined);
+      await followed;
+      const after = await direct.review.get();
+      expect(after.files.map((each) => [each.path, each.progress.reviewed])).toEqual([
+        ['a.ts', 2],
+        ['b.ts', 0],
+      ]);
+    } finally {
+      held?.resolve(undefined);
+      close();
+      store.close();
+    }
   });
 });
