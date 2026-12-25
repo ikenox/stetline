@@ -6,7 +6,7 @@ catalog:
   '@modelcontextprotocol/sdk': ^1.32.2
   '@types/node': 26.6.12
   '@vitest/coverage-v8': ^4.1.0
-  oxfmt: ^0.59.0
+  oxfmt: ^0.83.0
   oxlint: ^1.74.0
   oxlint-tsgolint: ^7.0.2007
   srvx: ^1.0.8
@@ -19,3 +19,8 @@ catalog:
 minimumReleaseAge: 10080
 
 trustPolicy: no-downgrade
+
+overrides:
+  # The plugin asks for ^7.1.2, but the denial of service in parse5 is fixed only in 8.1.1.
+  # Remove this once babel-plugin-jsx-dom-expressions accepts parse5 8.
+  babel-plugin-jsx-dom-expressions>parse5: ^8.1.1
