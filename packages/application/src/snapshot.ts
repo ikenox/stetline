@@ -1,5 +1,5 @@
-import type { SnapshotRecord, SnapshotRef } from '@stetline/lineage';
 import { observeWorkingTree } from '@stetline/lineage';
+import type { SnapshotRecord, SnapshotRef } from '@stetline/lineage';
 
 import type { LocalRepository, ReviewStore } from './ports';
 

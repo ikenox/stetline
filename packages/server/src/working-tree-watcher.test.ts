@@ -4,8 +4,8 @@ import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
-import type { WatchOptions } from './working-tree-watcher';
 import { gatherChanges, MAX_WAIT_MS, QUIET_MS, watchWorkingTree } from './working-tree-watcher';
+import type { WatchOptions } from './working-tree-watcher';
 
 /** An `onChange` that records its calls, and how many ran at once. */
 const recorder = () => {

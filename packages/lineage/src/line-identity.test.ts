@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'vitest';
 
 import { parseUnifiedDiff } from './diff';
-import type { EdgeDiff, StateNode } from './line-identity';
 import { BirthResolver, CyclicGraphError, UnknownStateError, unchangedRuns } from './line-identity';
+import type { EdgeDiff, StateNode } from './line-identity';
 
 const diff = (...lines: string[]): EdgeDiff => ({
   kind: 'known',

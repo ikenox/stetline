@@ -246,10 +246,7 @@ const parseDiffGitLine = (line: string): { oldPath: string; newPath: string } | 
   return undefined;
 };
 
-const stripPair = (
-  left: string,
-  right: string,
-): { oldPath: string; newPath: string } | undefined =>
+const stripPair = (left: string, right: string): { oldPath: string; newPath: string } | undefined =>
   left.startsWith('a/') && right.startsWith('b/')
     ? { oldPath: left.slice(2), newPath: right.slice(2) }
     : undefined;

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
-import type { TokenizeWorker, WorkerReply, WorkerRequest } from './tokenize-in-worker';
 import { createWorkerTokenizer } from './tokenize-in-worker';
+import type { TokenizeWorker, WorkerReply, WorkerRequest } from './tokenize-in-worker';
 
 /** Workers that answer only when told to. */
 const fakeWorkers = () => {

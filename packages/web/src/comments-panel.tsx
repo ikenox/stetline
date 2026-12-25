@@ -1,8 +1,8 @@
 import type { Comment } from '@stetline/api';
 import { createEffect, createSignal, For, Show } from 'solid-js';
 
-import type { ThreadActions } from './thread';
 import { hasPending, jumpToThread, OutdatedTag, pendingCount, placeOf, Thread } from './thread';
+import type { ThreadActions } from './thread';
 
 /**
  * Whether a thread is shown in the diff: an unresolved one whose file is in it. A resolved thread

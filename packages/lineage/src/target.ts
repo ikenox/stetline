@@ -1,5 +1,5 @@
-import type { SnapshotRecord, SnapshotRef } from './graph';
 import { snapshotId } from './graph';
+import type { SnapshotRecord, SnapshotRef } from './graph';
 
 /**
  * What a displayed diff shows, against `merge-base(B, H)` where B is the base and H the target's

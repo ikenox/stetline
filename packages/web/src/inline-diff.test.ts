@@ -1,8 +1,8 @@
 import type { Hunk, Row } from '@stetline/api';
 import { describe, expect, test } from 'vitest';
 
-import type { CharRange } from './inline-diff';
 import { inlineChanges, lineChanges, piecesToShow } from './inline-diff';
+import type { CharRange } from './inline-diff';
 
 /** Rows from lines: `+` adds, `-` deletes, and anything else is unchanged. */
 const rowsOf = (...lines: string[]): Row[] =>

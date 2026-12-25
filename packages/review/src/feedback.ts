@@ -1,6 +1,6 @@
 import type { Comment, Reply } from './comments';
-import type { Grouping, UngroupedRun } from './grouping';
 import { listRuns } from './grouping';
+import type { Grouping, UngroupedRun } from './grouping';
 import { quoteDiff, quotePath } from './quote';
 
 // The messages sent to the agent session for a comment and for the reviewer's reply to it

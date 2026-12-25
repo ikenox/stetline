@@ -1,17 +1,17 @@
 import type { Comment, FileDiff, FileSummary, Hunk, Row } from '@stetline/api';
-import type { Accessor } from 'solid-js';
 import { createMemo, createResource, createSignal, For, Show, untrack } from 'solid-js';
+import type { Accessor } from 'solid-js';
 
 import { api } from './api';
-import type { RowRange } from './block';
 import { blockAt } from './block';
+import type { RowRange } from './block';
 import { hangingIndent } from './hanging-indent';
-import type { Highlighted, SourceRequest, Token } from './highlight';
 import { highlight, languageOf, sameRequest, tokensOfLine } from './highlight';
-import type { CharRange } from './inline-diff';
+import type { Highlighted, SourceRequest, Token } from './highlight';
 import { inlineChanges, piecesToShow } from './inline-diff';
-import type { ThreadActions, Writing } from './thread';
+import type { CharRange } from './inline-diff';
 import { Composer, flashingThread, Thread, Unresolved } from './thread';
+import type { ThreadActions, Writing } from './thread';
 import { tokenizeInWorker } from './tokenize-in-worker';
 
 /**

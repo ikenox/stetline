@@ -1,8 +1,8 @@
 import type { Source } from '@stetline/api';
 import { describe, expect, test } from 'vitest';
 
-import type { Highlighted, SourceRequest } from './highlight';
 import { highlight, languageOf, sameRequest, tokensOfLine } from './highlight';
+import type { Highlighted, SourceRequest } from './highlight';
 import { tokenize } from './tokenize';
 
 const request = (overrides: Partial<SourceRequest> = {}): SourceRequest => ({

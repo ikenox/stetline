@@ -1,6 +1,6 @@
 import type { McpServer, RegisteredTool } from '@modelcontextprotocol/sdk/server/mcp.js';
-import type { AppServer, TargetSpec } from '@stetline/server';
 import { listRuns } from '@stetline/server';
+import type { AppServer, TargetSpec } from '@stetline/server';
 import { resolve } from 'node:path';
 
 import { FEEDBACK_FEED, GROUP, OPEN, REPLY } from './tools';
