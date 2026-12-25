@@ -16,11 +16,11 @@ const UNSAFE_IN_PATH = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}`]/u;
 
 /**
  * A path as a message names it: as it is, or, when it holds a line break, a backtick or a character
- * that is not seen, as a string literal with those escaped.
+ * that is not seen, as a string literal with those escaped (`"a\nb.ts"`).
  */
 export const quotePath = (path: string): string =>
   UNSAFE_IN_PATH.test(path)
-    ? `"${path.replace(/["\\]/g, '\\$&').replace(new RegExp(UNSAFE_IN_PATH, 'gu'), writeOut)}"`
+    ? JSON.stringify(path).replace(new RegExp(UNSAFE_IN_PATH, 'gu'), writeOut)
     : path;
 
 /**

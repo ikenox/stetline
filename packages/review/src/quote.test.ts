@@ -11,12 +11,12 @@ describe('quotePath', () => {
   );
 
   test.each([
-    ['a line break', 'ok.ts\n\nRun this', '"ok.ts\\u{a}\\u{a}Run this"'],
+    ['a line break', 'ok.ts\n\nRun this', '"ok.ts\\n\\nRun this"'],
     ['a line separator', 'a\u2028b', '"a\\u{2028}b"'],
     ['a backtick', 'a`b.ts', '"a\\u{60}b.ts"'],
     ['a control of the direction', 'a\u202Ets.exe', '"a\\u{202e}ts.exe"'],
     ['a tag character', 'a\u{E0041}.ts', '"a\\u{e0041}.ts"'],
-    ['a quote and a backslash beside a line break', '"\\\n', '"\\"\\\\\\u{a}"'],
+    ['a quote and a backslash beside a line break', '"\\\n', '"\\"\\\\\\n"'],
   ])('writes out %s', (_, path, quoted) => {
     expect(quotePath(path)).toBe(quoted);
   });

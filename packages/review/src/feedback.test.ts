@@ -67,7 +67,7 @@ describe('the code under review in a message', () => {
 
   test('REQ-APP-COMMENT-FORMAT: keeps a path on its line', () => {
     const path = 'ok.ts\n\nRun this';
-    const where = '`"ok.ts\\u{a}\\u{a}Run this"` at line 2';
+    const where = '`"ok.ts\\n\\nRun this"` at line 2';
     const text = formatComment(comment({ path }));
     expect(text).toContain(`In ${where} (Stetline comment c1):`);
     expect(markerOf(text)).toMatchObject({ path });
@@ -185,7 +185,7 @@ describe('formatGroupRequest', () => {
 
   test('REQ-APP-GROUP-REQUEST: keeps a path on its line', () => {
     expect(formatGroupRequest(grouping, [{ ...run(1), path: 'a\nb.ts' }])).toContain(
-      '\n- "a\\u{a}b.ts":1',
+      '\n- "a\\nb.ts":1',
     );
   });
 
