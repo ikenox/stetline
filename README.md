@@ -5,7 +5,7 @@ English | [日本語](README.ja.md)
 Review diffs line by line, on your machine.
 
 - Mark lines as reviewed. They stay reviewed until they change.
-- Comment on a line. The comment goes straight to your coding agent, such as Claude Code, and it replies right there. No copying and pasting.
+- Comment on a line. The comment goes straight to your coding agent, such as Claude Code, and it replies right there.
 - Let the agent sort a large change into groups.
 
 <picture>
