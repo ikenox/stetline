@@ -8,3 +8,4 @@ The command published on npm as `stetline`. The MCP server of `stetline mcp` is 
 - **REQ-CLI-DEV**: With `--dev`, the Web UI is served from source. This is for developing Stetline: saving the source reflects it in the open page. The same goes for `stetline mcp --dev`. `--port` and `--token` set the URL of the Web UI, and restarting with the same values keeps the URL unchanged.
 - **REQ-CLI-STANDALONE** (unimplemented): Stetline's features can be used without an agent through `npx stetline`, and from any MCP client without the mod through `npx stetline mcp`.
 - **REQ-CLI-MCP**: `npx stetline mcp` provides the MCP tools over standard input and output. An app server is started for each working tree opened with `stetline_open`.
+- **REQ-CLI-MCP-END**: When the client of `npx stetline mcp` is gone (its standard input ends), the command ends by itself soon after, whether or not a target was opened, and the Web UIs and the feedback feed it served are no longer served.
