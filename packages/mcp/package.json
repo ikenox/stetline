@@ -1,5 +1,5 @@
 {
-  "name": "@kaiko/mcp",
+  "name": "@stetline/mcp",
   "private": true,
   "type": "module",
   "sideEffects": false,
@@ -7,14 +7,14 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
-    "@kaiko/git": "workspace:*",
-    "@kaiko/server": "workspace:*",
     "@modelcontextprotocol/sdk": "catalog:",
+    "@stetline/git": "workspace:*",
+    "@stetline/server": "workspace:*",
     "zod": "catalog:"
   },
   "devDependencies": {
-    "@kaiko/api": "workspace:*",
     "@orpc/client": "^1.17.0",
+    "@stetline/api": "workspace:*",
     "vite": "catalog:"
   }
 }

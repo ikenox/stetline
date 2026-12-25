@@ -5,7 +5,7 @@ import { join } from 'node:path';
 
 import type { GitFixture } from './git-fixture';
 
-/** The hooks a tripwire is set on: the ones Kaiko's own git commands would run. */
+/** The hooks a tripwire is set on: the ones Stetline's own git commands would run. */
 const HOOKS = ['reference-transaction', 'post-index-change'] as const;
 
 /**
@@ -13,7 +13,7 @@ const HOOKS = ['reference-transaction', 'post-index-change'] as const;
  * file outside the repository: what tells that git ran code the repository chose.
  */
 export class Tripwire {
-  readonly #dir = mkdtempSync(join(tmpdir(), 'kaiko-tripwire-'));
+  readonly #dir = mkdtempSync(join(tmpdir(), 'stetline-tripwire-'));
   readonly #marker = join(this.#dir, 'marker');
 
   /** The names of the programs that ran, in order. */
@@ -52,7 +52,7 @@ export class Tripwire {
         '\tworktree = .',
         `\tfsmonitor = ${join(dir, 'fsmonitor')}`,
         '\thooksPath = hooks',
-        '[kaiko]',
+        '[stetline]',
         '\tmainline = main',
       ],
     });

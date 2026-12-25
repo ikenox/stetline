@@ -1,4 +1,4 @@
-import type { Comment } from '@kaiko/review';
+import type { Comment } from '@stetline/review';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -191,8 +191,8 @@ describe('groupings', () => {
   });
 
   test('reads a stored grouping of another shape as none', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'kaiko-store-'));
-    const path = join(dir, 'kaiko.db');
+    const dir = mkdtempSync(join(tmpdir(), 'stetline-store-'));
+    const path = join(dir, 'stetline.db');
     const onFile = SqliteReviewStore.open(path);
     // As an earlier development version stored it: groups of groups.
     const other = new DatabaseSync(path);

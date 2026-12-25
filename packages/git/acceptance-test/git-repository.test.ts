@@ -1,4 +1,4 @@
-import { GitRepository, MainlineUnknownError, snapshotRef } from '@kaiko/git';
+import { GitRepository, MainlineUnknownError, snapshotRef } from '@stetline/git';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 
 import { GitFixture, lines } from '../test-support/git-fixture';
@@ -24,11 +24,11 @@ describe('GitRepository', () => {
     expect(await git.mainline()).toEqual({ name: 'origin/main', commit: sha });
   });
 
-  test('REQ-GIT-MAINLINE: mainline prefers kaiko.mainline from the configuration', async () => {
+  test('REQ-GIT-MAINLINE: mainline prefers stetline.mainline from the configuration', async () => {
     const first = repo.commit('one', { 'a.ts': ['a'] });
     repo.setMainline(repo.commit('two', { 'a.ts': ['b'] }));
     repo.git('branch', 'trunk', first);
-    repo.git('config', 'kaiko.mainline', 'trunk');
+    repo.git('config', 'stetline.mainline', 'trunk');
     expect(await git.mainline()).toEqual({ name: 'trunk', commit: first });
   });
 
@@ -36,9 +36,9 @@ describe('GitRepository', () => {
     const first = repo.commit('one', { 'a.ts': ['a'] });
     repo.git('branch', 'trunk', first);
     repo.git('tag', 'trunk', first);
-    repo.git('config', 'kaiko.mainline', 'trunk');
+    repo.git('config', 'stetline.mainline', 'trunk');
     await expect(git.mainline()).rejects.toThrow('matches several refs');
-    repo.git('config', 'kaiko.mainline', 'refs/heads/trunk');
+    repo.git('config', 'stetline.mainline', 'refs/heads/trunk');
     expect(await git.mainline()).toEqual({ name: 'trunk', commit: first });
   });
 
@@ -108,9 +108,9 @@ describe('GitRepository', () => {
     const tree = await git.snapshot();
     await git.retain({ tree, head });
     expect(repo.git('rev-parse', snapshotRef({ tree, head }))).toBe(tree);
-    expect(snapshotRef({ tree, head }).startsWith('refs/kaiko/')).toBe(true);
+    expect(snapshotRef({ tree, head }).startsWith('refs/stetline/')).toBe(true);
     await git.release({ tree, head });
-    expect(repo.git('for-each-ref', 'refs/kaiko/')).toBe('');
+    expect(repo.git('for-each-ref', 'refs/stetline/')).toBe('');
   });
 
   test('REQ-GIT-ATTRIBUTES: reads attributes from the tree of the revision, subdirectories included', async () => {

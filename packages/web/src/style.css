@@ -5,7 +5,7 @@
  * stays as it was.
  */
 @font-face {
-  font-family: 'Kaiko Code Japanese';
+  font-family: 'Stetline Code Japanese';
   src: local('HiraginoSans-W2');
   /* CJK punctuation, kana, CJK ideographs, and full-width forms. */
   unicode-range: U+3000-30FF, U+3400-4DBF, U+4E00-9FFF, U+F900-FAFF, U+FF00-FFEF;
@@ -18,7 +18,7 @@
     'Apple Color Emoji', 'Segoe UI Emoji';
   --code-font:
     ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono',
-    'Kaiko Code Japanese', monospace;
+    'Stetline Code Japanese', monospace;
   font-family: var(--sans-font);
   font-size: 14px;
   line-height: 1.5;

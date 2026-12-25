@@ -1,10 +1,10 @@
-import type { ApiClient } from '@kaiko/api';
-import { GitRepository } from '@kaiko/git';
-import { GitFixture, lines } from '@kaiko/git/test-support';
-import { SqliteReviewStore } from '@kaiko/sqlite';
 import { createORPCClient } from '@orpc/client';
 import { RPCLink } from '@orpc/client/fetch';
 import { createRouterClient } from '@orpc/server';
+import type { ApiClient } from '@stetline/api';
+import { GitRepository } from '@stetline/git';
+import { GitFixture, lines } from '@stetline/git/test-support';
+import { SqliteReviewStore } from '@stetline/sqlite';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 

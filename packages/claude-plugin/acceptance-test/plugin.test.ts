@@ -2,13 +2,13 @@ import type { On } from 'claude-code';
 import { expect, mock, test } from 'claude-code/testing';
 import type { Engine } from 'claude-code/testing';
 
-const SERVER = 'plugin:kaiko:kaiko';
+const SERVER = 'plugin:stetline:stetline';
 const URL = 'http://127.0.0.1:4000/token/';
 const FEED = 'http://127.0.0.1:5000/feed-token/feedback';
 const SESSION = 'session-1';
 
 /**
- * Stands in for the engine beneath the plugin: Kaiko's MCP server, whose feedback feed holds
+ * Stands in for the engine beneath the plugin: Stetline's MCP server, whose feedback feed holds
  * `feedback` (a cursor `log.<n>` points after the n-th piece), the plugin's store, and records of
  * the plugin's calls and reads.
  */
@@ -67,10 +67,10 @@ const engine = (
   });
   on('mcp.call', (_, e) => {
     calls.push({ tool: e.tool, args: e.args });
-    if (e.tool === 'kaiko_open') {
+    if (e.tool === 'stetline_open') {
       return { value: { content: [{ type: 'text', text: URL }], isError: false } };
     }
-    if (e.tool === 'kaiko_feedback_feed') {
+    if (e.tool === 'stetline_feedback_feed') {
       const url = unopened > 0 ? null : FEED;
       unopened = Math.max(0, unopened - 1);
       return {
@@ -139,50 +139,50 @@ const engine = (
 const start = ($: Engine) =>
   $.session.start({ cwd: '/repo', surface: 'desktop', isInteractive: true });
 
-/** /kaiko, typed by the person in the desktop app. */
+/** /stetline, typed by the person in the desktop app. */
 const runOpenCommand = ($: Engine, args = '') =>
   $.command.run({
-    command: 'kaiko',
+    command: 'stetline',
     args,
     origin: { kind: 'composer' },
     presentation: { isFullscreen: false, columns: 120 },
   });
 
-test('REQ-PLUGIN-OPEN: /kaiko opens the Web UI in the browser pane', async ($, on) => {
+test('REQ-PLUGIN-OPEN: /stetline opens the Web UI in the browser pane', async ($, on) => {
   const seen = engine(on, { browserPane: true });
   await start($);
   const result = await runOpenCommand($);
   expect(seen.opened).toEqual([URL]);
   expect(JSON.stringify(result)).toContain(URL);
   // The URL for a browser embedded in an app, whose links open in the default browser.
-  expect(seen.calls.filter((call) => call.tool === 'kaiko_open')).toEqual([
-    { tool: 'kaiko_open', args: { cwd: '/repo', embedded: true } },
+  expect(seen.calls.filter((call) => call.tool === 'stetline_open')).toEqual([
+    { tool: 'stetline_open', args: { cwd: '/repo', embedded: true } },
   ]);
 });
 
-test('REQ-PLUGIN-OPEN: without the browser pane, /kaiko has the server open the default browser', async ($, on) => {
+test('REQ-PLUGIN-OPEN: without the browser pane, /stetline has the server open the default browser', async ($, on) => {
   const seen = engine(on, { browserPane: false });
   await start($);
   await runOpenCommand($);
   expect(seen.calls).toContainEqual({
-    tool: 'kaiko_open',
+    tool: 'stetline_open',
     args: { cwd: '/repo', open_browser: true },
   });
 });
 
-test('REQ-PLUGIN-OPEN: while /kaiko waits, the status line says what for, and is cleared after', async ($, on) => {
+test('REQ-PLUGIN-OPEN: while /stetline waits, the status line says what for, and is cleared after', async ($, on) => {
   const seen = engine(on, { browserPane: true });
   await start($);
   await runOpenCommand($);
   expect(seen.statuses).toEqual([
-    'Kaiko: connecting…',
-    'Kaiko: starting the app server…',
-    'Kaiko: opening the browser pane…',
+    'Stetline: connecting…',
+    'Stetline: starting the app server…',
+    'Stetline: opening the browser pane…',
     undefined,
   ]);
 });
 
-test('REQ-PLUGIN-OPEN: /kaiko leaves the error the feedback loop put on the status line', async ($, on) => {
+test('REQ-PLUGIN-OPEN: /stetline leaves the error the feedback loop put on the status line', async ($, on) => {
   const clock = mock.clock(on);
   const seen = engine(on, { browserPane: true, feedError: 'server gone' });
   await start($);
@@ -190,40 +190,40 @@ test('REQ-PLUGIN-OPEN: /kaiko leaves the error the feedback loop put on the stat
   const error = seen.statuses.at(-1);
   expect(error).toContain('server gone');
   await runOpenCommand($);
-  expect(seen.statuses.at(-2)).toBe('Kaiko: opening the browser pane…');
+  expect(seen.statuses.at(-2)).toBe('Stetline: opening the browser pane…');
   expect(seen.statuses.at(-1)).toBe(error);
 });
 
-test('REQ-PLUGIN-OPEN: /kaiko passes the base and the target it was given to kaiko_open', async ($, on) => {
+test('REQ-PLUGIN-OPEN: /stetline passes the base and the target it was given to stetline_open', async ($, on) => {
   const seen = engine(on, { browserPane: true });
   await start($);
   await runOpenCommand($, '--base origin/main --branch=origin/feature');
   await runOpenCommand($, '--worktree "../my tree"');
-  expect(seen.calls.filter((call) => call.tool === 'kaiko_open')).toEqual([
+  expect(seen.calls.filter((call) => call.tool === 'stetline_open')).toEqual([
     {
-      tool: 'kaiko_open',
+      tool: 'stetline_open',
       args: { cwd: '/repo', base: 'origin/main', branch: 'origin/feature', embedded: true },
     },
-    { tool: 'kaiko_open', args: { cwd: '/repo', worktree: '../my tree', embedded: true } },
+    { tool: 'stetline_open', args: { cwd: '/repo', worktree: '../my tree', embedded: true } },
   ]);
 });
 
-test('REQ-PLUGIN-OPEN: /kaiko reports arguments it cannot read, without opening', async ($, on) => {
+test('REQ-PLUGIN-OPEN: /stetline reports arguments it cannot read, without opening', async ($, on) => {
   const seen = engine(on, { browserPane: true });
   await start($);
   for (const args of ['main', '--base', '--worktree . --branch feature']) {
-    expect(JSON.stringify(await runOpenCommand($, args))).toContain('Kaiko did not open');
+    expect(JSON.stringify(await runOpenCommand($, args))).toContain('Stetline did not open');
   }
-  expect(seen.calls.filter((call) => call.tool === 'kaiko_open')).toEqual([]);
+  expect(seen.calls.filter((call) => call.tool === 'stetline_open')).toEqual([]);
 });
 
-test('REQ-PLUGIN-WORKTREE: /kaiko shows the working tree the session works in', async ($, on) => {
+test('REQ-PLUGIN-WORKTREE: /stetline shows the working tree the session works in', async ($, on) => {
   const worktree = '/repo/.claude/worktrees/topic';
   const seen = engine(on, { browserPane: true, cwd: worktree });
   await start($);
   await runOpenCommand($);
   expect(seen.calls).toContainEqual({
-    tool: 'kaiko_open',
+    tool: 'stetline_open',
     args: { cwd: worktree, embedded: true },
   });
 });
@@ -233,7 +233,7 @@ test('REQ-PLUGIN-SUBMIT: each piece of feedback is sent to the session as a prom
   const seen = engine(on, { feedback: ['a comment', 'a reply'] });
   await start($);
   await clock.advance(1000);
-  expect(seen.calls).toEqual([{ tool: 'kaiko_feedback_feed', args: {} }]);
+  expect(seen.calls).toEqual([{ tool: 'stetline_feedback_feed', args: {} }]);
   expect(`${seen.reads[0]?.origin}${seen.reads[0]?.pathname}`).toBe(FEED);
   expect(seen.reads[0]?.searchParams.get('after')).toBeNull();
   expect(seen.submitted).toEqual(['a comment', 'a reply']);
@@ -277,7 +277,7 @@ test('REQ-PLUGIN-ERROR: a feed that cannot be read is written to the transcript 
   await clock.advance(1000);
   expect(seen.logs.length).toBe(1);
   expect(seen.logs[0]).toContain('server gone');
-  expect(seen.calls.filter((call) => call.tool === 'kaiko_feedback_feed')).toHaveLength(3);
+  expect(seen.calls.filter((call) => call.tool === 'stetline_feedback_feed')).toHaveLength(3);
 });
 
 test('REQ-PLUGIN-SUBMIT, REQ-PLUGIN-ERROR: while nothing is open, it asks again quietly, and reads once something is', async ($, on) => {
@@ -290,7 +290,7 @@ test('REQ-PLUGIN-SUBMIT, REQ-PLUGIN-ERROR: while nothing is open, it asks again 
   expect(seen.logs).toEqual([]);
   await clock.advance(1000);
   expect(seen.submitted).toEqual(['a comment']);
-  expect(seen.calls.filter((call) => call.tool === 'kaiko_feedback_feed')).toHaveLength(3);
+  expect(seen.calls.filter((call) => call.tool === 'stetline_feedback_feed')).toHaveLength(3);
 });
 
 test('REQ-PLUGIN-SUBMIT, REQ-PLUGIN-ERROR: a feed URL gone with its app server is asked for again, without a failure written', async ($, on) => {
@@ -302,7 +302,7 @@ test('REQ-PLUGIN-SUBMIT, REQ-PLUGIN-ERROR: a feed URL gone with its app server i
   await clock.advance(1000);
   expect(seen.logs).toEqual([]);
   expect(seen.statuses.filter((status) => status !== undefined)).toEqual([]);
-  expect(seen.calls.filter((call) => call.tool === 'kaiko_feedback_feed')).toHaveLength(2);
+  expect(seen.calls.filter((call) => call.tool === 'stetline_feedback_feed')).toHaveLength(2);
   expect(seen.reads[2]?.searchParams.get('after')).toBe('log.1');
   expect(seen.submitted).toEqual(['a comment']);
 });
@@ -313,19 +313,19 @@ test('REQ-PLUGIN-ERROR: a server it cannot connect to is connected again, and th
   await start($);
   await clock.advance(1000);
   await clock.advance(1000);
-  expect(seen.toasts).toEqual(['Kaiko is not connected: server failed to start']);
-  expect(seen.logs).toEqual(['Kaiko: not connected: server failed to start']);
-  expect(seen.statuses.at(-1)).toBe('Kaiko: not connected: server failed to start');
+  expect(seen.toasts).toEqual(['Stetline is not connected: server failed to start']);
+  expect(seen.logs).toEqual(['Stetline: not connected: server failed to start']);
+  expect(seen.statuses.at(-1)).toBe('Stetline: not connected: server failed to start');
   await clock.advance(1000);
   expect(seen.submitted).toEqual(['a comment']);
-  expect(seen.logs.at(-1)).toBe('Kaiko: receiving feedback again');
+  expect(seen.logs.at(-1)).toBe('Stetline: receiving feedback again');
   expect(seen.statuses.at(-1)).toBeUndefined();
 });
 
 /** A comment's message, as `formatComment` (packages/review/src/feedback.ts) writes it. */
 const COMMENT = [
-  '<!-- kaiko-feedback {"kind":"comment","id":"c1","path":"src/a.ts","newLines":[2,3],"oldLines":[2,2],"summary":"Rename **a**."} -->',
-  'In `src/a.ts` at lines 2-3 (Kaiko comment c1):',
+  '<!-- stetline-feedback {"kind":"comment","id":"c1","path":"src/a.ts","newLines":[2,3],"oldLines":[2,2],"summary":"Rename **a**."} -->',
+  'In `src/a.ts` at lines 2-3 (Stetline comment c1):',
   '```diff',
   '-const a = 1;',
   '+const a = 2;',
@@ -338,8 +338,8 @@ const COMMENT = [
 
 /** A reply's message, as `formatReply` (packages/review/src/feedback.ts) writes it. */
 const REPLY = [
-  '<!-- kaiko-feedback {"kind":"reply","id":"c2","path":"src/b.ts","newLines":null,"oldLines":[5,5],"summary":"Never mind, it was not."} -->',
-  'Reply to Kaiko comment c2 in `src/b.ts` at removed line 5:',
+  '<!-- stetline-feedback {"kind":"reply","id":"c2","path":"src/b.ts","newLines":null,"oldLines":[5,5],"summary":"Never mind, it was not."} -->',
+  'Reply to Stetline comment c2 in `src/b.ts` at removed line 5:',
   '> Why remove this?',
   '',
   'Never mind, it was not.',
@@ -352,12 +352,12 @@ const row = (
   options: { isExpanded?: boolean; plugin?: string } = {},
 ) =>
   $.ui.mount({
-    plugin: 'kaiko',
+    plugin: 'stetline',
     surface,
     component: 'UserMessage',
     props: {
       text,
-      origin: { kind: 'plugin', name: options.plugin ?? 'kaiko' },
+      origin: { kind: 'plugin', name: options.plugin ?? 'stetline' },
       isExpanded: options.isExpanded ?? false,
     },
   });
@@ -371,7 +371,7 @@ const card = async (ui: Awaited<ReturnType<typeof row>>) => ({
 test('REQ-PLUGIN-ROW: on the desktop, a comment is a card headed by the file and its lines, with the excerpt and the comment', async ($) => {
   const ui = await row($, 'desktop', COMMENT);
   expect(await card(ui)).toEqual({
-    title: '💬 Kaiko comment · src/a.ts:2-3',
+    title: '💬 Stetline comment · src/a.ts:2-3',
     body: [
       [
         '```diff',
@@ -391,31 +391,31 @@ test('REQ-PLUGIN-ROW: on the desktop, a comment is a card headed by the file and
 test('REQ-PLUGIN-ROW: on the desktop, a reply shows the comment it answers, then the reply', async ($) => {
   const ui = await row($, 'desktop', REPLY);
   expect(await card(ui)).toEqual({
-    title: '💬 Kaiko reply · src/b.ts:5 (removed)',
+    title: '💬 Stetline reply · src/b.ts:5 (removed)',
     body: ['> Why remove this?\n\nNever mind, it was not.'],
   });
   await ui.unmount();
 });
 
 test('REQ-PLUGIN-ROW: the engine’s framing line before the message is not read', async ($) => {
-  const ui = await row($, 'desktop', `The kaiko plugin sent a message:\n${COMMENT}`);
-  expect((await card(ui)).title).toBe('💬 Kaiko comment · src/a.ts:2-3');
+  const ui = await row($, 'desktop', `The stetline plugin sent a message:\n${COMMENT}`);
+  expect((await card(ui)).title).toBe('💬 Stetline comment · src/a.ts:2-3');
   await ui.unmount();
 });
 
 test('REQ-PLUGIN-ROW: in the terminal, a folded row is one line, and an unfolded one the message as sent', async ($) => {
   const folded = await row($, 'terminal', COMMENT);
   expect((await folded.find({ type: 'Text' }))?.text).toBe(
-    '💬 Kaiko comment · src/a.ts:2-3 — Rename **a**.',
+    '💬 Stetline comment · src/a.ts:2-3 — Rename **a**.',
   );
   await folded.unmount();
   const reply = await row($, 'terminal', REPLY);
   expect((await reply.find({ type: 'Text' }))?.text).toBe(
-    '💬 Kaiko reply · src/b.ts:5 (removed) — Never mind, it was not.',
+    '💬 Stetline reply · src/b.ts:5 (removed) — Never mind, it was not.',
   );
   await reply.unmount();
   const unfolded = await row($, 'terminal', COMMENT, { isExpanded: true });
-  expect(await unfolded.find({ type: 'Text', text: /Kaiko comment/ })).toBeUndefined();
+  expect(await unfolded.find({ type: 'Text', text: /Stetline comment/ })).toBeUndefined();
   await unfolded.unmount();
 });
 
@@ -427,7 +427,7 @@ test('REQ-PLUGIN-ROW: a message without the marker, with a broken one, or anothe
       await row($, surface, broken),
       await row($, surface, COMMENT, { plugin: 'other' }),
     ]) {
-      expect(await ui.find({ type: 'Text', text: /Kaiko/ })).toBeUndefined();
+      expect(await ui.find({ type: 'Text', text: /Stetline/ })).toBeUndefined();
       expect(await ui.find({ type: 'Markdown' })).toBeUndefined();
       await ui.unmount();
     }

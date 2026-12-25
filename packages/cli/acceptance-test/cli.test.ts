@@ -1,7 +1,7 @@
-import type { ApiClient } from '@kaiko/api';
-import { GitFixture } from '@kaiko/git/test-support';
 import { createORPCClient } from '@orpc/client';
 import { RPCLink } from '@orpc/client/fetch';
+import type { ApiClient } from '@stetline/api';
+import { GitFixture } from '@stetline/git/test-support';
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:net';
 import { join } from 'node:path';
@@ -19,7 +19,7 @@ afterEach(() => {
   repo.dispose();
 });
 
-/** Starts `kaiko` with the given arguments and resolves the URL it prints. */
+/** Starts `stetline` with the given arguments and resolves the URL it prints. */
 const start = (args: readonly string[]) => {
   const child = spawn(
     join(root, 'node_modules/.bin/tsx'),
@@ -35,12 +35,12 @@ const start = (args: readonly string[]) => {
         resolve(match[0]);
       }
     });
-    child.on('exit', (code) => reject(new Error(`kaiko exited with ${code}`)));
+    child.on('exit', (code) => reject(new Error(`stetline exited with ${code}`)));
   });
   return { child, url };
 };
 
-describe('kaiko', () => {
+describe('stetline', () => {
   test('REQ-CLI-START: starts the app server and shows the URL of the Web UI', async () => {
     const { child, url } = start(['--no-open']);
     try {

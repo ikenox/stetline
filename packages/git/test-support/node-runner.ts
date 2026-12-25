@@ -1,4 +1,4 @@
-import type { CommandOptions, CommandResult, CommandRunner } from '@kaiko/application';
+import type { CommandOptions, CommandResult, CommandRunner } from '@stetline/application';
 /// <reference types="node" />
 import { spawn } from 'node:child_process';
 

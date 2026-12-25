@@ -20,7 +20,7 @@ const commitVersion = (version: string) => {
 };
 
 beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), 'kaiko-release-tag-'));
+  dir = mkdtempSync(join(tmpdir(), 'stetline-release-tag-'));
   remote = join(dir, 'remote.git');
   clone = join(dir, 'clone');
   git(dir, 'init', '--quiet', '--bare', '--initial-branch', 'main', remote);

@@ -1,6 +1,7 @@
 // Builds the npm packages into dist/packages (docs/release.md):
-// - cli: the CLI (`kaiko`, `kaiko mcp`) with all its dependencies bundled, and the built Web UI;
-// - claude-plugin: the kaiko plugin for Claude Code, with the same bundle and Web UI in it.
+// - cli: the CLI (`stetline`, `stetline mcp`) with all its dependencies bundled, and the built Web
+// UI;
+// - claude-plugin: the stetline plugin for Claude Code, with the same bundle and Web UI in it.
 // Neither has dependencies, so that installing one fetches nothing else. Both take the version of
 // the repository, from the root package.json, which is also written into the plugin's plugin.json.
 //
@@ -19,10 +20,7 @@ const OUT = join(ROOT, 'dist/packages');
 /** The bundle and the Web UI, before they are copied into each package. */
 const BUILT = join(OUT, '.built');
 
-export const PACKAGES = {
-  cli: '@kaiko-review/cli',
-  'claude-plugin': '@kaiko-review/claude-plugin',
-} as const;
+export const PACKAGES = { cli: 'stetline', 'claude-plugin': '@stetline/claude-plugin' } as const;
 
 const readJson = (path: string): Record<string, unknown> => {
   const value: unknown = JSON.parse(readFileSync(path, 'utf8'));
@@ -67,8 +65,8 @@ await build({
   mode: 'production',
   logLevel: 'warn',
   define: { 'import.meta.bundleInfo': JSON.stringify(bundle) },
-  // Everything goes into the bundle, but Vite: only `--dev` loads it, which serves Kaiko from its
-  // source for developing it.
+  // Everything goes into the bundle, but Vite: only `--dev` loads it, which serves Stetline from
+  // its source for developing it.
   ssr: { noExternal: true, external: ['vite'], target: 'node' },
   build: {
     ssr: join(ROOT, 'packages/cli/src/cli.ts'),
@@ -97,8 +95,8 @@ const writePackage = (
     version,
     license: 'MIT',
     author: 'Naoto Ikeno',
-    repository: { type: 'git', url: 'git+https://github.com/ikenox/kaiko.git' },
-    homepage: 'https://github.com/ikenox/kaiko',
+    repository: { type: 'git', url: 'git+https://github.com/ikenox/stetline.git' },
+    homepage: 'https://github.com/ikenox/stetline',
     type: 'module',
     engines: cli['engines'],
     publishConfig: { access: 'public' },
@@ -114,18 +112,18 @@ writePackage(
     description:
       'Review a diff line by line in a local Web UI, and send the comments to a coding agent over MCP.',
     keywords: ['code-review', 'git', 'diff', 'mcp'],
-    bin: { kaiko: 'dist/cli.js' },
+    bin: { stetline: 'dist/cli.js' },
   },
-  `# Kaiko
+  `# Stetline
 
 Review a diff line by line in a local Web UI, and send the comments to a coding agent.
 
 \`\`\`sh
 npx ${PACKAGES.cli}         # open the review of this working tree in your browser
-npx ${PACKAGES.cli} mcp     # serve Kaiko's MCP tools on stdio, for an MCP client
+npx ${PACKAGES.cli} mcp     # serve Stetline's MCP tools on stdio, for an MCP client
 \`\`\`
 
-See https://github.com/ikenox/kaiko.
+See https://github.com/ikenox/stetline.
 `,
 );
 
@@ -133,24 +131,24 @@ See https://github.com/ikenox/kaiko.
 const plugin = writePackage(
   'claude-plugin',
   { description, keywords: ['claude-code', 'claude-code-plugin', 'code-review', 'git', 'diff'] },
-  `# Kaiko for Claude Code
+  `# Stetline for Claude Code
 
 ${description}
 
-Install it through the marketplace in Kaiko's repository:
+Install it through the marketplace in Stetline's repository:
 
 \`\`\`sh
-claude plugin install kaiko --marketplace ikenox/kaiko
+claude plugin install stetline --marketplace ikenox/stetline
 \`\`\`
 
-Then \`/kaiko\` opens the review screen. See https://github.com/ikenox/kaiko.
+Then \`/stetline\` opens the review screen. See https://github.com/ikenox/stetline.
 `,
 );
 // Claude Code tells an update of the plugin by this version.
 writeJson(join(plugin, '.claude-plugin/plugin.json'), { ...manifest, version });
 cpSync(join(PLUGIN, 'hooks'), join(plugin, 'hooks'), { recursive: true });
 writeJson(join(plugin, '.mcp.json'), {
-  mcpServers: { kaiko: { command: 'node', args: ['${CLAUDE_PLUGIN_ROOT}/dist/cli.js', 'mcp'] } },
+  mcpServers: { stetline: { command: 'node', args: ['${CLAUDE_PLUGIN_ROOT}/dist/cli.js', 'mcp'] } },
 });
 
 rmSync(BUILT, { recursive: true, force: true });

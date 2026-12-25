@@ -22,11 +22,11 @@ describe('GitRepository', () => {
   test('the data directory is under the common git directory, shared by working trees', async () => {
     repo.commit('one', { 'a.ts': ['a'] });
     const common = repo.git('rev-parse', '--path-format=absolute', '--git-common-dir');
-    expect(await git.dataDirectory()).toBe(`${common}/kaiko`);
+    expect(await git.dataDirectory()).toBe(`${common}/stetline`);
     const other = `${repo.dir}-worktree`;
     repo.git('worktree', 'add', '--quiet', '-b', 'other', other);
     try {
-      expect(await new GitRepository(nodeRunner, other).dataDirectory()).toBe(`${common}/kaiko`);
+      expect(await new GitRepository(nodeRunner, other).dataDirectory()).toBe(`${common}/stetline`);
     } finally {
       repo.git('worktree', 'remove', '--force', other);
     }
@@ -236,7 +236,7 @@ describe('GitRepository', () => {
     repo.commit('one', { 'a.ts': ['a'] });
     repo.write({ 'a.ts': ['x'] });
     const expected = await git.snapshot();
-    const lock = `${repo.git('rev-parse', '--absolute-git-dir')}/kaiko-index.lock`;
+    const lock = `${repo.git('rev-parse', '--absolute-git-dir')}/stetline-index.lock`;
     writeFileSync(lock, '');
     setTimeout(() => rmSync(lock), 100);
     expect(await git.snapshot()).toBe(expected);
@@ -244,8 +244,8 @@ describe('GitRepository', () => {
 
   test('a snapshot fails when the lock of the index is never released', async () => {
     repo.commit('one', { 'a.ts': ['a'] });
-    writeFileSync(`${repo.git('rev-parse', '--absolute-git-dir')}/kaiko-index.lock`, '');
-    await expect(git.snapshot()).rejects.toThrow(/kaiko-index\.lock/);
+    writeFileSync(`${repo.git('rev-parse', '--absolute-git-dir')}/stetline-index.lock`, '');
+    await expect(git.snapshot()).rejects.toThrow(/stetline-index\.lock/);
   });
 
   /** The blob of a path of a tree-ish object. */

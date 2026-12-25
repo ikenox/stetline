@@ -1,10 +1,10 @@
-import { DiffCache } from '@kaiko/application';
-import type { PullRequests, TargetSpec } from '@kaiko/application';
-import { GitRepository } from '@kaiko/git';
-import { GhPullRequests } from '@kaiko/github';
-import type { GroupInput, UngroupedRun } from '@kaiko/review';
-import { SqliteReviewStore } from '@kaiko/sqlite';
 import { RPCHandler } from '@orpc/server/fetch';
+import { DiffCache } from '@stetline/application';
+import type { PullRequests, TargetSpec } from '@stetline/application';
+import { GitRepository } from '@stetline/git';
+import { GhPullRequests } from '@stetline/github';
+import type { GroupInput, UngroupedRun } from '@stetline/review';
+import { SqliteReviewStore } from '@stetline/sqlite';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { serve } from 'srvx';
@@ -21,9 +21,9 @@ import { watchWorkingTree } from './working-tree-watcher';
 export type { BundleInfo } from './bundle';
 export { FeedbackLog } from './feedback-log';
 export type { Feedback, FeedbackRead } from './feedback-log';
-export type { PullRequest, PullRequests, TargetSpec } from '@kaiko/application';
-export type { GroupInput, UngroupedRun } from '@kaiko/review';
-export { listRuns } from '@kaiko/review';
+export type { PullRequest, PullRequests, TargetSpec } from '@stetline/application';
+export type { GroupInput, UngroupedRun } from '@stetline/review';
+export { listRuns } from '@stetline/review';
 
 export type AppServer = {
   /** The Web UI's URL, including the per-launch token. */
@@ -38,7 +38,7 @@ export type AppServer = {
   readonly feedback: FeedbackLog;
   /**
    * The URL of the feed of `feedback`, which an adapter reads it from: the contract of the
-   * `kaiko_feedback_feed` tool (packages/mcp). Servers that share one log share what it reads.
+   * `stetline_feedback_feed` tool (packages/mcp). Servers that share one log share what it reads.
    */
   readonly feedUrl: string;
   /**
@@ -65,12 +65,13 @@ export type AppServer = {
 export type ServeOptions = {
   /**
    * Serves the Web UI from its source with Vite, so that an edit reaches an open page; for
-   * developing Kaiko. Otherwise the built Web UI is served, built first when its source is newer.
+   * developing Stetline. Otherwise the built Web UI is served, built first when its source is
+   * newer.
    */
   readonly dev?: boolean;
   /**
    * The port and the token of the Web UI's URL; random when absent. Given again to a restarted
-   * server, they keep its URL, so that an open page finds it again (for developing Kaiko).
+   * server, they keep its URL, so that an open page finds it again (for developing Stetline).
    */
   readonly port?: number;
   readonly token?: string;
@@ -142,10 +143,10 @@ export const startAppServer = async (options: ServerOptions): Promise<AppServer>
     await ensureBuilt(WEB_ROOT);
   }
   const local = new GitRepository(nodeCommandRunner, options.cwd);
-  const store = SqliteReviewStore.open(join(await local.dataDirectory(), 'kaiko.db'));
+  const store = SqliteReviewStore.open(join(await local.dataDirectory(), 'stetline.db'));
   const feedback = options.feedback ?? new FeedbackLog();
   // The MCP server speaks on stdout: the app server logs on stderr.
-  const log = (message: string) => process.stderr.write(`kaiko: ${message}\n`);
+  const log = (message: string) => process.stderr.write(`stetline: ${message}\n`);
   // A repository without a working tree (a bare one) has nothing to watch; it starts all the same.
   const directories = await local.directories().catch((error: unknown) => {
     log(`the working tree is not watched: ${error instanceof Error ? error.message : error}`);

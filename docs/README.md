@@ -1,6 +1,6 @@
-# Kaiko documentation
+# Stetline documentation
 
-Kaiko is a review app that runs locally, for working through a diff a little at a time by marking it reviewed line by line ([vision.md](vision.md)).
+Stetline is a review app that runs locally, for working through a diff a little at a time by marking it reviewed line by line ([vision.md](vision.md)).
 
 This directory describes the overall design and the reasons for it. It also holds the development steps ([development.md](development.md)).
 
@@ -19,14 +19,14 @@ This directory describes the overall design and the reasons for it. It also hold
 | [principles.md](principles.md)     | Design and testing principles. They take precedence over every decision                                                                        |
 | [glossary.md](glossary.md)         | Terms                                                                                                                                          |
 | [architecture.md](architecture.md) | The big picture and the constraints that make it work                                                                                          |
-| [development.md](development.md)   | Development steps: how to develop Kaiko while reviewing it in Kaiko, and how to run the tests and each part                                    |
-| [release.md](release.md)           | How Kaiko is distributed on npm, and the release steps                                                                                         |
+| [development.md](development.md)   | Development steps: how to develop Stetline while reviewing it in Stetline, and how to run the tests and each part                              |
+| [release.md](release.md)           | How Stetline is distributed on npm, and the release steps                                                                                      |
 | `packages/<name>/REQUIREMENTS.md`  | That component's requirements                                                                                                                  |
 | `packages/<name>/docs/`            | That component's theory that cannot be read from the code (today only lineage's [line-identity.md](../packages/lineage/docs/line-identity.md)) |
 
 ## ID rules
 
-Only requirements get IDs. A requirement describes only results that its users (people, and agents that use Kaiko) can see. The mechanisms that bring them about (exchanges between components, timing settings and so on) are not requirements: they live in the code, and the reasons behind decisions go in commits and PRs.
+Only requirements get IDs. A requirement describes only results that its users (people, and agents that use Stetline) can see. The mechanisms that bring them about (exchanges between components, timing settings and so on) are not requirements: they live in the code, and the reasons behind decisions go in commits and PRs.
 
 - The format is `REQ-<component>-<uppercase English words joined by hyphens that say what it means>`. Example: `REQ-WEB-CLICK`.
 - The component part is decided by the package whose requirements it is written in.
@@ -46,7 +46,7 @@ Information goes in different places depending on its nature.
 | Where                               | What to write                                                                                                                                                                                                                                    |
 | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Design documents                    | Only what cannot be read from the current code and tests: the big picture (the roles of the components and how they relate), constraints that still hold and their reasons ("It must be X, because Y"), and the theory that correctness rests on |
-| Requirements                        | Results that the users (people, and agents that use Kaiko) can see ("when …, … happens"). Verified by tests. Do not write the mechanisms that bring them about (exchanges between components, how something waits, timing settings and so on)    |
+| Requirements                        | Results that the users (people, and agents that use Stetline) can see ("when …, … happens"). Verified by tests. Do not write the mechanisms that bring them about (exchanges between components, how something waits, timing settings and so on) |
 | Code comments                       | Only reasons and warnings that still hold and that the code cannot express                                                                                                                                                                       |
 | Commit messages and PR descriptions | The reasons for decisions, and the alternatives that were considered and not taken. Make them complete on their own, so they can be read without following links                                                                                 |
 | GitHub issues                       | Remaining work (undecided matters, things decided not to be handled now, work to do later)                                                                                                                                                       |

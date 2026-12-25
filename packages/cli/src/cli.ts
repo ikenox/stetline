@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-import { importingLoader, reloadingLoader, runMcp } from '@kaiko/mcp';
-import { startAppServer } from '@kaiko/server';
+import { importingLoader, reloadingLoader, runMcp } from '@stetline/mcp';
+import { startAppServer } from '@stetline/server';
 import { resolve } from 'node:path';
 
 import { openBrowser } from './browser';
@@ -17,7 +17,7 @@ switch (command.kind) {
       cwd: process.cwd(),
       serve: command.serve,
       openBrowser,
-      // For developing Kaiko, the app servers start again with the new code when it changes.
+      // For developing Stetline, the app servers start again with the new code when it changes.
       loader: command.serve.dev === true ? await reloadingLoader() : importingLoader(),
     });
     break;
@@ -28,7 +28,7 @@ switch (command.kind) {
       spec: command.spec,
       openBrowser,
     });
-    process.stdout.write(`Kaiko is running at ${app.url}\nPress Ctrl+C to stop.\n`);
+    process.stdout.write(`Stetline is running at ${app.url}\nPress Ctrl+C to stop.\n`);
     if (command.open) {
       openBrowser(app.url);
     }

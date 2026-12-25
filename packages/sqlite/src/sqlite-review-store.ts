@@ -1,14 +1,14 @@
-import type { ReviewStore } from '@kaiko/application';
-import type { SnapshotRecord, SnapshotRef } from '@kaiko/lineage';
-import { observeWorkingTree } from '@kaiko/lineage';
-import type { Comment, Grouping, Reply, ReplyAuthor } from '@kaiko/review';
+import type { ReviewStore } from '@stetline/application';
+import type { SnapshotRecord, SnapshotRef } from '@stetline/lineage';
+import { observeWorkingTree } from '@stetline/lineage';
+import type { Comment, Grouping, Reply, ReplyAuthor } from '@stetline/review';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
 /**
- * Different versions of Kaiko may use the same database at once (the plugin pins one version,
- * `npx @kaiko-review/cli` runs another), so the schema only ever grows: tables and columns with
+ * Different versions of Stetline may use the same database at once (the plugin pins one version,
+ * `npx stetline` runs another), so the schema only ever grows: tables and columns with
  * defaults may be added, but none may be removed or change meaning. Queries name their columns,
  * so a version ignores what it does not know. A change that cannot keep this goes to a new database
  * file.

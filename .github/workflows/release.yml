@@ -1,4 +1,4 @@
-# Stages Kaiko's npm packages, the CLI and the Claude Code plugin, when the release tag is pushed
+# Stages Stetline's npm packages, the CLI and the Claude Code plugin, when the release tag is pushed
 # (docs/release.md). The tag is what `pnpm release:tag` makes: v<version of the root package.json>.
 # npm accepts the upload through trusted publishing (OIDC): no token is stored here. A staged
 # version is not public until a maintainer approves it with 2FA, which this workflow cannot do.

@@ -1,23 +1,23 @@
 # Releasing
 
-Kaiko is published to npm as two packages, both from the `kaiko-review` organization:
+Stetline is published to npm as two packages, the second in the `stetline` organization:
 
-- `@kaiko-review/cli`: the CLI, from `packages/cli`. `npx @kaiko-review/cli` opens the review in the browser, and `npx @kaiko-review/cli mcp` serves the MCP tools to any MCP client.
-- `@kaiko-review/claude-plugin`: the kaiko plugin for Claude Code, from `packages/claude-plugin`. The marketplace (`.claude-plugin/marketplace.json`) stays in this repository, and its `kaiko` entry points to this package.
+- `stetline`: the CLI, from `packages/cli`. `npx stetline` opens the review in the browser, and `npx stetline mcp` serves the MCP tools to any MCP client.
+- `@stetline/claude-plugin`: the stetline plugin for Claude Code, from `packages/claude-plugin`. The marketplace (`.claude-plugin/marketplace.json`) stays in this repository, and its `stetline` entry points to this package.
 
-`pnpm build:packages` (`scripts/build-packages.ts`) builds both into `dist/packages`. The packages of the workspace (`@kaiko/*`) are not published: they go into the bundle.
+`pnpm build:packages` (`scripts/build-packages.ts`) builds both into `dist/packages`. The packages of the workspace (`@stetline/*`) are not published: they go into the bundle.
 
 ## What the packages keep to
 
 - **They have no dependencies.** The CLI and the MCP server are bundled with their dependencies. Claude Code could install a plugin's dependencies on the user's machine, but then a newer version of a dependency, published after the release, could come in; bundled, the dependencies are the ones the lockfile had when the packages were built.
-- **The plugin carries the CLI's bundle itself**, and does not depend on `@kaiko-review/cli`: so it works without Claude Code installing anything for it, and without a network when it runs.
+- **The plugin carries the CLI's bundle itself**, and does not depend on `stetline`: so it works without Claude Code installing anything for it, and without a network when it runs.
 - **They have no source.** The Web UI goes in built. The app server serves a Web UI that has no source as it is, without building it again. So `--dev` does not work with the published packages (Vite is not in them either).
 
 ## Version
 
 A release covers the whole repository, so its version is the repository's: `version` in the root `package.json`, and nowhere else. `pnpm build:packages` writes it into both packages and into the published plugin's `plugin.json`. Claude Code decides whether a plugin has an update by that `plugin.json` version, so a release does not reach users until it goes up.
 
-The repository's own `plugin.json` has no version: Claude Code reads it only when Kaiko is developed, and then takes the commit as the version. The marketplace entry has no `version` either (with both, `plugin.json` silently wins).
+The repository's own `plugin.json` has no version: Claude Code reads it only when Stetline is developed, and then takes the commit as the version. The marketplace entry has no `version` either (with both, `plugin.json` silently wins).
 
 ## How to release
 
@@ -75,7 +75,7 @@ pnpm build:packages
 
 Then, in the Settings of each package on npmjs.com:
 
-- Trusted Publisher: GitHub Actions, repository `ikenox/kaiko`, workflow `release.yml`, environment `npm`. Allowed actions: `npm stage publish` only (direct `npm publish` and `npm dist-tag` off).
+- Trusted Publisher: GitHub Actions, repository `ikenox/stetline`, workflow `release.yml`, environment `npm`. Allowed actions: `npm stage publish` only (direct `npm publish` and `npm dist-tag` off).
 - Publishing access: "Require two-factor authentication and disallow tokens", so that only trusted publishing can publish.
 
 A new trusted publisher expires unless it publishes within two days, and it cannot be edited, only deleted and made again. Set it up right before pushing a release tag.

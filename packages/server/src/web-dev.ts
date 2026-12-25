@@ -10,8 +10,8 @@ export type WebUi = {
 };
 
 /**
- * Serves the Web UI from its source in `webRoot` with Vite, for developing Kaiko: an edit reaches an
- * open page by hot module replacement, without a build or a restart.
+ * Serves the Web UI from its source in `webRoot` with Vite, for developing Stetline: an edit
+ * reaches an open page by hot module replacement, without a build or a restart.
  *
  * The page lives under `base` (`/<token>/`); Vite's HMR WebSocket shares `server`'s port, under the
  * same path, and checks its own token.
@@ -20,7 +20,7 @@ export type WebUi = {
  * again there when it finds one more (syntax highlighting imports its themes and engine lazily).
  * Two servers on the same checkout would each replace the other's, and the page of the first would
  * fail to load them (`504 Outdated Optimize Dep`). The tests, which start servers of their own next
- * to a Kaiko in use, name another directory in `KAIKO_VITE_CACHE_DIR`
+ * to a Stetline in use, name another directory in `STETLINE_VITE_CACHE_DIR`
  * (scripts/vitest-global-setup.ts).
  */
 export const startWebUi = async (
@@ -28,7 +28,7 @@ export const startWebUi = async (
   server: HttpServer,
   base: string,
 ): Promise<WebUi> => {
-  const cacheDir = process.env['KAIKO_VITE_CACHE_DIR'];
+  const cacheDir = process.env['STETLINE_VITE_CACHE_DIR'];
   const vite = await createServer({
     root: webRoot,
     configFile: `${webRoot}/vite.config.ts`,

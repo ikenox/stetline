@@ -20,4 +20,4 @@ Text that is Japanese on purpose stays as it is: test fixtures that check how no
 
 - [docs/README.md](docs/README.md): how the documentation is organized, the requirement ID rules, and what to write where (design docs, requirements, comments, commit messages, issues).
 - [docs/principles.md](docs/principles.md): design and testing principles, which take precedence over other decisions.
-- [docs/development.md](docs/development.md): how to develop Kaiko while reviewing the changes in Kaiko itself, run the tests, and run each part.
+- [docs/development.md](docs/development.md): how to develop Stetline while reviewing the changes in Stetline itself, run the tests, and run each part.

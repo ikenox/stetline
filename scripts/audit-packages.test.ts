@@ -16,7 +16,7 @@ const write = (path: string, content = '') => {
 };
 
 beforeEach(() => {
-  packages = mkdtempSync(join(tmpdir(), 'kaiko-audit-packages-'));
+  packages = mkdtempSync(join(tmpdir(), 'stetline-audit-packages-'));
   for (const folder of ['cli', 'claude-plugin']) {
     for (const file of [
       'LICENSE',
@@ -56,7 +56,7 @@ describe('auditFiles', () => {
     'cli/.npmrc',
     'cli/dist/cli.js.map',
     'cli/web/dist/assets/index.js.map',
-    'cli/kaiko.sqlite',
+    'cli/stetline.sqlite',
     'cli/hooks/register.ts',
     'claude-plugin/hooks/register.test.ts',
     'claude-plugin/hooks/nested/register.ts',
@@ -81,7 +81,7 @@ describe('auditFiles', () => {
   });
 
   test.each([
-    `${MACHINE}/kaiko`,
+    `${MACHINE}/stetline`,
     '//registry.npmjs.org/:_authToken=x',
     '-----BEGIN PRIVATE KEY-----',
   ])('reports a file that contains %s', (content) => {

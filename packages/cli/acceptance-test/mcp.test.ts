@@ -1,6 +1,6 @@
-import { GitFixture, lines } from '@kaiko/git/test-support';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { GitFixture, lines } from '@stetline/git/test-support';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
@@ -28,9 +28,9 @@ afterAll(async () => {
   repo.dispose();
 });
 
-describe('kaiko mcp', () => {
+describe('stetline mcp', () => {
   test('REQ-CLI-MCP: serves MCP tools on stdio', async () => {
     const { tools } = await client.listTools();
-    expect(tools.map((tool) => tool.name)).toContain('kaiko_open');
+    expect(tools.map((tool) => tool.name)).toContain('stetline_open');
   });
 });

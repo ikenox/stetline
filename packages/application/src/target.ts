@@ -1,12 +1,12 @@
-import type { FileDiff, Graph } from '@kaiko/lineage';
-import type { DisplayedFile, InvariantViolation } from '@kaiko/lineage';
-import { buildDisplay } from '@kaiko/lineage';
-import type { Commit } from '@kaiko/lineage';
-import { buildGraph } from '@kaiko/lineage';
-import type { Target } from '@kaiko/lineage';
-import { displayedDiff } from '@kaiko/lineage';
-import type { EdgeDiff } from '@kaiko/lineage';
-import { BirthResolver } from '@kaiko/lineage';
+import type { FileDiff, Graph } from '@stetline/lineage';
+import type { DisplayedFile, InvariantViolation } from '@stetline/lineage';
+import { buildDisplay } from '@stetline/lineage';
+import type { Commit } from '@stetline/lineage';
+import { buildGraph } from '@stetline/lineage';
+import type { Target } from '@stetline/lineage';
+import { displayedDiff } from '@stetline/lineage';
+import type { EdgeDiff } from '@stetline/lineage';
+import { BirthResolver } from '@stetline/lineage';
 
 import { DiffCache } from './diff-cache';
 import type { LocalRepository } from './ports';
@@ -100,7 +100,7 @@ export type LoadedTarget = {
 
 /**
  * What a target was loaded from: while it stays the same, loading the target again shows the
- * same. The review state and the comments are Kaiko's own data, and are not in it.
+ * same. The review state and the comments are Stetline's own data, and are not in it.
  */
 export type LoadedFrom = {
   /** The commit the base stood for. */

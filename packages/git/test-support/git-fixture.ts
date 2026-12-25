@@ -5,9 +5,9 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
 const ENV = {
-  GIT_AUTHOR_NAME: 'Kaiko Test',
+  GIT_AUTHOR_NAME: 'Stetline Test',
   GIT_AUTHOR_EMAIL: 'test@example.com',
-  GIT_COMMITTER_NAME: 'Kaiko Test',
+  GIT_COMMITTER_NAME: 'Stetline Test',
   GIT_COMMITTER_EMAIL: 'test@example.com',
   GIT_CONFIG_NOSYSTEM: '1',
   GIT_CONFIG_GLOBAL: '/dev/null',
@@ -19,7 +19,7 @@ export class GitFixture {
   #tick = 0;
 
   constructor() {
-    this.dir = mkdtempSync(join(tmpdir(), 'kaiko-test-'));
+    this.dir = mkdtempSync(join(tmpdir(), 'stetline-test-'));
     this.git('init', '--quiet', '--initial-branch=main');
   }
 

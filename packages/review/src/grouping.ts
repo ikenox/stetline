@@ -1,4 +1,4 @@
-import type { DisplayedFile, ReviewKey, Row } from '@kaiko/lineage';
+import type { DisplayedFile, ReviewKey, Row } from '@stetline/lineage';
 
 import type { Reviewed } from './review-state';
 import { isCheckable } from './review-state';

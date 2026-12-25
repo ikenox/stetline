@@ -4,10 +4,10 @@ import { join } from 'node:path';
 
 export const setup = (): void => {
   // A test that serves the Web UI from its source (serve.dev, --dev) has Vite optimize dependencies
-  // here, not in the directory a Kaiko in use on this checkout serves them from: it would replace
-  // them, and that Kaiko's page would fail to load the ones it imports lazily
+  // here, not in the directory a Stetline in use on this checkout serves them from: it would
+  // replace them, and that Stetline's page would fail to load the ones it imports lazily
   // (packages/server/src/web-dev.ts).
-  process.env['KAIKO_VITE_CACHE_DIR'] = join(
+  process.env['STETLINE_VITE_CACHE_DIR'] = join(
     import.meta.dirname,
     '../packages/web/node_modules/.vite-test',
   );

@@ -1,3 +1,4 @@
+import { REPOSITORY_NAMESPACE } from '@stetline/git';
 import { watch } from 'node:fs';
 import type { FSWatcher } from 'node:fs';
 import { lstat, readdir } from 'node:fs/promises';
@@ -55,7 +56,8 @@ const messageOf = (error: unknown): string =>
 /**
  * The git directories inside the working tree, relative to its root: `.git`, and the git
  * directories themselves when they are inside it under another name (e.g. `--git-dir=.dotfiles`).
- * Kaiko writes there (its index, objects, refs, data), so changes there are not the working tree's.
+ * Stetline writes there (its index, objects, refs, data), so changes there are not the working
+ * tree's.
  */
 const gitDirectoriesWithin = (directories: WatchedDirectories): readonly string[] => {
   const within = new Set(['.git']);
@@ -178,7 +180,7 @@ export const gatherChanges = (
 /**
  * Watches what a review of local changes is loaded from (REQ-SERVER-WATCH): the files of the
  * working tree, its HEAD, and the refs (branches, the remote's branches, packed refs), so that a
- * commit, a switch or a fetch is seen as well as an edit. Kaiko's own writes to the git
+ * commit, a switch or a fetch is seen as well as an edit. Stetline's own writes to the git
  * directories (objects, its index, its snapshot refs and data) are not watched, so that looking
  * at a change does not make another.
  *
@@ -246,8 +248,8 @@ export const watchWorkingTree = (
   follow(
     join(directories.commonDir, 'refs'),
     true,
-    // Kaiko's snapshot refs, and their directory itself when it is made.
-    (name) => name !== 'kaiko' && !name.startsWith(`kaiko${sep}`),
+    // Stetline's snapshot refs, and their directory itself when it is made.
+    (name) => name !== REPOSITORY_NAMESPACE && !name.startsWith(`${REPOSITORY_NAMESPACE}${sep}`),
     ofGit,
   );
 

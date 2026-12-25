@@ -1,12 +1,12 @@
-import type { ApiClient } from '@kaiko/api';
-import { GitFixture, lines, Tripwire } from '@kaiko/git/test-support';
-import { importingLoader, serveMcp } from '@kaiko/mcp';
-import type { McpLoader } from '@kaiko/mcp';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { ToolListChangedNotificationSchema } from '@modelcontextprotocol/sdk/types.js';
 import { createORPCClient } from '@orpc/client';
 import { RPCLink } from '@orpc/client/fetch';
+import type { ApiClient } from '@stetline/api';
+import { GitFixture, lines, Tripwire } from '@stetline/git/test-support';
+import { importingLoader, serveMcp } from '@stetline/mcp';
+import type { McpLoader } from '@stetline/mcp';
 import { rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
@@ -54,7 +54,7 @@ type OpenArgs = {
 };
 
 const openUrl = async (args: OpenArgs = {}): Promise<string> => {
-  const result = await client.callTool({ name: 'kaiko_open', arguments: args });
+  const result = await client.callTool({ name: 'stetline_open', arguments: args });
   const [first] = Array.isArray(result.content) ? result.content : [];
   if (
     typeof first !== 'object' ||
@@ -67,9 +67,9 @@ const openUrl = async (args: OpenArgs = {}): Promise<string> => {
   return first.text;
 };
 
-/** The URL `kaiko_feedback_feed` answers: null while nothing is open. */
+/** The URL `stetline_feedback_feed` answers: null while nothing is open. */
 const feedUrlOrNull = async (mcp: Client = client): Promise<string | null> => {
-  const result = await mcp.callTool({ name: 'kaiko_feedback_feed', arguments: {} });
+  const result = await mcp.callTool({ name: 'stetline_feedback_feed', arguments: {} });
   expect(result.isError).not.toBe(true);
   return z.object({ url: z.string().nullable() }).parse(result.structuredContent).url;
 };
@@ -108,7 +108,7 @@ const sent = async (): Promise<string[]> => {
   return read.feedback.map((item) => item.text);
 };
 
-describe("Kaiko's MCP server", () => {
+describe("Stetline's MCP server", () => {
   test('REQ-MCP-OPEN: returns the URL of the Web UI', async () => {
     const response = await fetch(await openUrl());
     expect(response.status).toBe(200);
@@ -175,22 +175,25 @@ describe("Kaiko's MCP server", () => {
 
   test('REQ-MCP-OPEN: reports both worktree and branch, and a target that cannot be shown', async () => {
     const both = await client.callTool({
-      name: 'kaiko_open',
+      name: 'stetline_open',
       arguments: { worktree: '.', branch: 'feature' },
     });
     expect(both.isError).toBe(true);
-    const missing = await client.callTool({ name: 'kaiko_open', arguments: { branch: 'nothing' } });
+    const missing = await client.callTool({
+      name: 'stetline_open',
+      arguments: { branch: 'nothing' },
+    });
     expect(missing).toMatchObject({ isError: true });
     expect(JSON.stringify(missing.content)).toContain('nothing is not a branch');
   });
 
-  test('REQ-GIT-NO-REPOSITORY-CODE: kaiko_open does not take a directory shaped like a bare repository for one', async () => {
+  test('REQ-GIT-NO-REPOSITORY-CODE: stetline_open does not take a directory shaped like a bare repository for one', async () => {
     const planted = new GitFixture();
     const tripwire = new Tripwire();
     try {
       planted.commit('one', { 'a.ts': ['a'] });
       const evil = tripwire.plantBareRepository(planted, 'evil');
-      const result = await client.callTool({ name: 'kaiko_open', arguments: { cwd: evil } });
+      const result = await client.callTool({ name: 'stetline_open', arguments: { cwd: evil } });
       expect(result.isError).toBe(true);
       expect(tripwire.ran).toEqual([]);
     } finally {
@@ -291,7 +294,7 @@ describe("Kaiko's MCP server", () => {
     );
   });
 
-  test("REQ-MCP-REPLY: kaiko_reply adds the agent's reply to the comment with the ID, without resolving it", async () => {
+  test("REQ-MCP-REPLY: stetline_reply adds the agent's reply to the comment with the ID, without resolving it", async () => {
     const api: ApiClient = createORPCClient(
       new RPCLink({ url: `${await openUrl({ cwd: other })}rpc` }),
     );
@@ -304,7 +307,7 @@ describe("Kaiko's MCP server", () => {
     const id = added.comments.at(-1)?.id ?? '';
     await sent();
     const result = await client.callTool({
-      name: 'kaiko_reply',
+      name: 'stetline_reply',
       arguments: { comment_id: id, body: 'Renamed it.' },
     });
     expect(result.isError).not.toBe(true);
@@ -317,21 +320,21 @@ describe("Kaiko's MCP server", () => {
     expect(await sent()).toEqual([]);
   });
 
-  test('REQ-MCP-REPLY: kaiko_reply reports a comment that does not exist', async () => {
+  test('REQ-MCP-REPLY: stetline_reply reports a comment that does not exist', async () => {
     await openUrl();
     const result = await client.callTool({
-      name: 'kaiko_reply',
+      name: 'stetline_reply',
       arguments: { comment_id: 'missing', body: 'x' },
     });
     expect(result.isError).toBe(true);
   });
 
-  test('REQ-MCP-GROUP: kaiko_group shows the changes in the groups it names, keeping the base', async () => {
+  test('REQ-MCP-GROUP: stetline_group shows the changes in the groups it names, keeping the base', async () => {
     const api: ApiClient = createORPCClient(
       new RPCLink({ url: `${await openUrl({ base: 'feature~1' })}rpc` }),
     );
     const result = await client.callTool({
-      name: 'kaiko_group',
+      name: 'stetline_group',
       arguments: { groups: [{ title: 'Core', summary: '**A2**', items: ['a.ts:2'] }] },
     });
     expect(result.isError).not.toBe(true);
@@ -344,11 +347,11 @@ describe("Kaiko's MCP server", () => {
     expect(review.grouping?.ungroupedLines).toBe(0);
   });
 
-  test('REQ-MCP-GROUP: kaiko_group names what the diff does not have, and keeps the grouping there was', async () => {
+  test('REQ-MCP-GROUP: stetline_group names what the diff does not have, and keeps the grouping there was', async () => {
     const api: ApiClient = createORPCClient(new RPCLink({ url: `${await openUrl()}rpc` }));
     const before = (await api.review.get()).grouping;
     const result = await client.callTool({
-      name: 'kaiko_group',
+      name: 'stetline_group',
       arguments: { groups: [{ title: 'Missing', summary: '', items: ['missing.ts'] }] },
     });
     expect(result.isError).toBe(true);
@@ -365,7 +368,7 @@ describe("Kaiko's MCP server", () => {
   );
 });
 
-describe("Kaiko's MCP server, before it opens anything", () => {
+describe("Stetline's MCP server, before it opens anything", () => {
   test('REQ-MCP-FEEDBACK-FEED: there is no feed until a target is opened, and then there is', async () => {
     const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
     await serveMcp(serverSide, {
@@ -379,7 +382,7 @@ describe("Kaiko's MCP server, before it opens anything", () => {
     await fresh.connect(clientSide);
     try {
       expect(await feedUrlOrNull(fresh)).toBeNull();
-      await fresh.callTool({ name: 'kaiko_open', arguments: {} });
+      await fresh.callTool({ name: 'stetline_open', arguments: {} });
       expect((await readFeed(await feedUrl(fresh))).feedback).toEqual([]);
     } finally {
       await fresh.close();
@@ -387,7 +390,7 @@ describe("Kaiko's MCP server, before it opens anything", () => {
   });
 });
 
-describe("Kaiko's MCP server, when its code changes", () => {
+describe("Stetline's MCP server, when its code changes", () => {
   test('REQ-MCP-RELOAD, REQ-MCP-FEEDBACK-FEED: registers the tools again and starts the app servers again with the new code, at the same URL, telling the client that the tools changed; the feedback feed stays as it was', async () => {
     // The code as imported, whose change the test tells, counting what is done with it.
     const code = await importingLoader().load();
@@ -426,7 +429,7 @@ describe("Kaiko's MCP server, when its code changes", () => {
     await reloading.connect(clientSide);
     try {
       const open = async () => {
-        const result = await reloading.callTool({ name: 'kaiko_open', arguments: {} });
+        const result = await reloading.callTool({ name: 'stetline_open', arguments: {} });
         return JSON.stringify(result.content);
       };
       const before = await open();
@@ -440,7 +443,9 @@ describe("Kaiko's MCP server, when its code changes", () => {
       await expect.poll(() => started, { timeout: 10_000 }).toBe(2);
       expect(registered).toBe(2);
       await expect.poll(() => toldChanged, { timeout: 10_000 }).toBeGreaterThan(0);
-      expect((await reloading.listTools()).tools.map((tool) => tool.name)).toContain('kaiko_open');
+      expect((await reloading.listTools()).tools.map((tool) => tool.name)).toContain(
+        'stetline_open',
+      );
       expect(await open()).toContain(url);
       const api: ApiClient = createORPCClient(new RPCLink({ url: `${url}rpc` }));
       await expect

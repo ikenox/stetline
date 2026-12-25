@@ -69,7 +69,7 @@ describe('createFileTreeLayout', () => {
   });
 
   test('ignores a stored width that is not a positive number', () => {
-    vi.stubGlobal('localStorage', memoryStorage({ 'kaiko.files.width': 'wide' }));
+    vi.stubGlobal('localStorage', memoryStorage({ 'stetline.files.width': 'wide' }));
     expect(createFileTreeLayout().width()).toBe(280);
   });
 });
