@@ -6,6 +6,11 @@ Stetline is a review app that runs on your machine. You work through a diff line
 
 The name comes from _stet_, the proofreader's mark for "let it stand", said here of each line.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/review-dark.png">
+  <img alt="A review in Stetline: the agent has sorted the changes into three groups, some lines and one file are marked as reviewed, and the agent has replied under a comment on a line" src="docs/images/review-light.png">
+</picture>
+
 ## Where you can use it
 
 | Where                          | How                      | The review opens in                            |
