@@ -1,4 +1,5 @@
 import { EventPublisher, implement } from '@orpc/server';
+import { contract } from '@stetline/api';
 import type {
   Comment,
   FileDiff,
@@ -13,8 +14,6 @@ import type {
   ReviewChange,
   RowChange,
 } from '@stetline/api';
-import { contract } from '@stetline/api';
-import type { CommentView, Dependencies, PullRequests, TargetSpec } from '@stetline/application';
 import {
   CommentNotFoundError,
   pullRequestOf,
@@ -22,9 +21,9 @@ import {
   ReviewSession,
   TargetUnavailableError,
 } from '@stetline/application';
+import type { CommentView, Dependencies, PullRequests, TargetSpec } from '@stetline/application';
 import { MainlineUnknownError } from '@stetline/git';
 import type { DisplayedFile, DisplayedHunk } from '@stetline/lineage';
-import type { GroupInput, Group as StoredGroup, UngroupedRun } from '@stetline/review';
 import {
   groupOfKeys,
   groupProgress,
@@ -32,6 +31,7 @@ import {
   placeRows,
   RowOutOfRangeError,
 } from '@stetline/review';
+import type { GroupInput, Group as StoredGroup, UngroupedRun } from '@stetline/review';
 import { createHash } from 'node:crypto';
 
 import type { Watcher } from './working-tree-watcher';
@@ -99,13 +99,11 @@ const toSummary = (
 });
 
 const toFileDiff = (session: ReviewSession, file: DisplayedFile): FileDiff => ({
-  hunks: file.hunks.map(
-    (hunk): Hunk => ({
-      header: hunkHeader(file, hunk),
-      firstRow: hunk.firstRow,
-      rowCount: hunk.rowCount,
-    }),
-  ),
+  hunks: file.hunks.map((hunk): Hunk => ({
+    header: hunkHeader(file, hunk),
+    firstRow: hunk.firstRow,
+    rowCount: hunk.rowCount,
+  })),
   rows: file.rows.map((row) => ({
     kind: row.kind,
     text: row.text,

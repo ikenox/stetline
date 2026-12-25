@@ -1,5 +1,5 @@
-import type { Dependencies, PullRequest, TargetSpec } from '@stetline/application';
 import { CommentNotFoundError, pullRequestOf, ReviewSession } from '@stetline/application';
+import type { Dependencies, PullRequest, TargetSpec } from '@stetline/application';
 import { GitRepository } from '@stetline/git';
 import type { EdgeDiff } from '@stetline/lineage';
 import { SqliteReviewStore } from '@stetline/sqlite';

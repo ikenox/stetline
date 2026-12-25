@@ -1,17 +1,17 @@
+import { buildDisplay } from '@stetline/lineage';
+import { buildGraph } from '@stetline/lineage';
+import { displayedDiff } from '@stetline/lineage';
+import { BirthResolver } from '@stetline/lineage';
 import type { FileDiff, Graph } from '@stetline/lineage';
 import type { DisplayedFile, InvariantViolation } from '@stetline/lineage';
-import { buildDisplay } from '@stetline/lineage';
 import type { Commit } from '@stetline/lineage';
-import { buildGraph } from '@stetline/lineage';
 import type { Target } from '@stetline/lineage';
-import { displayedDiff } from '@stetline/lineage';
 import type { EdgeDiff } from '@stetline/lineage';
-import { BirthResolver } from '@stetline/lineage';
 
 import { DiffCache } from './diff-cache';
 import type { LocalRepository } from './ports';
-import type { SnapshotDependencies } from './snapshot';
 import { recordSnapshot } from './snapshot';
+import type { SnapshotDependencies } from './snapshot';
 
 /**
  * What to review: a target against a base (REQ-APP-TARGET-WORKTREE, REQ-APP-TARGET-BRANCH,

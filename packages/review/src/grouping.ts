@@ -1,8 +1,8 @@
 import type { DisplayedFile, ReviewKey, Row } from '@stetline/lineage';
 
 import { quotePath } from './quote';
-import type { Reviewed } from './review-state';
 import { isCheckable } from './review-state';
+import type { Reviewed } from './review-state';
 
 // Groups of changes the agent posts (REQ-APP-GROUP): groups in order, each with a title and a
 // summary, holding changed lines by their review keys. Which group a line is in is decided by its

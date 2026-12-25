@@ -8,7 +8,6 @@ import type {
   Review,
   ReviewChange,
 } from '@stetline/api';
-import type { Accessor } from 'solid-js';
 import {
   batch,
   createComputed,
@@ -21,23 +20,24 @@ import {
   onCleanup,
   Show,
 } from 'solid-js';
+import type { Accessor } from 'solid-js';
 import { createStore, reconcile } from 'solid-js/store';
 
-import type { Failure, Result } from './api';
 import { api } from './api';
-import type { RowRange } from './block';
+import type { Failure, Result } from './api';
 import { blockAt } from './block';
+import type { RowRange } from './block';
 import { CommentsPanel, isInDiff, openInList } from './comments-panel';
-import type { Section } from './diff-view';
 import { DiffView, FilePath, Generated, isDone, LineStat, Progress } from './diff-view';
-import type { Draft } from './draft';
+import type { Section } from './diff-view';
 import { draftOn, fileKey, placeDraft } from './draft';
+import type { Draft } from './draft';
 import { createFileTreeLayout } from './file-tree-layout';
+import { groupedEntries, ownRuns, placeKey, rowGroups } from './grouping';
 import type { GroupedEntry } from './grouping';
 import type { Place } from './grouping';
-import { groupedEntries, ownRuns, placeKey, rowGroups } from './grouping';
-import type { ThreadActions } from './thread';
 import { Body, flashReplies, jumpToThread, pendingCount, Unresolved } from './thread';
+import type { ThreadActions } from './thread';
 import { createNotifications, Toasts } from './toasts';
 import { arrivals, createReadTracker, lastAgentReplyAt } from './unread';
 

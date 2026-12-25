@@ -1,5 +1,5 @@
-import type { Accessor } from 'solid-js';
 import { createSignal } from 'solid-js';
+import type { Accessor } from 'solid-js';
 
 const WIDTH_KEY = 'stetline.files.width';
 const OPEN_KEY = 'stetline.files.open';

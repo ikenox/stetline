@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 
-import type { Input } from './check-requirements';
 import { findProblems, parseRequirements, parseTestReferences } from './check-requirements';
+import type { Input } from './check-requirements';
 
 const ids = (text: string) => parseRequirements(text).map((requirement) => requirement.id);
 

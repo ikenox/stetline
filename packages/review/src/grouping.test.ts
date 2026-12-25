@@ -1,7 +1,6 @@
 import type { DisplayedFile, Row } from '@stetline/lineage';
 import { describe, expect, test } from 'vitest';
 
-import type { GroupInput } from './grouping';
 import {
   formatRun,
   listRuns,
@@ -12,6 +11,7 @@ import {
   resolveGrouping,
   ungroupedRuns,
 } from './grouping';
+import type { GroupInput } from './grouping';
 
 const row = (
   kind: Row['kind'],

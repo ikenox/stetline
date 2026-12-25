@@ -1,11 +1,11 @@
-import type { Ancestry, Commit, EdgeDiff, FileDiff, SnapshotRecord } from '@stetline/lineage';
 import { observeWorkingTree, snapshotId } from '@stetline/lineage';
+import type { Ancestry, Commit, EdgeDiff, FileDiff, SnapshotRecord } from '@stetline/lineage';
 import { describe, expect, test } from 'vitest';
 
 import { DiffCache } from './diff-cache';
 import type { LocalRepository, RefLookup } from './ports';
-import type { TargetSpec } from './target';
 import { loadTarget, TargetUnavailableError, workspaceOf } from './target';
+import type { TargetSpec } from './target';
 
 const sha = (prefix: string) => prefix.padEnd(40, '0');
 const BASE = sha('f0');

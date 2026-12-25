@@ -1,10 +1,10 @@
 import { describe, expect, test } from 'vitest';
 
 import { parseUnifiedDiff } from './diff';
-import type { Ancestry, GraphInput, SnapshotRecord } from './graph';
 import { buildGraph, orderByAncestry, snapshotId } from './graph';
-import type { EdgeDiff } from './line-identity';
+import type { Ancestry, GraphInput, SnapshotRecord } from './graph';
 import { BirthResolver } from './line-identity';
+import type { EdgeDiff } from './line-identity';
 
 /** A linear history where a commit is an ancestor of every later one in `order`. */
 const linear =

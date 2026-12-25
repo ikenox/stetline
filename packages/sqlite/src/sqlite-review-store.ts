@@ -1,6 +1,6 @@
 import type { ReviewStore } from '@stetline/application';
-import type { SnapshotRecord, SnapshotRef } from '@stetline/lineage';
 import { observeWorkingTree } from '@stetline/lineage';
+import type { SnapshotRecord, SnapshotRef } from '@stetline/lineage';
 import type { Comment, Grouping, Reply, ReplyAuthor } from '@stetline/review';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';

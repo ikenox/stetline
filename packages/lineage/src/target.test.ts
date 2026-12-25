@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 
-import type { SnapshotRecord } from './graph';
 import { snapshotId } from './graph';
+import type { SnapshotRecord } from './graph';
 import { displayedDiff, observeWorkingTree } from './target';
 
 const snapshot = { tree: 'W', head: 'H' };

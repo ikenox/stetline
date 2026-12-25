@@ -1,6 +1,6 @@
 import type { HighlighterCore } from 'shiki/core';
-import type { BundledLanguage } from 'shiki/langs';
 import { bundledLanguages } from 'shiki/langs';
+import type { BundledLanguage } from 'shiki/langs';
 
 import type { Token } from './highlight';
 
