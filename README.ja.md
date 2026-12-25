@@ -67,6 +67,10 @@ Claude Code 以外のエージェントでは、MCP クライアントの設定�
 - [docs/](docs/README.md): 設計
 - [docs/development.md](docs/development.md): 開発の手順
 
+## コントリビューション
+
+issue は歓迎しますが、プルリクエストは受け付けていません（[CONTRIBUTING.md](CONTRIBUTING.md)）。脆弱性は [SECURITY.md](SECURITY.md) の方法で報告してください。
+
 ## ライセンス
 
 [MIT](LICENSE)

@@ -67,6 +67,10 @@ You get mostly the same features: reviewing, comments, and the agent's replies. 
 - [docs/](docs/README.md): the design
 - [docs/development.md](docs/development.md): developing Stetline
 
+## Contributing
+
+Issues are welcome, but pull requests are not accepted: see [CONTRIBUTING.md](CONTRIBUTING.md). Report vulnerabilities as [SECURITY.md](SECURITY.md) says.
+
 ## License
 
 [MIT](LICENSE)
