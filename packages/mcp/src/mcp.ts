@@ -6,6 +6,7 @@ import { gitCommand } from '@stetline/git';
 import { FeedbackLog } from '@stetline/server';
 import type { AppServer, ServeOptions, TargetSpec } from '@stetline/server';
 import { execFile } from 'node:child_process';
+import { finished } from 'node:stream';
 import { promisify } from 'node:util';
 
 import type { McpLoader } from './mcp-loader';
@@ -89,6 +90,8 @@ export const serveMcp = async (transport: Transport, options: McpOptions): Promi
   const feedback = new FeedbackLog();
   const apps = new Map<string, App>();
   const loader = options.loader;
+  /** Whether the transport closed: no app server is started after. */
+  let closed = false;
 
   /**
    * Starts the app server of `root` showing `spec`, which is opened at once so that a target that
@@ -136,6 +139,11 @@ export const serveMcp = async (transport: Transport, options: McpOptions): Promi
       await server.open(spec);
       app.spec = spec;
       return server;
+    }
+    // The transport may have closed while git was asked: what closes the app servers would miss one
+    // added now.
+    if (closed) {
+      throw new Error('the MCP server is closed');
     }
     const started: App = {
       server: start(root, options.serve, spec),
@@ -195,10 +203,14 @@ export const serveMcp = async (transport: Transport, options: McpOptions): Promi
     );
   };
   loader.onChange(() => {
+    if (closed) {
+      return;
+    }
     restarting = restarting.then(restartAll);
   });
 
   transport.onclose = () => {
+    closed = true;
     void (async () => {
       await restarting;
       await Promise.allSettled(
@@ -215,6 +227,12 @@ export const serveMcp = async (transport: Transport, options: McpOptions): Promi
 /**
  * Serves Stetline's tools over MCP on stdin and stdout. Nothing else may write to stdout, since it
  * carries the protocol.
+ *
+ * The client is gone when stdin ends. The SDK's transport does not close by itself then, and the
+ * app servers would keep the process alive.
  */
-export const runMcp = async (options: McpOptions): Promise<void> =>
-  serveMcp(new StdioServerTransport(), options);
+export const runMcp = async (options: McpOptions): Promise<void> => {
+  const transport = new StdioServerTransport();
+  await serveMcp(transport, options);
+  finished(process.stdin, { writable: false }, () => void transport.close());
+};
