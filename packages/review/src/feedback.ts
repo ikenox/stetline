@@ -1,6 +1,7 @@
 import type { Comment, Reply } from './comments';
 import type { Grouping, UngroupedRun } from './grouping';
 import { listRuns } from './grouping';
+import { quoteDiff, quotePath } from './quote';
 
 // The messages sent to the agent session for a comment and for the reviewer's reply to it
 // (REQ-APP-COMMENT-FORMAT): as little as Claude's own diff comments carry, the file, the lines,
@@ -54,7 +55,8 @@ const where = ({ origin }: Comment): string => {
       : origin.oldLines !== null
         ? `removed ${span(origin.oldLines)}`
         : null;
-  return lines === null ? `\`${origin.path}\`` : `\`${origin.path}\` at ${lines}`;
+  const path = `\`${quotePath(origin.path)}\``;
+  return lines === null ? path : `${path} at ${lines}`;
 };
 
 /** The first line of what the reviewer wrote that is not blank. */
@@ -88,9 +90,7 @@ export const formatComment = (comment: Comment, place?: Elsewhere): string =>
   [
     marker('comment', comment, firstLine(comment.body)),
     `In ${where(comment)} (Stetline comment ${comment.id})${elsewhereOf(place)}:`,
-    '```diff',
-    comment.origin.excerpt.map((line) => `${MARKERS[line.kind]}${line.text}`).join('\n'),
-    '```',
+    quoteDiff(comment.origin.excerpt.map((line) => `${MARKERS[line.kind]}${line.text}`)),
     comment.body,
   ].join('\n');
 
