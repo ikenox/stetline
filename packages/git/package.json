@@ -1,5 +1,5 @@
 {
-  "name": "@kaiko/git",
+  "name": "@app/git",
   "private": true,
   "type": "module",
   "sideEffects": false,
@@ -8,10 +8,10 @@
     "./test-support": "./test-support/index.ts"
   },
   "dependencies": {
-    "@kaiko/application": "workspace:*",
-    "@kaiko/lineage": "workspace:*"
+    "@app/application": "workspace:*",
+    "@app/lineage": "workspace:*"
   },
   "devDependencies": {
-    "@kaiko/sqlite": "workspace:*"
+    "@app/sqlite": "workspace:*"
   }
 }

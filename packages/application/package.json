@@ -1,5 +1,5 @@
 {
-  "name": "@kaiko/application",
+  "name": "@app/application",
   "private": true,
   "type": "module",
   "sideEffects": false,
@@ -7,7 +7,7 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
-    "@kaiko/lineage": "workspace:*",
-    "@kaiko/review": "workspace:*"
+    "@app/lineage": "workspace:*",
+    "@app/review": "workspace:*"
   }
 }

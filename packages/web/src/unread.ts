@@ -1,4 +1,4 @@
-import type { Comment, Reply } from '@kaiko/api';
+import type { Comment, Reply } from '@app/api';
 import { createEffect, onCleanup } from 'solid-js';
 
 /** When the last of the agent's replies to a thread was written, or 0 when it has none. */

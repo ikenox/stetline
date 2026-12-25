@@ -1,4 +1,4 @@
-import type { FeedbackRead } from '@kaiko/mcp';
+import type { FeedbackRead } from '@app/mcp';
 import type { Register } from 'claude-code';
 
 import { drawFeedback, parseFeedback } from './feedback-row.tsx';

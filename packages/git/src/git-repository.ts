@@ -7,10 +7,10 @@ import type {
   CommitLookup,
   Mainline,
   RefLookup,
-} from '@kaiko/application';
-import { parseUnifiedDiff } from '@kaiko/lineage';
-import type { Ancestry, Commit, SnapshotRef } from '@kaiko/lineage';
-import type { EdgeDiff } from '@kaiko/lineage';
+} from '@app/application';
+import { parseUnifiedDiff } from '@app/lineage';
+import type { Ancestry, Commit, SnapshotRef } from '@app/lineage';
+import type { EdgeDiff } from '@app/lineage';
 
 export class GitCommandError extends Error {
   override readonly name = 'GitCommandError';
@@ -391,7 +391,7 @@ export class GitRepository implements LocalRepository {
 
   async #snapshot(): Promise<string> {
     const [options, head] = await Promise.all([
-      this.#kaikoIndex(),
+      this.#snapshotIndex(),
       this.#run(['rev-parse', '--verify', '--quiet', 'HEAD^{commit}']),
     ]);
     // `--reset` keeps the stats of the files whose contents match HEAD's, so that `git add --all`
@@ -405,7 +405,7 @@ export class GitRepository implements LocalRepository {
   }
 
   /** Where Kaiko's own index is used from: the root, with `GIT_INDEX_FILE` set to it. */
-  async #kaikoIndex(): Promise<{
+  async #snapshotIndex(): Promise<{
     readonly cwd: string;
     readonly env: Readonly<Record<string, string>>;
   }> {
@@ -430,7 +430,7 @@ export class GitRepository implements LocalRepository {
   }
 
   async #snapshotDiffers(tree: string): Promise<boolean> {
-    const options = await this.#kaikoIndex();
+    const options = await this.#snapshotIndex();
     const git = (args: readonly string[]) => this.#gitWaitingForIndex(args, options);
     if ((await git(['write-tree'])).trim() !== tree) {
       await git(['read-tree', tree]);

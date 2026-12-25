@@ -53,7 +53,7 @@ pnpm check   # lint, formatting, and the mapping between requirements and tests
 
 ## Creating a repository for manual testing
 
-Creates a git repository in a temporary directory for checking behavior on screen. It is made with `GitFixture` (`@kaiko/git/test-support`), which the tests use, and is kept rather than deleted, with its path printed.
+Creates a git repository in a temporary directory for checking behavior on screen. It is made with `GitFixture` (`@app/git/test-support`), which the tests use, and is kept rather than deleted, with its path printed.
 
 ```sh
 pnpm sample

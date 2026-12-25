@@ -1,7 +1,7 @@
-import type { ReviewStore } from '@kaiko/application';
-import type { SnapshotRecord, SnapshotRef } from '@kaiko/lineage';
-import { observeWorkingTree } from '@kaiko/lineage';
-import type { Comment, Grouping, Reply, ReplyAuthor } from '@kaiko/review';
+import type { ReviewStore } from '@app/application';
+import type { SnapshotRecord, SnapshotRef } from '@app/lineage';
+import { observeWorkingTree } from '@app/lineage';
+import type { Comment, Grouping, Reply, ReplyAuthor } from '@app/review';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';

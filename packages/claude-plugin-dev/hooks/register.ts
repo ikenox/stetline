@@ -20,7 +20,7 @@ const INSTALLED = `${PLUGIN}/node_modules/.bin/tsx`;
 const LINK = 'kaiko';
 /**
  * Options for git, so that what the working directory holds or configures cannot have git run a
- * program: the same as GIT_SAFETY_OPTIONS of @kaiko/git, which this mod does not import.
+ * program: the same as GIT_SAFETY_OPTIONS of @app/git, which this mod does not import.
  */
 const GIT_SAFETY_OPTIONS = [
   '-c',

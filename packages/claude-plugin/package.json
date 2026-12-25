@@ -1,13 +1,13 @@
 {
-  "name": "@kaiko/claude-plugin",
+  "name": "@app/claude-plugin",
   "private": true,
   "type": "module",
   "scripts": {
     "test": "claude plugin test ."
   },
   "devDependencies": {
-    "@kaiko/cli": "workspace:*",
-    "@kaiko/mcp": "workspace:*",
+    "@app/cli": "workspace:*",
+    "@app/mcp": "workspace:*",
     "tsx": "catalog:"
   }
 }

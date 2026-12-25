@@ -1,4 +1,4 @@
-import type { Comment } from '@kaiko/review';
+import type { Comment } from '@app/review';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';

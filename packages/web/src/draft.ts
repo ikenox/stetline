@@ -1,4 +1,4 @@
-import type { FileSummary, Row } from '@kaiko/api';
+import type { FileSummary, Row } from '@app/api';
 
 import type { RowRange } from './block';
 

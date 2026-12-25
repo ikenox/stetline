@@ -1,4 +1,4 @@
-import type { CommandOptions, CommandResult, CommandRunner } from '@kaiko/application';
+import type { CommandOptions, CommandResult, CommandRunner } from '@app/application';
 import { describe, expect, test } from 'vitest';
 
 import { GhCommandError, GhPullRequests } from './gh-pull-requests';

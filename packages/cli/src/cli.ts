@@ -1,13 +1,13 @@
 #!/usr/bin/env node
-import { importingLoader, reloadingLoader, runMcp } from '@kaiko/mcp';
-import { startServer } from '@kaiko/server';
+import { importingLoader, reloadingLoader, runMcp } from '@app/mcp';
+import { startAppServer } from '@app/server';
 import { resolve } from 'node:path';
 
 import { openBrowser } from './browser';
 import { parseCommand, USAGE } from './command';
 
 // Run from the source, the version is not known.
-const VERSION = import.meta.kaikoBundle?.version ?? '0.0.0';
+const VERSION = import.meta.bundleInfo?.version ?? '0.0.0';
 
 const command = parseCommand(process.argv.slice(2));
 switch (command.kind) {
@@ -22,7 +22,7 @@ switch (command.kind) {
     });
     break;
   case 'start': {
-    const app = await startServer({
+    const app = await startAppServer({
       cwd: resolve(command.dir),
       serve: command.serve,
       spec: command.spec,

@@ -1,4 +1,4 @@
-import type { Comment, FileDiff, FileSummary, Hunk, Row } from '@kaiko/api';
+import type { Comment, FileDiff, FileSummary, Hunk, Row } from '@app/api';
 import type { Accessor } from 'solid-js';
 import { createMemo, createResource, createSignal, For, Show, untrack } from 'solid-js';
 

@@ -1,4 +1,4 @@
-import type { CommandRunner, PullRequest, PullRequests } from '@kaiko/application';
+import type { CommandRunner, PullRequest, PullRequests } from '@app/application';
 import { z } from 'zod';
 
 export class GhCommandError extends Error {

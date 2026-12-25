@@ -1,14 +1,14 @@
 // Run by close.test.ts in a process of its own: starts an app server on a new repository, uses
 // it, closes it, and returns. If anything the server made outlives close(), the process does not
 // end by itself.
-import { GitFixture, lines } from '@kaiko/git/test-support';
+import { GitFixture, lines } from '@app/git/test-support';
 
-import { startServer } from './index';
+import { startAppServer } from './index';
 
 const repo = new GitFixture();
 repo.setMainline(repo.commit('base', { 'a.ts': lines('a', 3) }));
 try {
-  const app = await startServer({
+  const app = await startAppServer({
     openBrowser: () => undefined,
     cwd: repo.dir,
     serve: { dev: process.argv[2] === '--dev' },

@@ -1,9 +1,9 @@
-import { DiffCache } from '@kaiko/application';
-import type { PullRequests, TargetSpec } from '@kaiko/application';
-import { GitRepository } from '@kaiko/git';
-import { GhPullRequests } from '@kaiko/github';
-import type { GroupInput, UngroupedRun } from '@kaiko/review';
-import { SqliteReviewStore } from '@kaiko/sqlite';
+import { DiffCache } from '@app/application';
+import type { PullRequests, TargetSpec } from '@app/application';
+import { GitRepository } from '@app/git';
+import { GhPullRequests } from '@app/github';
+import type { GroupInput, UngroupedRun } from '@app/review';
+import { SqliteReviewStore } from '@app/sqlite';
 import { RPCHandler } from '@orpc/server/fetch';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -18,14 +18,14 @@ import { ensureBuilt, serveBuilt } from './web-built';
 import type { WebUi } from './web-dev';
 import { watchWorkingTree } from './working-tree-watcher';
 
-export type { KaikoBundle } from './bundle';
+export type { BundleInfo } from './bundle';
 export { FeedbackLog } from './feedback-log';
 export type { Feedback, FeedbackRead } from './feedback-log';
-export type { PullRequest, PullRequests, TargetSpec } from '@kaiko/application';
-export type { GroupInput, UngroupedRun } from '@kaiko/review';
-export { listRuns } from '@kaiko/review';
+export type { PullRequest, PullRequests, TargetSpec } from '@app/application';
+export type { GroupInput, UngroupedRun } from '@app/review';
+export { listRuns } from '@app/review';
 
-export type KaikoServer = {
+export type AppServer = {
   /** The Web UI's URL, including the per-launch token. */
   readonly url: string;
   /**
@@ -111,7 +111,7 @@ const TOKEN = /^[A-Za-z0-9-]{32,}$/;
  * build, beside the bundle (scripts/build-packages.ts).
  */
 const WEB_ROOT = fileURLToPath(
-  new URL(import.meta.kaikoBundle?.webRoot ?? '../../web', import.meta.url),
+  new URL(import.meta.bundleInfo?.webRoot ?? '../../web', import.meta.url),
 );
 
 /**
@@ -132,7 +132,7 @@ const tokenCheck =
       : new Response('Not Found', { status: 404 });
 
 /** Starts the app server on 127.0.0.1 with a random port and a new token. */
-export const startServer = async (options: ServerOptions): Promise<KaikoServer> => {
+export const startAppServer = async (options: ServerOptions): Promise<AppServer> => {
   const serving = options.serve ?? {};
   const token = serving.token ?? crypto.randomUUID();
   if (!TOKEN.test(token)) {

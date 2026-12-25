@@ -1,4 +1,4 @@
-import type { Source } from '@kaiko/api';
+import type { Source } from '@app/api';
 import { describe, expect, test } from 'vitest';
 
 import type { Highlighted, SourceRequest } from './highlight';

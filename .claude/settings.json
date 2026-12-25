@@ -12,7 +12,7 @@
       "Bash(pnpm check:*)",
       "Bash(pnpm fix)",
       "Bash(pnpm fix:*)",
-      "Bash(pnpm --filter @kaiko/web build)",
+      "Bash(pnpm --filter @app/web build)",
       "Bash(pnpm exec vitest *)",
       "Bash(pnpm vitest *)",
       "Bash(node_modules/.bin/vitest *)",

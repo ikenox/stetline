@@ -47,13 +47,13 @@ importers:
 
   .:
     devDependencies:
-      '@kaiko/application':
+      '@app/application':
         specifier: workspace:*
         version: link:packages/application
-      '@kaiko/git':
+      '@app/git':
         specifier: workspace:*
         version: link:packages/git
-      '@kaiko/sqlite':
+      '@app/sqlite':
         specifier: workspace:*
         version: link:packages/sqlite
       '@types/node':
@@ -98,19 +98,19 @@ importers:
 
   packages/application:
     dependencies:
-      '@kaiko/lineage':
+      '@app/lineage':
         specifier: workspace:*
         version: link:../lineage
-      '@kaiko/review':
+      '@app/review':
         specifier: workspace:*
         version: link:../review
 
   packages/claude-plugin:
     devDependencies:
-      '@kaiko/cli':
+      '@app/cli':
         specifier: workspace:*
         version: link:../cli
-      '@kaiko/mcp':
+      '@app/mcp':
         specifier: workspace:*
         version: link:../mcp
       tsx:
@@ -128,16 +128,16 @@ importers:
         specifier: 'catalog:'
         version: 4.6.7
     devDependencies:
-      '@kaiko/api':
+      '@app/api':
         specifier: workspace:*
         version: link:../api
-      '@kaiko/git':
+      '@app/git':
         specifier: workspace:*
         version: link:../git
-      '@kaiko/mcp':
+      '@app/mcp':
         specifier: workspace:*
         version: link:../mcp
-      '@kaiko/server':
+      '@app/server':
         specifier: workspace:*
         version: link:../server
       '@orpc/client':
@@ -146,20 +146,20 @@ importers:
 
   packages/git:
     dependencies:
-      '@kaiko/application':
+      '@app/application':
         specifier: workspace:*
         version: link:../application
-      '@kaiko/lineage':
+      '@app/lineage':
         specifier: workspace:*
         version: link:../lineage
     devDependencies:
-      '@kaiko/sqlite':
+      '@app/sqlite':
         specifier: workspace:*
         version: link:../sqlite
 
   packages/github:
     dependencies:
-      '@kaiko/application':
+      '@app/application':
         specifier: workspace:*
         version: link:../application
       zod:
@@ -170,10 +170,10 @@ importers:
 
   packages/mcp:
     dependencies:
-      '@kaiko/git':
+      '@app/git':
         specifier: workspace:*
         version: link:../git
-      '@kaiko/server':
+      '@app/server':
         specifier: workspace:*
         version: link:../server
       '@modelcontextprotocol/sdk':
@@ -183,7 +183,7 @@ importers:
         specifier: 'catalog:'
         version: 4.6.7
     devDependencies:
-      '@kaiko/api':
+      '@app/api':
         specifier: workspace:*
         version: link:../api
       '@orpc/client':
@@ -195,31 +195,31 @@ importers:
 
   packages/review:
     dependencies:
-      '@kaiko/lineage':
+      '@app/lineage':
         specifier: workspace:*
         version: link:../lineage
 
   packages/server:
     dependencies:
-      '@kaiko/api':
+      '@app/api':
         specifier: workspace:*
         version: link:../api
-      '@kaiko/application':
+      '@app/application':
         specifier: workspace:*
         version: link:../application
-      '@kaiko/git':
+      '@app/git':
         specifier: workspace:*
         version: link:../git
-      '@kaiko/github':
+      '@app/github':
         specifier: workspace:*
         version: link:../github
-      '@kaiko/lineage':
+      '@app/lineage':
         specifier: workspace:*
         version: link:../lineage
-      '@kaiko/review':
+      '@app/review':
         specifier: workspace:*
         version: link:../review
-      '@kaiko/sqlite':
+      '@app/sqlite':
         specifier: workspace:*
         version: link:../sqlite
       '@orpc/server':
@@ -238,13 +238,13 @@ importers:
 
   packages/sqlite:
     dependencies:
-      '@kaiko/application':
+      '@app/application':
         specifier: workspace:*
         version: link:../application
-      '@kaiko/lineage':
+      '@app/lineage':
         specifier: workspace:*
         version: link:../lineage
-      '@kaiko/review':
+      '@app/review':
         specifier: workspace:*
         version: link:../review
 
@@ -263,13 +263,13 @@ importers:
         specifier: 1.9.14
         version: 1.9.14
     devDependencies:
-      '@kaiko/api':
+      '@app/api':
         specifier: workspace:*
         version: link:../api
-      '@kaiko/git':
+      '@app/git':
         specifier: workspace:*
         version: link:../git
-      '@kaiko/server':
+      '@app/server':
         specifier: workspace:*
         version: link:../server
       '@orpc/client':

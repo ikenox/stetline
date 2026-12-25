@@ -35,7 +35,7 @@
       // (docs/architecture.md). Loading a module again makes a new module; what the old one left
       // lives on. So these rules forbid, by where it lives:
       // - the module: state at its top level, and statements that do something when it is loaded
-      //   (kaiko/no-module-state, scripts/oxlint-plugin.ts);
+      //   (local/no-module-state, scripts/oxlint-plugin.ts);
       // - the process: what is registered on it or changes it for every module (process.on and the
       //   other listeners, exit, exitCode, chdir);
       // - the global object: globalThis.
@@ -53,7 +53,7 @@
         "packages/sqlite/src/**"
       ],
       "rules": {
-        "kaiko/no-module-state": "error",
+        "local/no-module-state": "error",
         "eslint/no-restricted-globals": [
           "error",
           { "name": "globalThis", "message": "It outlives a reload (docs/architecture.md)." }
@@ -106,7 +106,7 @@
     {
       // Tests keep their fixtures at the top level, and a fixture script runs when it is loaded.
       "files": ["**/*.test.ts", "**/*.fixture.ts"],
-      "rules": { "kaiko/no-module-state": "off" }
+      "rules": { "local/no-module-state": "off" }
     },
     {
       "files": ["vitest.config.ts", "**/vite.config.ts", "scripts/oxlint-plugin.ts"],

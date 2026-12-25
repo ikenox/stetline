@@ -1,4 +1,4 @@
-// Kaiko's own lint rules, loaded by oxlint as a JS plugin (.oxlintrc.json `jsPlugins`).
+// This repository's own lint rules, loaded by oxlint as a JS plugin (.oxlintrc.json `jsPlugins`).
 
 import type { RuleTester } from 'oxlint/plugins-dev';
 
@@ -60,4 +60,4 @@ const noModuleState: Rule = {
   },
 };
 
-export default { meta: { name: 'kaiko' }, rules: { 'no-module-state': noModuleState } };
+export default { meta: { name: 'local' }, rules: { 'no-module-state': noModuleState } };

@@ -140,7 +140,7 @@ const start = ($: Engine) =>
   $.session.start({ cwd: '/repo', surface: 'desktop', isInteractive: true });
 
 /** /kaiko, typed by the person in the desktop app. */
-const runKaiko = ($: Engine, args = '') =>
+const runOpenCommand = ($: Engine, args = '') =>
   $.command.run({
     command: 'kaiko',
     args,
@@ -151,7 +151,7 @@ const runKaiko = ($: Engine, args = '') =>
 test('REQ-PLUGIN-OPEN: /kaiko opens the Web UI in the browser pane', async ($, on) => {
   const seen = engine(on, { browserPane: true });
   await start($);
-  const result = await runKaiko($);
+  const result = await runOpenCommand($);
   expect(seen.opened).toEqual([URL]);
   expect(JSON.stringify(result)).toContain(URL);
   // The URL for a browser embedded in an app, whose links open in the default browser.
@@ -163,7 +163,7 @@ test('REQ-PLUGIN-OPEN: /kaiko opens the Web UI in the browser pane', async ($, o
 test('REQ-PLUGIN-OPEN: without the browser pane, /kaiko has the server open the default browser', async ($, on) => {
   const seen = engine(on, { browserPane: false });
   await start($);
-  await runKaiko($);
+  await runOpenCommand($);
   expect(seen.calls).toContainEqual({
     tool: 'kaiko_open',
     args: { cwd: '/repo', open_browser: true },
@@ -173,7 +173,7 @@ test('REQ-PLUGIN-OPEN: without the browser pane, /kaiko has the server open the 
 test('REQ-PLUGIN-OPEN: while /kaiko waits, the status line says what for, and is cleared after', async ($, on) => {
   const seen = engine(on, { browserPane: true });
   await start($);
-  await runKaiko($);
+  await runOpenCommand($);
   expect(seen.statuses).toEqual([
     'Kaiko: connecting…',
     'Kaiko: starting the app server…',
@@ -189,7 +189,7 @@ test('REQ-PLUGIN-OPEN: /kaiko leaves the error the feedback loop put on the stat
   await clock.advance(1000);
   const error = seen.statuses.at(-1);
   expect(error).toContain('server gone');
-  await runKaiko($);
+  await runOpenCommand($);
   expect(seen.statuses.at(-2)).toBe('Kaiko: opening the browser pane…');
   expect(seen.statuses.at(-1)).toBe(error);
 });
@@ -197,8 +197,8 @@ test('REQ-PLUGIN-OPEN: /kaiko leaves the error the feedback loop put on the stat
 test('REQ-PLUGIN-OPEN: /kaiko passes the base and the target it was given to kaiko_open', async ($, on) => {
   const seen = engine(on, { browserPane: true });
   await start($);
-  await runKaiko($, '--base origin/main --branch=origin/feature');
-  await runKaiko($, '--worktree "../my tree"');
+  await runOpenCommand($, '--base origin/main --branch=origin/feature');
+  await runOpenCommand($, '--worktree "../my tree"');
   expect(seen.calls.filter((call) => call.tool === 'kaiko_open')).toEqual([
     {
       tool: 'kaiko_open',
@@ -212,7 +212,7 @@ test('REQ-PLUGIN-OPEN: /kaiko reports arguments it cannot read, without opening'
   const seen = engine(on, { browserPane: true });
   await start($);
   for (const args of ['main', '--base', '--worktree . --branch feature']) {
-    expect(JSON.stringify(await runKaiko($, args))).toContain('Kaiko did not open');
+    expect(JSON.stringify(await runOpenCommand($, args))).toContain('Kaiko did not open');
   }
   expect(seen.calls.filter((call) => call.tool === 'kaiko_open')).toEqual([]);
 });
@@ -221,7 +221,7 @@ test('REQ-PLUGIN-WORKTREE: /kaiko shows the working tree the session works in', 
   const worktree = '/repo/.claude/worktrees/topic';
   const seen = engine(on, { browserPane: true, cwd: worktree });
   await start($);
-  await runKaiko($);
+  await runOpenCommand($);
   expect(seen.calls).toContainEqual({
     tool: 'kaiko_open',
     args: { cwd: worktree, embedded: true },

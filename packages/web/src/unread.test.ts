@@ -1,4 +1,4 @@
-import type { Comment, Reply } from '@kaiko/api';
+import type { Comment, Reply } from '@app/api';
 import { describe, expect, test } from 'vitest';
 
 import { arrivals, lastAgentReplyAt } from './unread';

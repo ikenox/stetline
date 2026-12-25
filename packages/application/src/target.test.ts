@@ -1,5 +1,5 @@
-import type { Ancestry, Commit, EdgeDiff, FileDiff, SnapshotRecord } from '@kaiko/lineage';
-import { observeWorkingTree, snapshotId } from '@kaiko/lineage';
+import type { Ancestry, Commit, EdgeDiff, FileDiff, SnapshotRecord } from '@app/lineage';
+import { observeWorkingTree, snapshotId } from '@app/lineage';
 import { describe, expect, test } from 'vitest';
 
 import { DiffCache } from './diff-cache';

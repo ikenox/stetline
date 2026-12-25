@@ -6,7 +6,7 @@
   "type": "module",
   "scripts": {
     "test": "vitest run --coverage",
-    "test:plugin": "pnpm --filter @kaiko/claude-plugin --filter @kaiko/claude-plugin-dev test",
+    "test:plugin": "pnpm --filter @app/claude-plugin --filter @app/claude-plugin-dev test",
     "test:watch": "vitest",
     "dev": "tsx watch packages/cli/src/cli.ts --dev",
     "check": "pnpm run \"/check:.*/\"",
@@ -22,9 +22,9 @@
     "release:tag": "node scripts/release-tag.ts"
   },
   "devDependencies": {
-    "@kaiko/application": "workspace:*",
-    "@kaiko/git": "workspace:*",
-    "@kaiko/sqlite": "workspace:*",
+    "@app/application": "workspace:*",
+    "@app/git": "workspace:*",
+    "@app/sqlite": "workspace:*",
     "@types/node": "catalog:",
     "@vitest/coverage-v8": "catalog:",
     "oxfmt": "catalog:",

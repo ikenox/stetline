@@ -1,5 +1,5 @@
 {
-  "name": "@kaiko/github",
+  "name": "@app/github",
   "private": true,
   "type": "module",
   "sideEffects": false,
@@ -7,7 +7,7 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
-    "@kaiko/application": "workspace:*",
+    "@app/application": "workspace:*",
     "zod": "catalog:"
   }
 }

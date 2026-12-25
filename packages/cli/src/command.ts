@@ -1,4 +1,4 @@
-import type { ServeOptions, TargetSpec } from '@kaiko/server';
+import type { ServeOptions, TargetSpec } from '@app/server';
 import { parseArgs } from 'node:util';
 
 export type Command =

@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'vite';
 
-import type { KaikoBundle } from '../packages/server/src/bundle.ts';
+import type { BundleInfo } from '../packages/server/src/bundle.ts';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const PLUGIN = join(ROOT, 'packages/claude-plugin');
@@ -60,13 +60,13 @@ await build({
   build: { outDir: join(BUILT, 'web/dist'), emptyOutDir: true },
 });
 
-const bundle: KaikoBundle = { version, webRoot: '../web' };
+const bundle: BundleInfo = { version, webRoot: '../web' };
 await build({
   root: ROOT,
   configFile: false,
   mode: 'production',
   logLevel: 'warn',
-  define: { 'import.meta.kaikoBundle': JSON.stringify(bundle) },
+  define: { 'import.meta.bundleInfo': JSON.stringify(bundle) },
   // Everything goes into the bundle, but Vite: only `--dev` loads it, which serves Kaiko from its
   // source for developing it.
   ssr: { noExternal: true, external: ['vite'], target: 'node' },
