@@ -79,4 +79,4 @@ The agent can open a review, group the changes and reply to comments. Your comme
 - [Reporting a vulnerability](SECURITY.md)
 - [MIT License](LICENSE)
 
-The name comes from _stet_, the proofreader's mark for "let it stand".
+The name comes from the proofreading term "stet".
