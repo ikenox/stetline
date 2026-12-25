@@ -4,7 +4,7 @@ import * as loaded from './loaded';
 
 /** The code the MCP server loads: the tools' handling and the app server (loaded.ts). */
 export type McpCode = {
-  readonly startServer: typeof loaded.startServer;
+  readonly startAppServer: typeof loaded.startAppServer;
   readonly registerTools: typeof loaded.registerTools;
 };
 

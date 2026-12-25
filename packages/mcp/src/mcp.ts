@@ -1,6 +1,6 @@
 import { gitCommand } from '@kaiko/git';
 import { FeedbackLog } from '@kaiko/server';
-import type { KaikoServer, ServeOptions, TargetSpec } from '@kaiko/server';
+import type { AppServer, ServeOptions, TargetSpec } from '@kaiko/server';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { RegisteredTool } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
@@ -31,7 +31,7 @@ export type McpOptions = {
  * The app server of one target, how it serves and what it shows, kept to start it again: its
  * working tree's root, where it was started from, and the spec it was last opened with.
  */
-type App = { server: Promise<KaikoServer>; serve: ServeOptions; root: string; spec: TargetSpec };
+type App = { server: Promise<AppServer>; serve: ServeOptions; root: string; spec: TargetSpec };
 
 /** The port and token of a server's URL, to start it again at the same URL. */
 const addressOf = (url: string): ServeOptions => {
@@ -95,15 +95,11 @@ export const serveMcp = async (transport: Transport, options: McpOptions): Promi
    * cannot be shown is reported. Right after an app server is closed, its port may still be taken
    * for a moment; a start at a given port waits for it a little.
    */
-  const start = async (
-    root: string,
-    serve: ServeOptions,
-    spec: TargetSpec,
-  ): Promise<KaikoServer> => {
+  const start = async (root: string, serve: ServeOptions, spec: TargetSpec): Promise<AppServer> => {
     for (let attempt = 0; ; attempt++) {
       try {
-        const { startServer } = await loader.load();
-        const server = await startServer({
+        const { startAppServer } = await loader.load();
+        const server = await startAppServer({
           cwd: root,
           feedback,
           serve,
@@ -125,7 +121,7 @@ export const serveMcp = async (transport: Transport, options: McpOptions): Promi
     }
   };
 
-  const appFor = async (dir: string, asked: TargetSpec): Promise<KaikoServer> => {
+  const appFor = async (dir: string, asked: TargetSpec): Promise<AppServer> => {
     const root = await worktreeRoot(dir);
     // The session's working tree, by its root, as the target's place names it; none when the
     // session's directory is in no working tree.

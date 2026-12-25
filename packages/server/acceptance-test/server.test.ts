@@ -1,7 +1,7 @@
 import type { ApiClient } from '@kaiko/api';
 import { GitFixture, lines } from '@kaiko/git/test-support';
-import { startServer } from '@kaiko/server';
-import type { KaikoServer } from '@kaiko/server';
+import { startAppServer } from '@kaiko/server';
+import type { AppServer } from '@kaiko/server';
 import { createORPCClient } from '@orpc/client';
 import { RPCLink } from '@orpc/client/fetch';
 import { statSync, utimesSync } from 'node:fs';
@@ -14,11 +14,11 @@ import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 const WEB_ROOT = join(import.meta.dirname, '../../web');
 
 let repo: GitFixture;
-let server: KaikoServer;
+let server: AppServer;
 
 beforeEach(async () => {
   repo = new GitFixture();
-  server = await startServer({ openBrowser: () => undefined, cwd: repo.dir });
+  server = await startAppServer({ openBrowser: () => undefined, cwd: repo.dir });
 });
 
 afterEach(async () => {
@@ -54,7 +54,7 @@ describe('server', () => {
   });
 
   test('REQ-SERVER-TOKEN: a new launch has a new token', async () => {
-    const other = await startServer({ openBrowser: () => undefined, cwd: repo.dir });
+    const other = await startAppServer({ openBrowser: () => undefined, cwd: repo.dir });
     try {
       expect(new URL(other.url).pathname).not.toBe(new URL(server.url).pathname);
     } finally {
@@ -76,7 +76,7 @@ describe('server', () => {
 
     const touched = Date.now() / 1000;
     utimesSync(join(WEB_ROOT, 'src/main.tsx'), touched, touched);
-    const other = await startServer({ openBrowser: () => undefined, cwd: repo.dir });
+    const other = await startAppServer({ openBrowser: () => undefined, cwd: repo.dir });
     try {
       expect(statSync(join(WEB_ROOT, 'dist/index.html')).mtimeMs).toBeGreaterThanOrEqual(
         touched * 1000,
@@ -87,7 +87,7 @@ describe('server', () => {
   }, 60_000);
 
   test('REQ-SERVER-WEB-DEV: in development, serves the Web UI from its source, with hot module replacement', async () => {
-    const dev = await startServer({
+    const dev = await startAppServer({
       openBrowser: () => undefined,
       cwd: repo.dir,
       serve: { dev: true },
@@ -125,7 +125,7 @@ describe('server', () => {
         await new Promise((resolve) => setTimeout(resolve, 5));
       }
     })();
-    const dev = await startServer({
+    const dev = await startAppServer({
       openBrowser: () => undefined,
       cwd: repo.dir,
       serve: { dev: true, port, token },
@@ -176,7 +176,7 @@ describe('server', () => {
 
   test('REQ-SERVER-OPEN-LINK: opens http and https URLs in the default browser, and nothing else', async () => {
     const opened: string[] = [];
-    const app = await startServer({
+    const app = await startAppServer({
       cwd: repo.dir,
       openBrowser: (url) => {
         opened.push(url);
@@ -219,7 +219,7 @@ describe('server', () => {
     await expect(
       api.comments.resolve({ id: 'missing', resolved: true, readUpTo: 0 }),
     ).rejects.toMatchObject(declared('COMMENT_NOT_FOUND'));
-    const unavailable = await startServer({
+    const unavailable = await startAppServer({
       openBrowser: () => undefined,
       cwd: repo.dir,
       spec: { base: 'nothing', target: { kind: 'worktree' } },
@@ -329,7 +329,7 @@ describe('server', () => {
     repo.git('checkout', '--quiet', 'topic');
     repo.commit('on topic', { 'a.ts': ['a1', 'T2', 'a3'] });
     repo.git('checkout', '--quiet', '-');
-    const branchServer = await startServer({
+    const branchServer = await startAppServer({
       openBrowser: () => undefined,
       cwd: repo.dir,
       spec: { target: { kind: 'branch', name: 'topic' } },

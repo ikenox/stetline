@@ -1,6 +1,6 @@
 import { GitFixture, lines } from '@kaiko/git/test-support';
-import { startServer } from '@kaiko/server';
-import type { KaikoServer, PullRequest } from '@kaiko/server';
+import { startAppServer } from '@kaiko/server';
+import type { AppServer, PullRequest } from '@kaiko/server';
 import { chmodSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { chromium } from 'playwright';
@@ -11,7 +11,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } fr
 
 let browser: Browser;
 let repo: GitFixture;
-let server: KaikoServer;
+let server: AppServer;
 /** Where `sent` last read the server's feedback log; another server's log reads from its start. */
 let cursor: string | undefined;
 /** The feedback the server sent since the last call, as an adapter reads it. */
@@ -32,7 +32,7 @@ beforeAll(async () => {
   // The first app server builds the Web UI when its source is newer than the build; start one
   // here so that each test starts from a quick load.
   const warm = new GitFixture();
-  const warmServer = await startServer({ openBrowser: record, cwd: warm.dir });
+  const warmServer = await startAppServer({ openBrowser: record, cwd: warm.dir });
   const warmPage = await browser.newPage();
   await warmPage.goto(warmServer.url);
   await warmPage.getByRole('button', { name: 'File tree' }).waitFor();
@@ -51,7 +51,7 @@ beforeEach(async () => {
   repo.setMainline(repo.commit('base', { 'a.ts': lines('a', 10) }));
   repo.git('checkout', '--quiet', '-b', 'feature');
   repo.commit('change', { 'a.ts': ['a1', 'A2', ...lines('a', 10).slice(2)], 'b.ts': ['b1'] });
-  server = await startServer({ openBrowser: record, cwd: repo.dir });
+  server = await startAppServer({ openBrowser: record, cwd: repo.dir });
   page = await browser.newPage();
   await page.goto(server.url);
   // The file tree starts closed; the tests use it to see each file's progress.
@@ -752,7 +752,7 @@ describe('Web UI', { timeout: 30_000 }, () => {
     await server.close();
     repo.git('remote', 'add', 'origin', 'https://example.com/origin.git');
     repo.git('branch', '--quiet', 'other', 'HEAD~1');
-    server = await startServer({
+    server = await startAppServer({
       openBrowser: record,
       cwd: repo.dir,
       pullRequests: {
@@ -809,7 +809,7 @@ describe('Web UI', { timeout: 30_000 }, () => {
     await page.close();
     await server.close();
     repo.git('remote', 'add', 'origin', 'https://example.com/origin.git');
-    server = await startServer({
+    server = await startAppServer({
       openBrowser: record,
       cwd: repo.dir,
       pullRequests: {
@@ -849,7 +849,7 @@ describe('Web UI', { timeout: 30_000 }, () => {
       await server.close();
       repo.git('remote', 'add', 'origin', remote.dir);
       repo.git('push', '--quiet', '--set-upstream', 'origin', 'feature');
-      server = await startServer({
+      server = await startAppServer({
         openBrowser: record,
         cwd: repo.dir,
         pullRequests: {
@@ -886,7 +886,7 @@ describe('Web UI', { timeout: 30_000 }, () => {
     await page.close();
     await server.close();
     repo.git('remote', 'add', 'origin', 'https://example.com/origin.git');
-    server = await startServer({
+    server = await startAppServer({
       cwd: repo.dir,
       pullRequests: {
         find: () =>

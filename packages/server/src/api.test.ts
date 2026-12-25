@@ -8,13 +8,13 @@ import { createRouterClient } from '@orpc/server';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 
-import { startServer } from './index';
-import type { KaikoServer } from './index';
+import { startAppServer } from './index';
+import type { AppServer } from './index';
 import { nodeCommandRunner } from './node-command-runner';
 import { createReviewApi } from './review-api';
 
 let repo: GitFixture;
-let server: KaikoServer;
+let server: AppServer;
 /** Where `sent` last read the server's feedback log; another server's log reads from its start. */
 let cursor: string | undefined;
 /** The feedback the server sent since the last call, as an adapter reads it. */
@@ -33,7 +33,7 @@ beforeEach(async () => {
   repo.setMainline(base);
   repo.git('checkout', '--quiet', '-b', 'feature');
   repo.commit('change', { 'a.ts': ['a1', 'A2', 'a3'] });
-  server = await startServer({ openBrowser: () => undefined, cwd: repo.dir });
+  server = await startAppServer({ openBrowser: () => undefined, cwd: repo.dir });
   api = createORPCClient(new RPCLink({ url: `${server.url}rpc` }));
   const review = await api.review.get();
   version = review.files[0]?.version ?? '';
@@ -102,7 +102,7 @@ describe('review API', () => {
     await api.review.mark({ version, ranges: [{ first: row, last: row }], reviewed: true });
 
     await server.close();
-    server = await startServer({ openBrowser: () => undefined, cwd: repo.dir });
+    server = await startAppServer({ openBrowser: () => undefined, cwd: repo.dir });
     api = createORPCClient(new RPCLink({ url: `${server.url}rpc` }));
     expect((await api.review.file({ version })).rows[row]?.reviewed).toBe(true);
   });
@@ -125,7 +125,7 @@ describe('review API', () => {
     const rows = (await api.review.file({ version })).rows;
     expect(rows.every((row) => row.anchor !== null)).toBe(true);
     await server.close();
-    server = await startServer({ openBrowser: () => undefined, cwd: repo.dir });
+    server = await startAppServer({ openBrowser: () => undefined, cwd: repo.dir });
     api = createORPCClient(new RPCLink({ url: `${server.url}rpc` }));
     expect((await api.review.get()).files[0]?.version).toBe(version);
     expect((await api.review.file({ version })).rows.map((row) => row.anchor)).toEqual(
@@ -219,7 +219,7 @@ describe('review API', () => {
     repo.git('rm', '--quiet', 'a.ts');
     repo.git('commit', '--quiet', '-m', 'remove a');
     await server.close();
-    server = await startServer({ openBrowser: () => undefined, cwd: repo.dir });
+    server = await startAppServer({ openBrowser: () => undefined, cwd: repo.dir });
     api = createORPCClient(new RPCLink({ url: `${server.url}rpc` }));
     const files = (await api.review.get()).files;
     expect(
@@ -248,7 +248,7 @@ describe('review API', () => {
     );
     expect((await api.review.get()).target.kind).toBe('worktree');
     await server.close();
-    server = await startServer({
+    server = await startAppServer({
       openBrowser: () => undefined,
       cwd: repo.dir,
       spec: { base: 'nothing', target: { kind: 'worktree' } },

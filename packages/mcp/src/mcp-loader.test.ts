@@ -18,22 +18,22 @@ afterEach(async () => {
   rmSync(root, { recursive: true, force: true });
 });
 
-/** Writes a module whose `startServer` answers `version`, imported by the entry. */
+/** Writes a module whose `startAppServer` answers `version`, imported by the entry. */
 const writeVersion = (version: string) => {
   writeFileSync(join(root, 'version.ts'), `export const version = ${JSON.stringify(version)};\n`);
 };
 
-/** What the loaded code's `startServer` answers: here, a version string, not a server. */
+/** What the loaded code's `startAppServer` answers: here, a version string, not a server. */
 const versionOf = async (loaded: McpLoader): Promise<unknown> => {
-  const { startServer } = await loaded.load();
-  return Reflect.apply(startServer, undefined, []);
+  const { startAppServer } = await loaded.load();
+  return Reflect.apply(startAppServer, undefined, []);
 };
 
 test('loads the code, and loads it again once a file of it changes', async () => {
   writeVersion('v1');
   writeFileSync(
     join(root, 'entry.ts'),
-    "import { version } from './version';\nexport const startServer = () => version;\n",
+    "import { version } from './version';\nexport const startAppServer = () => version;\n",
   );
   loader = await reloadingLoader({ entry: join(root, 'entry.ts'), root });
   expect(await versionOf(loader)).toBe('v1');

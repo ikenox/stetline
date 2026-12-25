@@ -10,13 +10,13 @@ const FOLDER = `${HOME}/.claude/dev-mods/${SESSION}`;
 type Run = { readonly argv: readonly string[]; readonly cwd?: string | undefined };
 
 /**
- * Stands in for the engine beneath the mod: a session in a working tree of Kaiko (`isKaiko`)
+ * Stands in for the engine beneath the mod: a session in a working tree of Kaiko (`isOwnRepository`)
  * whose dependencies may be installed, a mods folder that may hold a link already, and records
  * of the commands the mod runs and the tools it calls.
  */
 const engine = (
   on: On,
-  options: { isKaiko?: boolean; isInstalled?: boolean; linkedTo?: string } = {},
+  options: { isOwnRepository?: boolean; isInstalled?: boolean; linkedTo?: string } = {},
 ) => {
   const runs: Run[] = [];
   const tools: string[] = [];
@@ -39,7 +39,7 @@ const engine = (
       return ok(HOME);
     }
     if (script.startsWith('test -f')) {
-      return options.isKaiko === false ? failed : ok();
+      return options.isOwnRepository === false ? failed : ok();
     }
     if (script.startsWith('test -x')) {
       return options.isInstalled === false ? failed : ok();
@@ -106,7 +106,7 @@ test('/kaiko-dev attach runs git so that the working directory cannot have it ru
 });
 
 test('/kaiko-dev attach refuses a working tree that is not Kaiko', async ($, on) => {
-  const seen = engine(on, { isKaiko: false });
+  const seen = engine(on, { isOwnRepository: false });
   await start($);
   const said = await run($, 'attach');
   expect(said).toContain('is not a Kaiko working tree');

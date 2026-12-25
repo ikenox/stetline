@@ -396,9 +396,9 @@ describe("Kaiko's MCP server, when its code changes", () => {
     let registered = 0;
     const loader: McpLoader = {
       load: async () => ({
-        startServer: async (options) => {
+        startAppServer: async (options) => {
           started += 1;
-          return code.startServer(options);
+          return code.startAppServer(options);
         },
         registerTools: (mcp, session) => {
           registered += 1;

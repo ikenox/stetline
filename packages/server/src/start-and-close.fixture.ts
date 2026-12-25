@@ -3,12 +3,12 @@
 // end by itself.
 import { GitFixture, lines } from '@kaiko/git/test-support';
 
-import { startServer } from './index';
+import { startAppServer } from './index';
 
 const repo = new GitFixture();
 repo.setMainline(repo.commit('base', { 'a.ts': lines('a', 3) }));
 try {
-  const app = await startServer({
+  const app = await startAppServer({
     openBrowser: () => undefined,
     cwd: repo.dir,
     serve: { dev: process.argv[2] === '--dev' },

@@ -1,4 +1,4 @@
-import type { KaikoServer, TargetSpec } from '@kaiko/server';
+import type { AppServer, TargetSpec } from '@kaiko/server';
 import { listRuns } from '@kaiko/server';
 import type { McpServer, RegisteredTool } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { resolve } from 'node:path';
@@ -14,14 +14,14 @@ export type ToolSession = {
    * branch of the repository that contains `dir`. Started on first use; one already started is
    * made to show `spec`. `spec.home` may be any directory in the session's working tree.
    */
-  appFor(dir: string, spec: TargetSpec): Promise<KaikoServer>;
+  appFor(dir: string, spec: TargetSpec): Promise<AppServer>;
   /**
    * The app server already started for the target of `spec` (its base aside), as `appFor` would
    * find it, without making it show `spec`; undefined when none was started.
    */
-  appStarted(dir: string, spec: TargetSpec): Promise<KaikoServer | undefined>;
+  appStarted(dir: string, spec: TargetSpec): Promise<AppServer | undefined>;
   /** The app servers started so far. */
-  servers(): Iterable<Promise<KaikoServer>>;
+  servers(): Iterable<Promise<AppServer>>;
   /** Opens a URL in the user's default browser, for `kaiko_open` with `open_browser`. */
   openBrowser(url: string): void;
 };
