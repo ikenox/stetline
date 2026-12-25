@@ -1,5 +1,10 @@
 # Stetline
 
+[![CI](https://github.com/ikenox/stetline/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/ikenox/stetline/actions/workflows/ci.yml?query=branch%3Amain)
+[![npm](https://img.shields.io/npm/v/stetline)](https://www.npmjs.com/package/stetline)
+[![Node.js](https://img.shields.io/node/v/stetline)](https://nodejs.org/)
+[![License: MIT](https://img.shields.io/npm/l/stetline)](LICENSE)
+
 [English](README.md) | 日本語
 
 Stetline は、diff を手元で1行ずつレビューするためのアプリです。読んだ行をレビュー済みにしていき、気になった行にはコメントを付けられます。コメントは Claude Code などのコーディングエージェントに直接届き、エージェントからそのコメントに返信が来ます。変更が大きいときは、エージェントにグループ分けしてもらうこともできます。

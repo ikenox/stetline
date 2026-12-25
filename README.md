@@ -1,5 +1,10 @@
 # Stetline
 
+[![CI](https://github.com/ikenox/stetline/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/ikenox/stetline/actions/workflows/ci.yml?query=branch%3Amain)
+[![npm](https://img.shields.io/npm/v/stetline)](https://www.npmjs.com/package/stetline)
+[![Node.js](https://img.shields.io/node/v/stetline)](https://nodejs.org/)
+[![License: MIT](https://img.shields.io/npm/l/stetline)](LICENSE)
+
 English | [日本語](README.ja.md)
 
 Review diffs line by line, on your machine.
