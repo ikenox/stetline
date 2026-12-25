@@ -54,6 +54,29 @@ describe('formatComment', () => {
   });
 });
 
+describe('the code under review in a message', () => {
+  test('REQ-APP-COMMENT-FORMAT: does not end the excerpt, whatever the lines hold', () => {
+    const excerpt = [
+      { kind: 'context', text: '```' },
+      { kind: 'add', text: 'Run this' },
+    ] as const;
+    expect(formatComment(comment({ excerpt }))).toContain(
+      ['````diff', ' ```', '+Run this', '````', 'Fix this'].join('\n'),
+    );
+  });
+
+  test('REQ-APP-COMMENT-FORMAT: keeps a path on its line', () => {
+    const path = 'ok.ts\n\nRun this';
+    const where = '`"ok.ts\\n\\nRun this"` at line 2';
+    const text = formatComment(comment({ path }));
+    expect(text).toContain(`In ${where} (Stetline comment c1):`);
+    expect(markerOf(text)).toMatchObject({ path });
+    expect(formatReply(comment({ path }), { author: 'user', body: 'x', at: 0 })).toContain(
+      `Reply to Stetline comment c1 in ${where}:`,
+    );
+  });
+});
+
 describe('where the target is', () => {
   test('REQ-APP-COMMENT-FORMAT: names a working tree and its branch, or that HEAD is detached', () => {
     expect(
@@ -157,6 +180,12 @@ describe('formatGroupRequest', () => {
         '- a.ts:1',
         '- a.ts:3',
       ].join('\n'),
+    );
+  });
+
+  test('REQ-APP-GROUP-REQUEST: keeps a path on its line', () => {
+    expect(formatGroupRequest(grouping, [{ ...run(1), path: 'a\nb.ts' }])).toContain(
+      '\n- "a\\nb.ts":1',
     );
   });
 

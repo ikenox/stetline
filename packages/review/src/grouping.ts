@@ -1,5 +1,6 @@
 import type { DisplayedFile, ReviewKey, Row } from '@stetline/lineage';
 
+import { quotePath } from './quote';
 import type { Reviewed } from './review-state';
 import { isCheckable } from './review-state';
 
@@ -312,19 +313,20 @@ export const ungroupedRuns = (
  * line a range takes it with, e.g. `path:7 (removed old lines 3-5, shown before line 7)`.
  */
 export const formatRun = (run: UngroupedRun): string => {
+  const path = quotePath(run.path);
   const span = ([first, last]: readonly [number, number]) =>
     first === last ? `${first}` : `${first}-${last}`;
   if (run.newLines !== null) {
-    return `${run.path}:${span(run.newLines)}`;
+    return `${path}:${span(run.newLines)}`;
   }
   const removed =
     run.oldLines === null ? 'removed lines' : `removed old lines ${span(run.oldLines)}`;
   if (run.shown === null) {
-    return `${run.path} (${removed})`;
+    return `${path} (${removed})`;
   }
   return 'before' in run.shown
-    ? `${run.path}:${run.shown.before} (${removed}, shown before line ${run.shown.before})`
-    : `${run.path}:${run.shown.after} (${removed}, shown after line ${run.shown.after}, the last)`;
+    ? `${path}:${run.shown.before} (${removed}, shown before line ${run.shown.before})`
+    : `${path}:${run.shown.after} (${removed}, shown after line ${run.shown.after}, the last)`;
 };
 
 /** The most runs a list names; the rest are counted. */
