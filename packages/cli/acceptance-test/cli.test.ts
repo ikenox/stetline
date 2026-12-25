@@ -3,11 +3,16 @@ import { RPCLink } from '@orpc/client/fetch';
 import type { ApiClient } from '@stetline/api';
 import { GitFixture } from '@stetline/git/test-support';
 import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { createRequire } from 'node:module';
 import { createServer } from 'node:net';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 
 const root = join(import.meta.dirname, '../../..');
+/** `tsx` as `--import` takes it from any directory: the fixture repository has no `node_modules`. */
+const tsx = pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href;
 
 let repo: GitFixture;
 
@@ -19,13 +24,19 @@ afterEach(() => {
   repo.dispose();
 });
 
-/** Starts `stetline` with the given arguments and resolves the URL it prints. */
+/**
+ * Starts `stetline` with the given arguments. `url` resolves the URL it prints, and `stop` ends it
+ * and waits until it has ended.
+ */
 const start = (args: readonly string[]) => {
+  // Node.js itself, not the `tsx` command: that is a shell script that runs Node.js as its child,
+  // so `kill` would end the script and leave the server running.
   const child = spawn(
-    join(root, 'node_modules/.bin/tsx'),
-    [join(root, 'packages/cli/src/cli.ts'), ...args],
+    process.execPath,
+    ['--import', tsx, join(root, 'packages/cli/src/cli.ts'), ...args],
     { cwd: repo.dir },
   );
+  const exited = once(child, 'exit');
   const url = new Promise<string>((resolve, reject) => {
     let output = '';
     child.stdout.setEncoding('utf8').on('data', (chunk: string) => {
@@ -37,28 +48,32 @@ const start = (args: readonly string[]) => {
     });
     child.on('exit', (code) => reject(new Error(`stetline exited with ${code}`)));
   });
-  return { child, url };
+  const stop = async (): Promise<void> => {
+    child.kill();
+    await exited;
+  };
+  return { url, stop };
 };
 
 describe('stetline', () => {
   test('REQ-CLI-START: starts the app server and shows the URL of the Web UI', async () => {
-    const { child, url } = start(['--no-open']);
+    const { url, stop } = start(['--no-open']);
     try {
       const response = await fetch(await url);
       expect(response.status).toBe(200);
       expect(response.headers.get('content-type')).toContain('text/html');
     } finally {
-      child.kill();
+      await stop();
     }
   });
 
   test('REQ-CLI-DEV: with --dev, serves the Web UI from its source', async () => {
-    const { child, url } = start(['--no-open', '--dev']);
+    const { url, stop } = start(['--no-open', '--dev']);
     try {
       const page = await (await fetch(await url)).text();
       expect(page).toContain('@vite/client');
     } finally {
-      child.kill();
+      await stop();
     }
   });
 
@@ -69,12 +84,12 @@ describe('stetline', () => {
     await new Promise((resolve) => probe.close(resolve));
     const port = typeof address === 'object' && address !== null ? address.port : 0;
     const token = crypto.randomUUID();
-    const { child, url } = start(['--no-open', '--port', String(port), '--token', token]);
+    const { url, stop } = start(['--no-open', '--port', String(port), '--token', token]);
     try {
       expect(await url).toBe(`http://127.0.0.1:${port}/${token}/`);
       expect((await fetch(await url)).status).toBe(200);
     } finally {
-      child.kill();
+      await stop();
     }
   });
 
@@ -85,12 +100,12 @@ describe('stetline', () => {
     repo.commit('change', { 'b.ts': ['b1'] });
     repo.write({ 'c.ts': ['c1'] });
     const review = async (args: readonly string[]) => {
-      const { child, url } = start(['--no-open', ...args]);
+      const { url, stop } = start(['--no-open', ...args]);
       try {
         const api: ApiClient = createORPCClient(new RPCLink({ url: `${await url}rpc` }));
         return await api.review.get();
       } finally {
-        child.kill();
+        await stop();
       }
     };
     const branch = await review(['--base', 'main', '--branch', 'feature']);

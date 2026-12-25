@@ -14,10 +14,12 @@ const startAndClose = (args: readonly string[], timeoutMs: number) =>
     readonly code: number | null;
     readonly stderr: string;
   }>((resolve) => {
+    // Node.js itself, not the `tsx` command, so that `kill` reaches the process. It runs in the
+    // root, where `tsx` is found.
     const child = spawn(
-      join(root, 'node_modules/.bin/tsx'),
-      [join(import.meta.dirname, 'start-and-close.fixture.ts'), ...args],
-      { stdio: ['ignore', 'ignore', 'pipe'] },
+      process.execPath,
+      ['--import', 'tsx', join(import.meta.dirname, 'start-and-close.fixture.ts'), ...args],
+      { cwd: root, stdio: ['ignore', 'ignore', 'pipe'] },
     );
     let stderr = '';
     child.stderr.setEncoding('utf8').on('data', (chunk: string) => {
