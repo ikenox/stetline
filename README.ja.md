@@ -6,6 +6,11 @@ Stetline は、手元のマシンで動くレビューアプリです。diff を
 
 名前は、校正記号の _stet_（「そのまま残す」）から取りました。1行ずつ「これでよし」と確かめていく、という意味を込めています。
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/review-dark.png">
+  <img alt="Stetline でのレビュー。エージェントが変更を3つのグループに分け、一部の行と1つのファイルがレビュー済みになっていて、行へのコメントの下にエージェントが返信している" src="docs/images/review-light.png">
+</picture>
+
 ## 使える場所
 
 | 場所                                  | 使い方                   | レビューを開く場所                     |
