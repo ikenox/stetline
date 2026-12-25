@@ -1,5 +1,5 @@
 {
-  "name": "@app/api",
+  "name": "@kaiko/api",
   "private": true,
   "type": "module",
   "sideEffects": false,

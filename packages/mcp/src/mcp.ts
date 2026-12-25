@@ -1,6 +1,6 @@
-import { gitCommand } from '@app/git';
-import { FeedbackLog } from '@app/server';
-import type { AppServer, ServeOptions, TargetSpec } from '@app/server';
+import { gitCommand } from '@kaiko/git';
+import { FeedbackLog } from '@kaiko/server';
+import type { AppServer, ServeOptions, TargetSpec } from '@kaiko/server';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { RegisteredTool } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';

@@ -1,5 +1,5 @@
 {
-  "name": "@app/web",
+  "name": "@kaiko/web",
   "private": true,
   "type": "module",
   "sideEffects": false,
@@ -13,9 +13,9 @@
     "solid-js": "1.9.14"
   },
   "devDependencies": {
-    "@app/api": "workspace:*",
-    "@app/git": "workspace:*",
-    "@app/server": "workspace:*",
+    "@kaiko/api": "workspace:*",
+    "@kaiko/git": "workspace:*",
+    "@kaiko/server": "workspace:*",
     "@orpc/client": "^1.17.0",
     "playwright": "^1.65.1",
     "vite": "catalog:",

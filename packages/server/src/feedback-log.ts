@@ -1,4 +1,4 @@
-import type { FeedbackSink } from '@app/application';
+import type { FeedbackSink } from '@kaiko/application';
 
 /** A message for the agent session, to be sent to it as a prompt. */
 export type Feedback = { readonly text: string };

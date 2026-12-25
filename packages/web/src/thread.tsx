@@ -1,4 +1,4 @@
-import type { Comment } from '@app/api';
+import type { Comment } from '@kaiko/api';
 import { createEffect, createSignal, For, Show } from 'solid-js';
 import type { JSX } from 'solid-js';
 import { createStore } from 'solid-js/store';

@@ -1,5 +1,5 @@
-import type { Comment } from '@app/review';
-import { SqliteReviewStore } from '@app/sqlite';
+import type { Comment } from '@kaiko/review';
+import { SqliteReviewStore } from '@kaiko/sqlite';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';

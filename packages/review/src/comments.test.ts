@@ -1,4 +1,4 @@
-import type { DisplayedFile, Row } from '@app/lineage';
+import type { DisplayedFile, Row } from '@kaiko/lineage';
 import { describe, expect, test } from 'vitest';
 
 import { createComment, InvalidRangeError, locateComment } from './comments';

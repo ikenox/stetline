@@ -1,5 +1,5 @@
-import { GitRepository } from '@app/git';
-import { GitFixture, nodeRunner } from '@app/git/test-support';
+import { GitRepository } from '@kaiko/git';
+import { GitFixture, nodeRunner } from '@kaiko/git/test-support';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';

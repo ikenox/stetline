@@ -1,6 +1,6 @@
-import { GitFixture, lines } from '@app/git/test-support';
-import { startAppServer } from '@app/server';
-import type { AppServer, PullRequest } from '@app/server';
+import { GitFixture, lines } from '@kaiko/git/test-support';
+import { startAppServer } from '@kaiko/server';
+import type { AppServer, PullRequest } from '@kaiko/server';
 import { chmodSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { chromium } from 'playwright';

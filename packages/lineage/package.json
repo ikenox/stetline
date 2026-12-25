@@ -1,5 +1,5 @@
 {
-  "name": "@app/lineage",
+  "name": "@kaiko/lineage",
   "private": true,
   "type": "module",
   "sideEffects": false,

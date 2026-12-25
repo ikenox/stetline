@@ -1,9 +1,9 @@
 // Makes a git repository to try Kaiko by hand (`pnpm sample`): a branch with many kinds of
 // changes against its mainline, committed and not. The repository is kept; the script prints where.
-import { ReviewSession } from '@app/application';
-import { GitRepository } from '@app/git';
-import { GitFixture, lines, nodeRunner } from '@app/git/test-support';
-import { SqliteReviewStore } from '@app/sqlite';
+import { ReviewSession } from '@kaiko/application';
+import { GitRepository } from '@kaiko/git';
+import { GitFixture, lines, nodeRunner } from '@kaiko/git/test-support';
+import { SqliteReviewStore } from '@kaiko/sqlite';
 import { chmodSync, mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 

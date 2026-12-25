@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-import { importingLoader, reloadingLoader, runMcp } from '@app/mcp';
-import { startAppServer } from '@app/server';
+import { importingLoader, reloadingLoader, runMcp } from '@kaiko/mcp';
+import { startAppServer } from '@kaiko/server';
 import { resolve } from 'node:path';
 
 import { openBrowser } from './browser';

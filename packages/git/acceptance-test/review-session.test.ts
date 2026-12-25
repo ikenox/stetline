@@ -1,8 +1,8 @@
-import type { Dependencies, PullRequest, TargetSpec } from '@app/application';
-import { CommentNotFoundError, pullRequestOf, ReviewSession } from '@app/application';
-import { GitRepository } from '@app/git';
-import type { EdgeDiff } from '@app/lineage';
-import { SqliteReviewStore } from '@app/sqlite';
+import type { Dependencies, PullRequest, TargetSpec } from '@kaiko/application';
+import { CommentNotFoundError, pullRequestOf, ReviewSession } from '@kaiko/application';
+import { GitRepository } from '@kaiko/git';
+import type { EdgeDiff } from '@kaiko/lineage';
+import { SqliteReviewStore } from '@kaiko/sqlite';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 
 import { ManualClock, RecordingFeedback } from '../test-support/fakes';

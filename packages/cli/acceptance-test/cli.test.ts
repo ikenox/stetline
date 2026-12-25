@@ -1,5 +1,5 @@
-import type { ApiClient } from '@app/api';
-import { GitFixture } from '@app/git/test-support';
+import type { ApiClient } from '@kaiko/api';
+import { GitFixture } from '@kaiko/git/test-support';
 import { createORPCClient } from '@orpc/client';
 import { RPCLink } from '@orpc/client/fetch';
 import { spawn } from 'node:child_process';

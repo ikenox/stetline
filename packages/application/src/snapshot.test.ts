@@ -1,5 +1,5 @@
-import type { SnapshotRecord, SnapshotRef } from '@app/lineage';
-import { observeWorkingTree } from '@app/lineage';
+import type { SnapshotRecord, SnapshotRef } from '@kaiko/lineage';
+import { observeWorkingTree } from '@kaiko/lineage';
 import { describe, expect, test } from 'vitest';
 
 import { recordSnapshot } from './snapshot';

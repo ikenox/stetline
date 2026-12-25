@@ -1,4 +1,4 @@
-import { GitRepository, MainlineUnknownError, snapshotRef } from '@app/git';
+import { GitRepository, MainlineUnknownError, snapshotRef } from '@kaiko/git';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 
 import { GitFixture, lines } from '../test-support/git-fixture';

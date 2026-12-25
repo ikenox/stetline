@@ -1,5 +1,5 @@
-import type { AppServer, TargetSpec } from '@app/server';
-import { listRuns } from '@app/server';
+import type { AppServer, TargetSpec } from '@kaiko/server';
+import { listRuns } from '@kaiko/server';
 import type { McpServer, RegisteredTool } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { resolve } from 'node:path';
 

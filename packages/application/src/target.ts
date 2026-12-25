@@ -1,12 +1,12 @@
-import type { FileDiff, Graph } from '@app/lineage';
-import type { DisplayedFile, InvariantViolation } from '@app/lineage';
-import { buildDisplay } from '@app/lineage';
-import type { Commit } from '@app/lineage';
-import { buildGraph } from '@app/lineage';
-import type { Target } from '@app/lineage';
-import { displayedDiff } from '@app/lineage';
-import type { EdgeDiff } from '@app/lineage';
-import { BirthResolver } from '@app/lineage';
+import type { FileDiff, Graph } from '@kaiko/lineage';
+import type { DisplayedFile, InvariantViolation } from '@kaiko/lineage';
+import { buildDisplay } from '@kaiko/lineage';
+import type { Commit } from '@kaiko/lineage';
+import { buildGraph } from '@kaiko/lineage';
+import type { Target } from '@kaiko/lineage';
+import { displayedDiff } from '@kaiko/lineage';
+import type { EdgeDiff } from '@kaiko/lineage';
+import { BirthResolver } from '@kaiko/lineage';
 
 import { DiffCache } from './diff-cache';
 import type { LocalRepository } from './ports';

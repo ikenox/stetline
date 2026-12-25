@@ -5,7 +5,7 @@ Kaiko is published to npm as two packages, both from the `kaiko-review` organiza
 - `@kaiko-review/cli`: the CLI, from `packages/cli`. `npx @kaiko-review/cli` opens the review in the browser, and `npx @kaiko-review/cli mcp` serves the MCP tools to any MCP client.
 - `@kaiko-review/claude-plugin`: the kaiko plugin for Claude Code, from `packages/claude-plugin`. The marketplace (`.claude-plugin/marketplace.json`) stays in this repository, and its `kaiko` entry points to this package.
 
-`pnpm build:packages` (`scripts/build-packages.ts`) builds both into `dist/packages`. The packages of the workspace (`@app/*`) are not published: they go into the bundle.
+`pnpm build:packages` (`scripts/build-packages.ts`) builds both into `dist/packages`. The packages of the workspace (`@kaiko/*`) are not published: they go into the bundle.
 
 ## What the packages keep to
 

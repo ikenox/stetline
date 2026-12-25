@@ -1,7 +1,7 @@
-import type { ApiClient } from '@app/api';
-import { GitRepository } from '@app/git';
-import { GitFixture, lines } from '@app/git/test-support';
-import { SqliteReviewStore } from '@app/sqlite';
+import type { ApiClient } from '@kaiko/api';
+import { GitRepository } from '@kaiko/git';
+import { GitFixture, lines } from '@kaiko/git/test-support';
+import { SqliteReviewStore } from '@kaiko/sqlite';
 import { createORPCClient } from '@orpc/client';
 import { RPCLink } from '@orpc/client/fetch';
 import { createRouterClient } from '@orpc/server';

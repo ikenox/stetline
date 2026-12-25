@@ -1,4 +1,4 @@
-import type { Hunk, Row } from '@app/api';
+import type { Hunk, Row } from '@kaiko/api';
 
 import type { Token } from './highlight';
 

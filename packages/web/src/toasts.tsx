@@ -1,4 +1,4 @@
-import type { Comment } from '@app/api';
+import type { Comment } from '@kaiko/api';
 import { createSignal, For, onCleanup } from 'solid-js';
 
 import { placeOf } from './thread';

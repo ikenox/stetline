@@ -7,10 +7,10 @@ import type {
   CommitLookup,
   Mainline,
   RefLookup,
-} from '@app/application';
-import { parseUnifiedDiff } from '@app/lineage';
-import type { Ancestry, Commit, SnapshotRef } from '@app/lineage';
-import type { EdgeDiff } from '@app/lineage';
+} from '@kaiko/application';
+import { parseUnifiedDiff } from '@kaiko/lineage';
+import type { Ancestry, Commit, SnapshotRef } from '@kaiko/lineage';
+import type { EdgeDiff } from '@kaiko/lineage';
 
 export class GitCommandError extends Error {
   override readonly name = 'GitCommandError';

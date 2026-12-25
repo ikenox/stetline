@@ -1,7 +1,7 @@
 // Run by close.test.ts in a process of its own: starts an app server on a new repository, uses
 // it, closes it, and returns. If anything the server made outlives close(), the process does not
 // end by itself.
-import { GitFixture, lines } from '@app/git/test-support';
+import { GitFixture, lines } from '@kaiko/git/test-support';
 
 import { startAppServer } from './index';
 

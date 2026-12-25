@@ -1,4 +1,4 @@
-import type { Group, Grouping } from '@app/api';
+import type { Group, Grouping } from '@kaiko/api';
 
 /**
  * Where a part of a file is shown in the grouped view (REQ-WEB-GROUP): under a group, by its

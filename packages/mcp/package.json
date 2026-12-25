@@ -1,5 +1,5 @@
 {
-  "name": "@app/mcp",
+  "name": "@kaiko/mcp",
   "private": true,
   "type": "module",
   "sideEffects": false,
@@ -7,13 +7,13 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
-    "@app/git": "workspace:*",
-    "@app/server": "workspace:*",
+    "@kaiko/git": "workspace:*",
+    "@kaiko/server": "workspace:*",
     "@modelcontextprotocol/sdk": "catalog:",
     "zod": "catalog:"
   },
   "devDependencies": {
-    "@app/api": "workspace:*",
+    "@kaiko/api": "workspace:*",
     "@orpc/client": "^1.17.0",
     "vite": "catalog:"
   }

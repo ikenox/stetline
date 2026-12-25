@@ -1,5 +1,5 @@
 {
-  "name": "@app/server",
+  "name": "@kaiko/server",
   "private": true,
   "type": "module",
   "sideEffects": false,
@@ -7,13 +7,13 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
-    "@app/api": "workspace:*",
-    "@app/application": "workspace:*",
-    "@app/git": "workspace:*",
-    "@app/github": "workspace:*",
-    "@app/lineage": "workspace:*",
-    "@app/review": "workspace:*",
-    "@app/sqlite": "workspace:*",
+    "@kaiko/api": "workspace:*",
+    "@kaiko/application": "workspace:*",
+    "@kaiko/git": "workspace:*",
+    "@kaiko/github": "workspace:*",
+    "@kaiko/lineage": "workspace:*",
+    "@kaiko/review": "workspace:*",
+    "@kaiko/sqlite": "workspace:*",
     "@orpc/server": "^1.17.0",
     "srvx": "catalog:"
   },

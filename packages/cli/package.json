@@ -1,5 +1,5 @@
 {
-  "name": "@app/cli",
+  "name": "@kaiko/cli",
   "private": true,
   "license": "MIT",
   "author": "Naoto Ikeno",
@@ -12,10 +12,10 @@
     "zod": "catalog:"
   },
   "devDependencies": {
-    "@app/api": "workspace:*",
-    "@app/git": "workspace:*",
-    "@app/mcp": "workspace:*",
-    "@app/server": "workspace:*",
+    "@kaiko/api": "workspace:*",
+    "@kaiko/git": "workspace:*",
+    "@kaiko/mcp": "workspace:*",
+    "@kaiko/server": "workspace:*",
     "@orpc/client": "^1.17.0"
   },
   "engines": {

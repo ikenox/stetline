@@ -11,26 +11,26 @@ import type {
   Review,
   ReviewChange,
   RowChange,
-} from '@app/api';
-import { contract } from '@app/api';
-import type { CommentView, Dependencies, PullRequests, TargetSpec } from '@app/application';
+} from '@kaiko/api';
+import { contract } from '@kaiko/api';
+import type { CommentView, Dependencies, PullRequests, TargetSpec } from '@kaiko/application';
 import {
   CommentNotFoundError,
   pullRequestOf,
   readSource,
   ReviewSession,
   TargetUnavailableError,
-} from '@app/application';
-import { MainlineUnknownError } from '@app/git';
-import type { DisplayedFile, DisplayedHunk } from '@app/lineage';
-import type { GroupInput, Group as StoredGroup, UngroupedRun } from '@app/review';
+} from '@kaiko/application';
+import { MainlineUnknownError } from '@kaiko/git';
+import type { DisplayedFile, DisplayedHunk } from '@kaiko/lineage';
+import type { GroupInput, Group as StoredGroup, UngroupedRun } from '@kaiko/review';
 import {
   groupOfKeys,
   groupProgress,
   InvalidRangeError,
   placeRows,
   RowOutOfRangeError,
-} from '@app/review';
+} from '@kaiko/review';
 import { EventPublisher, implement } from '@orpc/server';
 import { createHash } from 'node:crypto';
 

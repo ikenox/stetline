@@ -1,4 +1,4 @@
-import type { SnapshotRef } from '@app/lineage';
+import type { SnapshotRef } from '@kaiko/lineage';
 import { describe, expect, test } from 'vitest';
 
 import { prune, RETENTION_MS } from './retention';

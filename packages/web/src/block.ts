@@ -1,4 +1,4 @@
-import type { Hunk, Row } from '@app/api';
+import type { Hunk, Row } from '@kaiko/api';
 
 /** Rows `first ..= last` of a file. */
 export type RowRange = { readonly first: number; readonly last: number };

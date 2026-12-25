@@ -1,4 +1,4 @@
-import type { ApiClient } from '@app/api';
+import type { ApiClient } from '@kaiko/api';
 import type { InferClientErrorUnion, ORPCError, SafeResult } from '@orpc/client';
 import { createORPCClient, createSafeClient } from '@orpc/client';
 import { RPCLink } from '@orpc/client/fetch';

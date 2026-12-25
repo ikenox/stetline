@@ -1,4 +1,4 @@
-import { GitFixture, lines } from '@app/git/test-support';
+import { GitFixture, lines } from '@kaiko/git/test-support';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { join } from 'node:path';

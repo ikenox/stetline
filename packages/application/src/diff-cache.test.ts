@@ -1,4 +1,4 @@
-import type { EdgeDiff } from '@app/lineage';
+import type { EdgeDiff } from '@kaiko/lineage';
 import { describe, expect, test } from 'vitest';
 
 import { DiffCache } from './diff-cache';

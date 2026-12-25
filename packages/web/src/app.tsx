@@ -7,7 +7,7 @@ import type {
   PullRequest,
   Review,
   ReviewChange,
-} from '@app/api';
+} from '@kaiko/api';
 import type { Accessor } from 'solid-js';
 import {
   batch,

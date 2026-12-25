@@ -1,4 +1,4 @@
-import type { Row } from '@app/api';
+import type { Row } from '@kaiko/api';
 import { describe, expect, test } from 'vitest';
 
 import { draftOn, fileKey, placeDraft } from './draft';

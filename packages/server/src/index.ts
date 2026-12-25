@@ -1,9 +1,9 @@
-import { DiffCache } from '@app/application';
-import type { PullRequests, TargetSpec } from '@app/application';
-import { GitRepository } from '@app/git';
-import { GhPullRequests } from '@app/github';
-import type { GroupInput, UngroupedRun } from '@app/review';
-import { SqliteReviewStore } from '@app/sqlite';
+import { DiffCache } from '@kaiko/application';
+import type { PullRequests, TargetSpec } from '@kaiko/application';
+import { GitRepository } from '@kaiko/git';
+import { GhPullRequests } from '@kaiko/github';
+import type { GroupInput, UngroupedRun } from '@kaiko/review';
+import { SqliteReviewStore } from '@kaiko/sqlite';
 import { RPCHandler } from '@orpc/server/fetch';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -21,9 +21,9 @@ import { watchWorkingTree } from './working-tree-watcher';
 export type { BundleInfo } from './bundle';
 export { FeedbackLog } from './feedback-log';
 export type { Feedback, FeedbackRead } from './feedback-log';
-export type { PullRequest, PullRequests, TargetSpec } from '@app/application';
-export type { GroupInput, UngroupedRun } from '@app/review';
-export { listRuns } from '@app/review';
+export type { PullRequest, PullRequests, TargetSpec } from '@kaiko/application';
+export type { GroupInput, UngroupedRun } from '@kaiko/review';
+export { listRuns } from '@kaiko/review';
 
 export type AppServer = {
   /** The Web UI's URL, including the per-launch token. */

@@ -1,7 +1,7 @@
-import type { ApiClient } from '@app/api';
-import { GitFixture, lines, Tripwire } from '@app/git/test-support';
-import { importingLoader, serveMcp } from '@app/mcp';
-import type { McpLoader } from '@app/mcp';
+import type { ApiClient } from '@kaiko/api';
+import { GitFixture, lines, Tripwire } from '@kaiko/git/test-support';
+import { importingLoader, serveMcp } from '@kaiko/mcp';
+import type { McpLoader } from '@kaiko/mcp';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { ToolListChangedNotificationSchema } from '@modelcontextprotocol/sdk/types.js';
