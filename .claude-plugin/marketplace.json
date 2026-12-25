@@ -1,17 +1,17 @@
 {
-  "name": "kaiko",
+  "name": "stetline",
   "owner": { "name": "Naoto Ikeno" },
-  "description": "Kaiko: review a diff line by line and send comments to the Claude session.",
+  "description": "Stetline: review a diff line by line and send comments to the Claude session.",
   "plugins": [
     {
-      "name": "kaiko",
-      "source": { "source": "npm", "package": "@kaiko-review/claude-plugin" },
+      "name": "stetline",
+      "source": { "source": "npm", "package": "@stetline/claude-plugin" },
       "description": "Review a diff line by line, and get the review comments into this session."
     },
     {
-      "name": "kaiko-dev",
+      "name": "stetline-dev",
       "source": "./packages/claude-plugin-dev",
-      "description": "For developing Kaiko: /kaiko-dev attach runs the kaiko plugin of the session's working tree in that session, so the review screen is the code being written."
+      "description": "For developing Stetline: /stetline-dev attach runs the stetline plugin of the session's working tree in that session, so the review screen is the code being written."
     }
   ]
 }

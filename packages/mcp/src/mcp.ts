@@ -1,10 +1,10 @@
-import { gitCommand } from '@kaiko/git';
-import { FeedbackLog } from '@kaiko/server';
-import type { AppServer, ServeOptions, TargetSpec } from '@kaiko/server';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { RegisteredTool } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
+import { gitCommand } from '@stetline/git';
+import { FeedbackLog } from '@stetline/server';
+import type { AppServer, ServeOptions, TargetSpec } from '@stetline/server';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 
@@ -14,14 +14,14 @@ import type { ToolSession } from './tool-handlers';
 /** What the entry that starts the MCP server decides for it. */
 export type McpOptions = {
   readonly version: string;
-  /** Where a `kaiko_open` without `cwd` looks: the directory the server was started in. */
+  /** Where a `stetline_open` without `cwd` looks: the directory the server was started in. */
   readonly cwd: string;
   /** How the app servers serve, as the command line sets it. */
   readonly serve: ServeOptions;
-  /** Opens a URL in the user's default browser, for `kaiko_open` with `open_browser`. */
+  /** Opens a URL in the user's default browser, for `stetline_open` with `open_browser`. */
   readonly openBrowser: (url: string) => void;
   /**
-   * The code of the tools' handling and the app server: imported once, or, for developing Kaiko,
+   * The code of the tools' handling and the app server: imported once, or, for developing Stetline,
    * loaded again when it changes. Closed with the server.
    */
   readonly loader: McpLoader;
@@ -74,8 +74,8 @@ const appKey = async (root: string, spec: TargetSpec): Promise<string> => {
 };
 
 /**
- * Serves Kaiko's tools over MCP on `transport`, with one app server per target (a working tree,
- * or a branch of a repository) that `kaiko_open` was asked for, until the transport closes.
+ * Serves Stetline's tools over MCP on `transport`, with one app server per target (a working tree,
+ * or a branch of a repository) that `stetline_open` was asked for, until the transport closes.
  *
  * One MCP server belongs to one agent session, so every app server sends its feedback into the
  * one log, and each serves that log as its feedback feed.
@@ -156,7 +156,7 @@ export const serveMcp = async (transport: Transport, options: McpOptions): Promi
     }
   };
 
-  const mcp = new McpServer({ name: 'kaiko', version: options.version });
+  const mcp = new McpServer({ name: 'stetline', version: options.version });
   const session: ToolSession = {
     startedIn: options.cwd,
     appFor,
@@ -213,7 +213,7 @@ export const serveMcp = async (transport: Transport, options: McpOptions): Promi
 };
 
 /**
- * Serves Kaiko's tools over MCP on stdin and stdout. Nothing else may write to stdout, since it
+ * Serves Stetline's tools over MCP on stdin and stdout. Nothing else may write to stdout, since it
  * carries the protocol.
  */
 export const runMcp = async (options: McpOptions): Promise<void> =>

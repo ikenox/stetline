@@ -1,4 +1,4 @@
-import type { ServeOptions, TargetSpec } from '@kaiko/server';
+import type { ServeOptions, TargetSpec } from '@stetline/server';
 import { parseArgs } from 'node:util';
 
 export type Command =
@@ -17,11 +17,11 @@ export type Command =
   | { readonly kind: 'invalid'; readonly message: string };
 
 export const USAGE = `usage:
-  kaiko [--no-open] [--base <rev>] [--worktree <path> | --branch <name>]
+  stetline [--no-open] [--base <rev>] [--worktree <path> | --branch <name>]
                       start the app server and open the Web UI on the changes of a target
                       against a base: by default, the working tree of the current directory
                       against the mainline
-  kaiko mcp           start the app server and serve MCP tools on stdio
+  stetline mcp           start the app server and serve MCP tools on stdio
 
 options:
   --base <rev>        what to diff against: a branch, tag or commit
@@ -29,7 +29,7 @@ options:
   --branch <name>     review a branch of the repository up to its tip, local or remote-tracking
                       (e.g. feature, origin/feature)
 
-options for developing Kaiko:
+options for developing Stetline:
   --dev               serve the Web UI from its source, so that an edit reaches an open
                       page
   --port <port>       the port of the Web UI's URL, instead of a random one
@@ -84,7 +84,7 @@ export const parseCommand = (args: readonly string[]): Command => {
   }
   if (first === 'mcp' && rest.length === 0) {
     if (base !== undefined || worktree !== undefined || branch !== undefined) {
-      return { kind: 'invalid', message: 'kaiko mcp takes the target from kaiko_open' };
+      return { kind: 'invalid', message: 'stetline mcp takes the target from stetline_open' };
     }
     return { kind: 'mcp', serve };
   }

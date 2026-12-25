@@ -13,8 +13,8 @@ const CONTENT_TYPES: Readonly<Record<string, string>> = {
 
 const placeholder = `<!doctype html>
 <html lang="en">
-<head><meta charset="utf-8"><title>Kaiko</title></head>
-<body><h1>Kaiko</h1><p>The Web UI is not built. Run <code>pnpm --filter @kaiko/web build</code>.</p></body>
+<head><meta charset="utf-8"><title>Stetline</title></head>
+<body><h1>Stetline</h1><p>The Web UI is not built. Run <code>pnpm --filter @stetline/web build</code>.</p></body>
 </html>
 `;
 

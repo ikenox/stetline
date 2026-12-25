@@ -1,4 +1,4 @@
-import type { DisplayedFile, Row } from '@kaiko/lineage';
+import type { DisplayedFile, Row } from '@stetline/lineage';
 
 /** Who wrote a reply: the reviewer in the Web UI, or the agent the comments were sent to. */
 export type ReplyAuthor = 'user' | 'agent';

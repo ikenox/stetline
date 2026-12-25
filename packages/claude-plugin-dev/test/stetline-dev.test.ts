@@ -10,9 +10,9 @@ const FOLDER = `${HOME}/.claude/dev-mods/${SESSION}`;
 type Run = { readonly argv: readonly string[]; readonly cwd?: string | undefined };
 
 /**
- * Stands in for the engine beneath the mod: a session in a working tree of Kaiko (`isOwnRepository`)
- * whose dependencies may be installed, a mods folder that may hold a link already, and records
- * of the commands the mod runs and the tools it calls.
+ * Stands in for the engine beneath the mod: a session in a working tree of Stetline
+ * (`isOwnRepository`) whose dependencies may be installed, a mods folder that may hold a link
+ * already, and records of the commands the mod runs and the tools it calls.
  */
 const engine = (
   on: On,
@@ -68,7 +68,7 @@ const start = ($: Engine) =>
 
 const run = async ($: Engine, args: string): Promise<string> => {
   const result = await $.command.run({
-    command: 'kaiko-dev',
+    command: 'stetline-dev',
     args,
     origin: { kind: 'composer' },
     presentation: { isFullscreen: false, columns: 120 },
@@ -76,18 +76,18 @@ const run = async ($: Engine, args: string): Promise<string> => {
   return JSON.stringify(result);
 };
 
-test("/kaiko-dev attach loads plugin-authoring, then links the working tree's kaiko plugin into the session's mods folder", async ($, on) => {
+test("/stetline-dev attach loads plugin-authoring, then links the working tree's stetline plugin into the session's mods folder", async ($, on) => {
   const seen = engine(on);
   await start($);
   const said = await run($, 'attach');
   expect(seen.tools).toEqual(['Skill plugin-authoring']);
   expect(seen.changes()).toEqual([
-    ['mkdir -p "$1" && ln -sfn "$2" "$1/$3"', FOLDER, `${ROOT}/packages/claude-plugin`, 'kaiko'],
+    ['mkdir -p "$1" && ln -sfn "$2" "$1/$3"', FOLDER, `${ROOT}/packages/claude-plugin`, 'stetline'],
   ]);
-  expect(said).toContain(`the kaiko plugin of ${ROOT}`);
+  expect(said).toContain(`the stetline plugin of ${ROOT}`);
 });
 
-test('/kaiko-dev attach runs git so that the working directory cannot have it run a program', async ($, on) => {
+test('/stetline-dev attach runs git so that the working directory cannot have it run a program', async ($, on) => {
   const seen = engine(on);
   await start($);
   await run($, 'attach');
@@ -105,16 +105,16 @@ test('/kaiko-dev attach runs git so that the working directory cannot have it ru
   ]);
 });
 
-test('/kaiko-dev attach refuses a working tree that is not Kaiko', async ($, on) => {
+test('/stetline-dev attach refuses a working tree that is not Stetline', async ($, on) => {
   const seen = engine(on, { isOwnRepository: false });
   await start($);
   const said = await run($, 'attach');
-  expect(said).toContain('is not a Kaiko working tree');
+  expect(said).toContain('is not a Stetline working tree');
   expect(seen.tools).toEqual([]);
   expect(seen.changes()).toEqual([]);
 });
 
-test('/kaiko-dev attach says where to run pnpm install when the dependencies are not installed', async ($, on) => {
+test('/stetline-dev attach says where to run pnpm install when the dependencies are not installed', async ($, on) => {
   const seen = engine(on, { isInstalled: false });
   await start($);
   const said = await run($, 'attach');
@@ -123,27 +123,27 @@ test('/kaiko-dev attach says where to run pnpm install when the dependencies are
   expect(seen.changes()).toEqual([]);
 });
 
-test('/kaiko-dev detach removes the link', async ($, on) => {
+test('/stetline-dev detach removes the link', async ($, on) => {
   const seen = engine(on, { linkedTo: `${ROOT}/packages/claude-plugin` });
   await start($);
   const said = await run($, 'detach');
-  expect(seen.changes()).toEqual([['rm -f "$1/$2"', FOLDER, 'kaiko']]);
-  expect(said).toContain('installed kaiko plugin');
+  expect(seen.changes()).toEqual([['rm -f "$1/$2"', FOLDER, 'stetline']]);
+  expect(said).toContain('installed stetline plugin');
 });
 
-test('/kaiko-dev says which kaiko plugin the session runs', async ($, on) => {
+test('/stetline-dev says which stetline plugin the session runs', async ($, on) => {
   engine(on, { linkedTo: `${ROOT}/packages/claude-plugin` });
   await start($);
-  expect(await run($, '')).toContain(`the kaiko plugin of ${ROOT}/packages/claude-plugin`);
+  expect(await run($, '')).toContain(`the stetline plugin of ${ROOT}/packages/claude-plugin`);
 });
 
-test('/kaiko-dev without a link says the session runs the installed plugin', async ($, on) => {
+test('/stetline-dev without a link says the session runs the installed plugin', async ($, on) => {
   engine(on);
   await start($);
-  expect(await run($, '')).toContain('installed kaiko plugin');
+  expect(await run($, '')).toContain('installed stetline plugin');
 });
 
-test('/kaiko-dev rejects an unknown argument', async ($, on) => {
+test('/stetline-dev rejects an unknown argument', async ($, on) => {
   const seen = engine(on);
   await start($);
   expect(await run($, 'open')).toContain('unknown argument: open');

@@ -10,7 +10,7 @@ let root: string;
 let loader: McpLoader | undefined;
 
 beforeEach(() => {
-  root = mkdtempSync(join(tmpdir(), 'kaiko-mcp-loader-'));
+  root = mkdtempSync(join(tmpdir(), 'stetline-mcp-loader-'));
 });
 
 afterEach(async () => {

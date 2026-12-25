@@ -26,14 +26,14 @@ const comment = (overrides: Partial<Comment['origin']>, body = 'Fix this'): Comm
 });
 
 const markerOf = (text: string): unknown =>
-  JSON.parse(/^<!-- kaiko-feedback (.*) -->$/m.exec(text)?.[1] ?? 'null');
+  JSON.parse(/^<!-- stetline-feedback (.*) -->$/m.exec(text)?.[1] ?? 'null');
 
 describe('formatComment', () => {
   test('REQ-APP-COMMENT-FORMAT: names the file, the lines and the ID, then the excerpt and the comment', () => {
     expect(formatComment(comment({}))).toBe(
       [
-        '<!-- kaiko-feedback {"kind":"comment","id":"c1","path":"src/a.ts","newLines":[2,2],"oldLines":[2,3],"summary":"Fix this"} -->',
-        'In `src/a.ts` at line 2 (Kaiko comment c1):',
+        '<!-- stetline-feedback {"kind":"comment","id":"c1","path":"src/a.ts","newLines":[2,2],"oldLines":[2,3],"summary":"Fix this"} -->',
+        'In `src/a.ts` at line 2 (Stetline comment c1):',
         '```diff',
         ' keep',
         '-old',
@@ -46,10 +46,10 @@ describe('formatComment', () => {
 
   test('REQ-APP-COMMENT-FORMAT: names a range of lines, and the old side for removed lines alone', () => {
     expect(formatComment(comment({ newLines: [4, 6] }))).toContain(
-      'In `src/a.ts` at lines 4-6 (Kaiko comment c1):',
+      'In `src/a.ts` at lines 4-6 (Stetline comment c1):',
     );
     expect(formatComment(comment({ newLines: null }))).toContain(
-      'In `src/a.ts` at removed lines 2-3 (Kaiko comment c1):',
+      'In `src/a.ts` at removed lines 2-3 (Stetline comment c1):',
     );
   });
 });
@@ -59,12 +59,12 @@ describe('where the target is', () => {
     expect(
       formatComment(comment({}), { kind: 'worktree', worktree: '/w', branch: 'feature' }),
     ).toContain(
-      'In `src/a.ts` at line 2 (Kaiko comment c1), in the working tree /w on branch feature:',
+      'In `src/a.ts` at line 2 (Stetline comment c1), in the working tree /w on branch feature:',
     );
     expect(
       formatComment(comment({}), { kind: 'worktree', worktree: '/w', branch: null }),
     ).toContain(
-      'In `src/a.ts` at line 2 (Kaiko comment c1), in the working tree /w at a detached HEAD:',
+      'In `src/a.ts` at line 2 (Stetline comment c1), in the working tree /w at a detached HEAD:',
     );
   });
 
@@ -77,7 +77,7 @@ describe('where the target is', () => {
         { kind: 'branch', branch: 'origin/f', commit: tip, repository: null },
       ),
     ).toContain(
-      'Reply to Kaiko comment c1 in `src/a.ts` at line 2, on branch origin/f at 0123456789ab:',
+      'Reply to Stetline comment c1 in `src/a.ts` at line 2, on branch origin/f at 0123456789ab:',
     );
     expect(
       formatComment(comment({}), {
@@ -100,8 +100,8 @@ describe('formatReply', () => {
       }),
     ).toBe(
       [
-        '<!-- kaiko-feedback {"kind":"reply","id":"c1","path":"src/a.ts","newLines":[2,2],"oldLines":[2,3],"summary":"Not like that"} -->',
-        'Reply to Kaiko comment c1 in `src/a.ts` at line 2:',
+        '<!-- stetline-feedback {"kind":"reply","id":"c1","path":"src/a.ts","newLines":[2,2],"oldLines":[2,3],"summary":"Not like that"} -->',
+        'Reply to Stetline comment c1 in `src/a.ts` at line 2:',
         '> Fix this',
         '> and that',
         '',
@@ -142,17 +142,17 @@ describe('formatGroupRequest', () => {
 
   test('REQ-APP-GROUP-REQUEST: asks for a grouping, naming where the target is when elsewhere', () => {
     expect(formatGroupRequest(null, [run(1)])).toBe(
-      'The reviewer asks you to group the changes under review in Kaiko with kaiko_group.',
+      'The reviewer asks you to group the changes under review in Stetline with stetline_group.',
     );
     expect(formatGroupRequest(null, [], { kind: 'worktree', worktree: '/w', branch: 'b' })).toBe(
-      'The reviewer asks you to group the changes under review in Kaiko, in the working tree /w on branch b with kaiko_group.',
+      'The reviewer asks you to group the changes under review in Stetline, in the working tree /w on branch b with stetline_group.',
     );
   });
 
   test('REQ-APP-GROUP-REQUEST: asks to post the grouping again, with the lines in no group', () => {
     expect(formatGroupRequest(grouping, [run(1), run(3)])).toBe(
       [
-        'The reviewer asks you to post the grouping of the changes under review in Kaiko again with kaiko_group.',
+        'The reviewer asks you to post the grouping of the changes under review in Stetline again with stetline_group.',
         'These changed lines are in no group now:',
         '- a.ts:1',
         '- a.ts:3',

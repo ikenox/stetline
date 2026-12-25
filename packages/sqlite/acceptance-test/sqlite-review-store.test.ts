@@ -1,5 +1,5 @@
-import type { Comment } from '@kaiko/review';
-import { SqliteReviewStore } from '@kaiko/sqlite';
+import type { Comment } from '@stetline/review';
+import { SqliteReviewStore } from '@stetline/sqlite';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -21,8 +21,8 @@ let dir: string;
 let path: string;
 
 beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), 'kaiko-sqlite-'));
-  path = join(dir, 'kaiko', 'kaiko.db');
+  dir = mkdtempSync(join(tmpdir(), 'stetline-sqlite-'));
+  path = join(dir, 'stetline', 'stetline.db');
 });
 
 afterEach(() => {

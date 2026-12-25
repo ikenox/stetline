@@ -190,7 +190,7 @@ describe('findProblems', () => {
 
   test('reports an ID whose component does not match where it is written', () => {
     const input: Input = {
-      sources: [source('kaiko.md', ['CLI', 'MCP'], ['REQ-CLI-A', 'REQ-WEB-A'])],
+      sources: [source('stetline.md', ['CLI', 'MCP'], ['REQ-CLI-A', 'REQ-WEB-A'])],
       tests: [
         {
           file: 'a.test.ts',
@@ -203,7 +203,7 @@ describe('findProblems', () => {
       ],
     };
     expect(findProblems(input)).toEqual([
-      'REQ-WEB-A in kaiko.md must start with REQ-CLI- or REQ-MCP-',
+      'REQ-WEB-A in stetline.md must start with REQ-CLI- or REQ-MCP-',
     ]);
   });
 });

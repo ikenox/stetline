@@ -1,3 +1,4 @@
+import { EventPublisher, implement } from '@orpc/server';
 import type {
   Comment,
   FileDiff,
@@ -11,27 +12,26 @@ import type {
   Review,
   ReviewChange,
   RowChange,
-} from '@kaiko/api';
-import { contract } from '@kaiko/api';
-import type { CommentView, Dependencies, PullRequests, TargetSpec } from '@kaiko/application';
+} from '@stetline/api';
+import { contract } from '@stetline/api';
+import type { CommentView, Dependencies, PullRequests, TargetSpec } from '@stetline/application';
 import {
   CommentNotFoundError,
   pullRequestOf,
   readSource,
   ReviewSession,
   TargetUnavailableError,
-} from '@kaiko/application';
-import { MainlineUnknownError } from '@kaiko/git';
-import type { DisplayedFile, DisplayedHunk } from '@kaiko/lineage';
-import type { GroupInput, Group as StoredGroup, UngroupedRun } from '@kaiko/review';
+} from '@stetline/application';
+import { MainlineUnknownError } from '@stetline/git';
+import type { DisplayedFile, DisplayedHunk } from '@stetline/lineage';
+import type { GroupInput, Group as StoredGroup, UngroupedRun } from '@stetline/review';
 import {
   groupOfKeys,
   groupProgress,
   InvalidRangeError,
   placeRows,
   RowOutOfRangeError,
-} from '@kaiko/review';
-import { EventPublisher, implement } from '@orpc/server';
+} from '@stetline/review';
 import { createHash } from 'node:crypto';
 
 import type { Watcher } from './working-tree-watcher';

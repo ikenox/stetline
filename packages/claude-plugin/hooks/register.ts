@@ -1,13 +1,13 @@
-import type { FeedbackRead } from '@kaiko/mcp';
+import type { FeedbackRead } from '@stetline/mcp';
 import type { Register } from 'claude-code';
 
 import { drawFeedback, parseFeedback } from './feedback-row.tsx';
 
-// The kaiko plugin's mod. The command is named after the plugin (`/kaiko`) and talks to the MCP
-// server of the same plugin, through its tools, and to the feedback feed one of them leads to.
+// The stetline plugin's mod. The command is named after the plugin (`/stetline`) and talks to the
+// MCP server of the same plugin, through its tools, and to the feedback feed one of them leads to.
 
-/** The key of Kaiko's MCP server in the plugin's .mcp.json. */
-const SERVER = 'kaiko';
+/** The key of Stetline's MCP server in the plugin's .mcp.json. */
+const SERVER = 'stetline';
 
 /** How long a read of the feed waits for feedback, and how long the request may take, at most. */
 const WAIT_SECONDS = 25;
@@ -22,7 +22,7 @@ const textOf = (result: { readonly content: readonly { readonly type: string }[]
   return '';
 };
 
-/** The feed's URL in a kaiko_feedback_feed result: null while nothing is open. */
+/** The feed's URL in a stetline_feedback_feed result: null while nothing is open. */
 const feedUrlOf = (structured: unknown): string | null => {
   const url =
     typeof structured === 'object' && structured !== null && 'url' in structured
@@ -31,7 +31,9 @@ const feedUrlOf = (structured: unknown): string | null => {
   if (typeof url === 'string' || url === null) {
     return url;
   }
-  throw new Error(`kaiko_feedback_feed answered what it should not: ${JSON.stringify(structured)}`);
+  throw new Error(
+    `stetline_feedback_feed answered what it should not: ${JSON.stringify(structured)}`,
+  );
 };
 
 /**
@@ -40,19 +42,19 @@ const feedUrlOf = (structured: unknown): string | null => {
  */
 const cursorKey = (session: string) => `cursor:${session}`;
 
-/** What `/kaiko` was asked to open, as kaiko_open takes it. */
+/** What `/stetline` was asked to open, as stetline_open takes it. */
 type OpenArgs = { readonly base?: string; readonly worktree?: string; readonly branch?: string };
 
 const OPTIONS = ['base', 'worktree', 'branch'] as const;
 
-/** The words of `/kaiko`'s arguments: split at spaces, except inside double or single quotes. */
+/** The words of `/stetline`'s arguments: split at spaces, except inside double or single quotes. */
 const words = (args: string): string[] =>
   [...args.matchAll(/"([^"]*)"|'([^']*)'|(\S+)/g)].map(
     (match) => match[1] ?? match[2] ?? match[3] ?? '',
   );
 
 /**
- * `/kaiko [--base <rev>] [--worktree <path> | --branch <name>]` (REQ-PLUGIN-OPEN), or why it
+ * `/stetline [--base <rev>] [--worktree <path> | --branch <name>]` (REQ-PLUGIN-OPEN), or why it
  * cannot be read.
  */
 const parseOpenArgs = (args: string): OpenArgs | string => {
@@ -79,9 +81,10 @@ const parseOpenArgs = (args: string): OpenArgs | string => {
 
 export const register: Register = (on) => {
   // The plugin has one status line, which two things write: the feedback loop, when a read fails
-  // (`Kaiko: <error>`, kept until the loop works again), and /kaiko, which says what it is
-  // waiting for until the Web UI opens. /kaiko's line comes first while it runs; once it is done
-  // the loop's line, as it is then, comes back, so /kaiko never clears an error the loop reported.
+  // (`Stetline: <error>`, kept until the loop works again), and /stetline, which says what it is
+  // waiting for until the Web UI opens. /stetline's line comes first while it runs; once it is done
+  // the loop's line, as it is then, comes back, so /stetline never clears an error the loop
+  // reported.
   let loopLine: string | undefined;
   let commandLine: string | undefined;
 
@@ -89,13 +92,13 @@ export const register: Register = (on) => {
     const started = await next(e);
     await $.command.register({
       name: $.plugin.name,
-      description: 'Open Kaiko to review the diff line by line',
+      description: 'Open Stetline to review the diff line by line',
     });
     // Why feedback does not arrive goes in the transcript (REQ-PLUGIN-ERROR), where it stays
     // without --debug, and on the status line until the loop works again. A failure that
     // repeats on every turn of the loop is written once.
     const fail = (error: string) => {
-      const line = `Kaiko: ${error}`;
+      const line = `Stetline: ${error}`;
       if (line !== loopLine) {
         $.ui.log(line);
       }
@@ -104,7 +107,7 @@ export const register: Register = (on) => {
     };
     const recover = () => {
       if (loopLine !== undefined) {
-        $.ui.log('Kaiko: receiving feedback again');
+        $.ui.log('Stetline: receiving feedback again');
         loopLine = undefined;
         $.ui.status(commandLine);
       }
@@ -135,14 +138,14 @@ export const register: Register = (on) => {
         const connected = await $.mcp.connect(SERVER);
         if (!connected.isConnected) {
           if (loopLine === undefined) {
-            $.ui.toast(`Kaiko is not connected: ${connected.message}`);
+            $.ui.toast(`Stetline is not connected: ${connected.message}`);
           }
           fail(`not connected: ${connected.message}`);
           return;
         }
-        const result = await $.mcp.call(connected.server, 'kaiko_feedback_feed', {});
+        const result = await $.mcp.call(connected.server, 'stetline_feedback_feed', {});
         if (result.isError === true) {
-          fail(`kaiko_feedback_feed failed: ${textOf(result)}`);
+          fail(`stetline_feedback_feed failed: ${textOf(result)}`);
           return;
         }
         const url = feedUrlOf(result.structuredContent);
@@ -165,7 +168,7 @@ export const register: Register = (on) => {
         if (!response.ok) {
           throw new Error(`the feedback feed answered ${response.status}: ${response.text}`);
         }
-        // The feed is Kaiko's own, and answers as its contract says.
+        // The feed is Stetline's own, and answers as its contract says.
         answer = JSON.parse(response.text);
       } catch (error) {
         feed = undefined;
@@ -221,7 +224,7 @@ export const register: Register = (on) => {
     },
   );
 
-  // /kaiko: opens the Web UI of a target against a base, by default the session's working tree
+  // /stetline: opens the Web UI of a target against a base, by default the session's working tree
   // (which follows a move to a worktree and /cd, unlike the MCP server's own directory), in the
   // desktop app's browser pane, or else in the default browser.
   on('command.run', async ($, e, next) => {
@@ -231,19 +234,19 @@ export const register: Register = (on) => {
     const asked = parseOpenArgs(e.args);
     if (typeof asked === 'string') {
       return {
-        text: `Kaiko did not open: ${asked}\nUsage: /kaiko [--base <rev>] [--worktree <path> | --branch <name>]`,
+        text: `Stetline did not open: ${asked}\nUsage: /stetline [--base <rev>] [--worktree <path> | --branch <name>]`,
       };
     }
-    // The status line says what /kaiko waits for: the stages below, one line each.
+    // The status line says what /stetline waits for: the stages below, one line each.
     const stage = (text: string) => {
-      commandLine = `Kaiko: ${text}`;
+      commandLine = `Stetline: ${text}`;
       $.ui.status(commandLine);
     };
     try {
       stage('connecting…');
       const connected = await $.mcp.connect(SERVER);
       if (!connected.isConnected) {
-        return { text: `Kaiko is not connected: ${connected.message}` };
+        return { text: `Stetline is not connected: ${connected.message}` };
       }
       const cwd = await $.session.cwd();
       // Starts the app server, if it is not up (in development, Vite and a rebuild of the Web UI
@@ -251,37 +254,37 @@ export const register: Register = (on) => {
       stage('starting the app server…');
       // The pane opens new tabs inside it, over the review: its URL has the Web UI open links in
       // the default browser (REQ-WEB-LINK).
-      const opened = await $.mcp.call(connected.server, 'kaiko_open', {
+      const opened = await $.mcp.call(connected.server, 'stetline_open', {
         cwd,
         ...asked,
         embedded: true,
       });
       if (opened.isError === true) {
-        return { text: `Kaiko did not open: ${textOf(opened)}` };
+        return { text: `Stetline did not open: ${textOf(opened)}` };
       }
       const url = textOf(opened);
       stage('opening the browser pane…');
       try {
         await $.tool.call({ tool: 'mcp__Claude_Browser__preview_start', url });
-        // Opening a page does not bring the pane into view; show it so the person sees Kaiko.
+        // Opening a page does not bring the pane into view; show it so the person sees Stetline.
         await $.tool
           .call({ tool: 'mcp__ccd_view__show_pane', pane: 'preview' })
           .catch(() => undefined);
-        return { text: `Opened Kaiko in the browser pane: ${url}` };
+        return { text: `Opened Stetline in the browser pane: ${url}` };
       } catch (error) {
         // Expected outside the desktop app, which alone has the browser pane: written to the
         // debug log only, in case the pane was there and failed.
-        $.ui.log(`Kaiko: no browser pane: ${String(error)}`, { to: 'debug' });
+        $.ui.log(`Stetline: no browser pane: ${String(error)}`, { to: 'debug' });
         stage('opening the default browser…');
-        const browsed = await $.mcp.call(connected.server, 'kaiko_open', {
+        const browsed = await $.mcp.call(connected.server, 'stetline_open', {
           cwd,
           ...asked,
           open_browser: true,
         });
         if (browsed.isError === true) {
-          return { text: `Kaiko did not open the browser: ${textOf(browsed)}` };
+          return { text: `Stetline did not open the browser: ${textOf(browsed)}` };
         }
-        return { text: `Opened Kaiko in the default browser: ${textOf(browsed)}` };
+        return { text: `Opened Stetline in the default browser: ${textOf(browsed)}` };
       }
     } finally {
       commandLine = undefined;

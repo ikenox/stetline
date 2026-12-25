@@ -1,6 +1,6 @@
 {
   "$schema": "https://json.schemastore.org/claude-code-settings.json",
-  "enabledPlugins": { "kaiko@kaiko": true },
+  "enabledPlugins": { "stetline@stetline": true },
   "permissions": {
     "allow": [
       "Bash(pnpm install)",
@@ -12,7 +12,7 @@
       "Bash(pnpm check:*)",
       "Bash(pnpm fix)",
       "Bash(pnpm fix:*)",
-      "Bash(pnpm --filter @kaiko/web build)",
+      "Bash(pnpm --filter @stetline/web build)",
       "Bash(pnpm exec vitest *)",
       "Bash(pnpm vitest *)",
       "Bash(node_modules/.bin/vitest *)",

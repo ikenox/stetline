@@ -1,4 +1,4 @@
-import type { EdgeDiff } from '@kaiko/lineage';
+import type { EdgeDiff } from '@stetline/lineage';
 
 /**
  * Caches diffs between two objects named by their full SHAs, which never change. Unknown diffs are

@@ -1,4 +1,4 @@
-import type { Clock, FeedbackSink } from '@kaiko/application';
+import type { Clock, FeedbackSink } from '@stetline/application';
 
 export class RecordingFeedback implements FeedbackSink {
   readonly sent: string[] = [];

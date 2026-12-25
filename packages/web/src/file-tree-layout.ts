@@ -1,9 +1,9 @@
 import type { Accessor } from 'solid-js';
 import { createSignal } from 'solid-js';
 
-const WIDTH_KEY = 'kaiko.files.width';
-const OPEN_KEY = 'kaiko.files.open';
-const VIEW_KEY = 'kaiko.sidebar.view';
+const WIDTH_KEY = 'stetline.files.width';
+const OPEN_KEY = 'stetline.files.open';
+const VIEW_KEY = 'stetline.sidebar.view';
 export const MIN_WIDTH = 160;
 export const MAX_WIDTH = 640;
 const DEFAULT_WIDTH = 280;

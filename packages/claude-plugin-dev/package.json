@@ -1,5 +1,5 @@
 {
-  "name": "@kaiko/claude-plugin-dev",
+  "name": "@stetline/claude-plugin-dev",
   "private": true,
   "type": "module",
   "scripts": {

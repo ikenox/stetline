@@ -1,5 +1,5 @@
 {
-  "name": "@kaiko/web",
+  "name": "@stetline/web",
   "private": true,
   "type": "module",
   "sideEffects": false,
@@ -13,10 +13,10 @@
     "solid-js": "1.9.14"
   },
   "devDependencies": {
-    "@kaiko/api": "workspace:*",
-    "@kaiko/git": "workspace:*",
-    "@kaiko/server": "workspace:*",
     "@orpc/client": "^1.17.0",
+    "@stetline/api": "workspace:*",
+    "@stetline/git": "workspace:*",
+    "@stetline/server": "workspace:*",
     "playwright": "^1.65.1",
     "vite": "catalog:",
     "vite-plugin-solid": "2.11.17"

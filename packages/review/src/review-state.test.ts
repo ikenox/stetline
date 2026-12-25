@@ -1,4 +1,4 @@
-import type { DisplayedFile, Row } from '@kaiko/lineage';
+import type { DisplayedFile, Row } from '@stetline/lineage';
 import { describe, expect, test } from 'vitest';
 
 import {

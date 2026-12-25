@@ -1,7 +1,7 @@
-import type { ApiClient } from '@kaiko/api';
 import type { InferClientErrorUnion, ORPCError, SafeResult } from '@orpc/client';
 import { createORPCClient, createSafeClient } from '@orpc/client';
 import { RPCLink } from '@orpc/client/fetch';
+import type { ApiClient } from '@stetline/api';
 
 /**
  * The app server's API, under the page's own URL (which carries the token). A call does not

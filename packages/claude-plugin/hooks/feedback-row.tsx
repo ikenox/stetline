@@ -15,8 +15,8 @@ export type FeedbackMessage = {
   readonly body: string;
 };
 
-/** The marker's line (REQ-APP-COMMENT-MARKER): `<!-- kaiko-feedback {...} -->`. */
-const MARKER = /^<!-- kaiko-feedback (\{.*\}) -->$/;
+/** The marker's line (REQ-APP-COMMENT-MARKER): `<!-- stetline-feedback {...} -->`. */
+const MARKER = /^<!-- stetline-feedback (\{.*\}) -->$/;
 
 type Lines = readonly [number, number] | null;
 
@@ -51,7 +51,7 @@ const markerOf = (line: string): Record<string, unknown> | undefined => {
 };
 
 /**
- * Reads a message that carries Kaiko's marker; undefined for any other text, which is then drawn
+ * Reads a message that carries Stetline's marker; undefined for any other text, which is then drawn
  * as it is. The line after the marker says, for the agent, what the message is and is not read;
  * neither is anything before the marker, such as the framing the engine put on the row.
  */
@@ -95,7 +95,7 @@ export function drawFeedback(
   e: RenderInputOf<'UserMessage', RenderSurface>,
   message: FeedbackMessage,
 ): RenderElement | undefined {
-  const title = `💬 ${message.kind === 'comment' ? 'Kaiko comment' : 'Kaiko reply'} · ${message.where}`;
+  const title = `💬 ${message.kind === 'comment' ? 'Stetline comment' : 'Stetline reply'} · ${message.where}`;
   if (e.surface === 'terminal') {
     if (e.props.isExpanded) {
       return undefined;

@@ -30,7 +30,7 @@ const startAndClose = (args: readonly string[], timeoutMs: number) =>
     });
   });
 
-// `kaiko mcp --dev` closes an app server and starts it again in the same process when its code
+// `stetline mcp --dev` closes an app server and starts it again in the same process when its code
 // changes (docs/architecture.md), so close() must leave nothing behind.
 describe('close()', () => {
   test('leaves nothing that keeps the process alive', async () => {

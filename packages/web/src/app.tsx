@@ -7,7 +7,7 @@ import type {
   PullRequest,
   Review,
   ReviewChange,
-} from '@kaiko/api';
+} from '@stetline/api';
 import type { Accessor } from 'solid-js';
 import {
   batch,
@@ -52,14 +52,14 @@ import { arrivals, createReadTracker, lastAgentReplyAt } from './unread';
  */
 export const titleOf = (review: Review | undefined): string => {
   if (review === undefined) {
-    return 'Kaiko';
+    return 'Stetline';
   }
   const { target } = review;
   const name =
     target.kind === 'branch' || target.branch !== null
       ? target.branch
       : `${target.worktree.split(/[\\/]/).findLast((part) => part !== '') ?? target.worktree} (detached HEAD)`;
-  return `${name} → ${review.base.name} · Kaiko`;
+  return `${name} → ${review.base.name} · Stetline`;
 };
 
 /**
@@ -263,7 +263,7 @@ const fileOfPart = (id: string): string => id.split(PART_SEPARATOR)[0] ?? id;
 
 /** How the diff is read while a grouping exists (REQ-WEB-GROUP-VIEW). */
 type View = 'groups' | 'files';
-const VIEW_KEY = 'kaiko.view';
+const VIEW_KEY = 'stetline.view';
 
 /** The view last chosen, kept across visits; by group unless the files were chosen. */
 const storedView = (): View => {
@@ -735,7 +735,7 @@ export const App = () => {
   };
 
   /**
-   * Opens a page outside Kaiko (REQ-WEB-LINK): in a new tab or, in a browser embedded in an app, in
+   * Opens a page outside Stetline (REQ-WEB-LINK): in a new tab or, in a browser embedded in an app, in
    * the user's default browser. The app server opens that one, as a page cannot open another
    * browser; a failure is shown, as following the link did nothing.
    */

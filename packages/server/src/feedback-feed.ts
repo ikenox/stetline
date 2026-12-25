@@ -8,7 +8,7 @@ const MAX_WAIT = 55;
  * Answers a read of the feedback feed: `GET <feed>?after=<cursor>&wait=<s>` answers
  * `{ feedback: [{ text, cursor }], cursor }` as soon as there is feedback in `log` after the
  * cursor, or with none after the wait or once `signal` aborts. The contract is the
- * `kaiko_feedback_feed` tool's (packages/mcp).
+ * `stetline_feedback_feed` tool's (packages/mcp).
  *
  * Each read ends with the feedback it answers instead of streaming it, so that a reader gets each
  * piece at once even through an HTTP client that hands over a body only when it has ended.

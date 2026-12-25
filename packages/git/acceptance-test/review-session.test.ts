@@ -1,8 +1,8 @@
-import type { Dependencies, PullRequest, TargetSpec } from '@kaiko/application';
-import { CommentNotFoundError, pullRequestOf, ReviewSession } from '@kaiko/application';
-import { GitRepository } from '@kaiko/git';
-import type { EdgeDiff } from '@kaiko/lineage';
-import { SqliteReviewStore } from '@kaiko/sqlite';
+import type { Dependencies, PullRequest, TargetSpec } from '@stetline/application';
+import { CommentNotFoundError, pullRequestOf, ReviewSession } from '@stetline/application';
+import { GitRepository } from '@stetline/git';
+import type { EdgeDiff } from '@stetline/lineage';
+import { SqliteReviewStore } from '@stetline/sqlite';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 
 import { ManualClock, RecordingFeedback } from '../test-support/fakes';
@@ -738,7 +738,7 @@ describe('comments', () => {
     const id = await comment(session, 'Why rename these?');
     const message = env.deps.feedback.sent[0] ?? '';
     expect(message.split('\n').slice(1)).toEqual([
-      `In \`a.ts\` at lines 2-3 (Kaiko comment ${id}):`,
+      `In \`a.ts\` at lines 2-3 (Stetline comment ${id}):`,
       '```diff',
       '-a2',
       '-a3',
@@ -756,7 +756,7 @@ describe('comments', () => {
       const session = await open(spec);
       const id = await comment(session, 'Why rename these?');
       expect(env.deps.feedback.sent.at(-1)?.split('\n')[1]).toBe(
-        `In \`a.ts\` at lines 2-3 (Kaiko comment ${id}), in the working tree ${root} on branch feature:`,
+        `In \`a.ts\` at lines 2-3 (Stetline comment ${id}), in the working tree ${root} on branch feature:`,
       );
     }
   });
@@ -768,16 +768,16 @@ describe('comments', () => {
     const session = await open({ ...commits(head, head), home: root });
     const id = await comment(session, 'Why rename these?');
     expect(env.deps.feedback.sent[0]?.split('\n')[1]).toBe(
-      `In \`a.ts\` at lines 2-3 (Kaiko comment ${id}), on branch ${branch} at ${head.slice(0, 12)}:`,
+      `In \`a.ts\` at lines 2-3 (Stetline comment ${id}), on branch ${branch} at ${head.slice(0, 12)}:`,
     );
     await session.reply(id, 'user', 'Keep them.');
     expect(env.deps.feedback.sent[1]?.split('\n')[1]).toBe(
-      `Reply to Kaiko comment ${id} in \`a.ts\` at lines 2-3, on branch ${branch} at ${head.slice(0, 12)}:`,
+      `Reply to Stetline comment ${id} in \`a.ts\` at lines 2-3, on branch ${branch} at ${head.slice(0, 12)}:`,
     );
     const elsewhere = await open(commits(head, head));
     const other = await comment(elsewhere, 'And here?');
     expect(env.deps.feedback.sent.at(-1)?.split('\n')[1]).toBe(
-      `In \`a.ts\` at lines 2-3 (Kaiko comment ${other}), on branch ${branch} at ${head.slice(0, 12)} of the repository ${root}:`,
+      `In \`a.ts\` at lines 2-3 (Stetline comment ${other}), on branch ${branch} at ${head.slice(0, 12)} of the repository ${root}:`,
     );
   });
 
@@ -787,7 +787,7 @@ describe('comments', () => {
     await session.reply(id, 'user', 'Keep A3 renamed.');
     const parts = (message: string | undefined) => {
       const [first = '', , ...rest] = (message ?? '').split('\n');
-      const json = /^<!-- kaiko-feedback (.*) -->$/.exec(first)?.[1] ?? 'null';
+      const json = /^<!-- stetline-feedback (.*) -->$/.exec(first)?.[1] ?? 'null';
       return { marker: JSON.parse(json), after: rest.join('\n') };
     };
     const sent = parts(env.deps.feedback.sent[0]);
@@ -821,7 +821,7 @@ describe('comments', () => {
       { author: 'user', body: 'Keep A3 renamed.' },
     ]);
     expect(env.deps.feedback.sent).toHaveLength(2);
-    expect(env.deps.feedback.sent[1]).toContain(`Reply to Kaiko comment ${id} `);
+    expect(env.deps.feedback.sent[1]).toContain(`Reply to Stetline comment ${id} `);
     expect(env.deps.feedback.sent[1]).toContain('> Why rename these?');
     expect(env.deps.feedback.sent[1]).toContain('Keep A3 renamed.');
     expect((await open()).comments[0]?.replies).toHaveLength(2);
@@ -1013,13 +1013,13 @@ describe('reset and retention', () => {
     const session = await open(UNCOMMITTED);
     await reviewAll(session);
     await session.addComment(0, 0, 0, 'old');
-    const refs = () => env.repo.git('for-each-ref', 'refs/kaiko/');
+    const refs = () => env.repo.git('for-each-ref', 'refs/stetline/');
     expect(refs()).not.toBe('');
     env.deps.clock.advanceDays(91);
     env.repo.write({ 'a.ts': replace(lines('a', 10), 1, 'B2') });
     const later = await open(UNCOMMITTED);
     expect(later.comments).toEqual([]);
-    expect(env.repo.git('for-each-ref', 'refs/kaiko/').split('\n')).toHaveLength(1);
+    expect(env.repo.git('for-each-ref', 'refs/stetline/').split('\n')).toHaveLength(1);
     env.repo.write({ 'a.ts': replace(lines('a', 10), 1, 'A2') });
     await later.refresh();
     expect(isReviewedAt(later, 'a.ts', 'add', 'A2')).toBe(false);
@@ -1067,7 +1067,7 @@ describe('snapshots of the working tree', () => {
   };
   const refCount = () =>
     env.repo
-      .git('for-each-ref', 'refs/kaiko/')
+      .git('for-each-ref', 'refs/stetline/')
       .split('\n')
       .filter((line) => line !== '').length;
 
@@ -1218,7 +1218,7 @@ describe('groups of changes', () => {
     await session.requestGrouping();
     expect(session.groupingAwaited).toBe(true);
     expect(env.deps.feedback.sent.at(-1)).toMatch(
-      /^The reviewer asks you to group the changes under review in Kaiko.* with kaiko_group\.$/,
+      /^The reviewer asks you to group the changes under review in Stetline.* with stetline_group\.$/,
     );
     // Awaited through a refresh and a grouping that is refused, until one is taken; and only on
     // the branch it was asked for.
@@ -1233,7 +1233,9 @@ describe('groups of changes', () => {
     expect(session.groupingAwaited).toBe(false);
     await session.requestGrouping();
     const [ask, ...rest] = env.deps.feedback.sent.at(-1)?.split('\n') ?? [];
-    expect(ask).toMatch(/^The reviewer asks you to post the grouping .* again with kaiko_group\.$/);
+    expect(ask).toMatch(
+      /^The reviewer asks you to post the grouping .* again with stetline_group\.$/,
+    );
     expect(rest).toEqual(['These changed lines are in no group now:', '- a.ts:12']);
   });
 });

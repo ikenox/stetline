@@ -47,7 +47,7 @@ A state of the working tree has no identifier in git, and git records no history
   2. The snapshot observed just before S on the same HEAD (if any). "Just before" is decided by the order of observations this tool recorded.
      - When the same state is observed again later (A, B, A), it has the same ID, so it stays one vertex. Its parent is decided by what came just before it **when it was first observed**. Taking the one just before a later observation as the parent would make A and B each other's parent, and the tracking graph would have a cycle. What came just before the first observation is a state observed earlier than it, so there is no cycle.
 - **No duplicates**: When the contents are the same as the previous snapshot, the ID is the same, so no new vertex is made.
-- **Retention**: A snapshot's tree object is kept reachable by the ref `refs/kaiko/snapshots/<ID>`, so that git gc does not remove it. After the retention period (REQ-APP-RETENTION), the ref is deleted. The user's branches and tags are not touched.
+- **Retention**: A snapshot's tree object is kept reachable by the ref `refs/stetline/snapshots/<ID>`, so that git gc does not remove it. After the retention period (REQ-APP-RETENTION), the ref is deleted. The user's branches and tags are not touched.
 
 ## Observed-to-commit edges
 

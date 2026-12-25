@@ -1,4 +1,4 @@
-import type { Hunk, Row } from '@kaiko/api';
+import type { Hunk, Row } from '@stetline/api';
 import { describe, expect, test } from 'vitest';
 
 import type { CharRange } from './inline-diff';

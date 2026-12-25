@@ -1,9 +1,9 @@
-import type { ApiClient } from '@kaiko/api';
-import { GitFixture, lines } from '@kaiko/git/test-support';
-import { startAppServer } from '@kaiko/server';
-import type { AppServer } from '@kaiko/server';
 import { createORPCClient } from '@orpc/client';
 import { RPCLink } from '@orpc/client/fetch';
+import type { ApiClient } from '@stetline/api';
+import { GitFixture, lines } from '@stetline/git/test-support';
+import { startAppServer } from '@stetline/server';
+import type { AppServer } from '@stetline/server';
 import { statSync, utimesSync } from 'node:fs';
 import { request } from 'node:http';
 import { createServer } from 'node:net';

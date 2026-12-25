@@ -1,6 +1,6 @@
-import type { Ancestry, Commit, SnapshotRecord, SnapshotRef } from '@kaiko/lineage';
-import type { EdgeDiff, ReviewKey } from '@kaiko/lineage';
-import type { Comment, Grouping, Reply, ReplyAuthor } from '@kaiko/review';
+import type { Ancestry, Commit, SnapshotRecord, SnapshotRef } from '@stetline/lineage';
+import type { EdgeDiff, ReviewKey } from '@stetline/lineage';
+import type { Comment, Grouping, Reply, ReplyAuthor } from '@stetline/review';
 
 export type CommandResult = {
   readonly exitCode: number;

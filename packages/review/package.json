@@ -1,5 +1,5 @@
 {
-  "name": "@kaiko/review",
+  "name": "@stetline/review",
   "private": true,
   "type": "module",
   "sideEffects": false,
@@ -7,6 +7,6 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
-    "@kaiko/lineage": "workspace:*"
+    "@stetline/lineage": "workspace:*"
   }
 }

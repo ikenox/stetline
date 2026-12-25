@@ -352,8 +352,8 @@ export const contract = {
   },
   browser: {
     /**
-     * Opens a page outside Kaiko in the user's default browser, whatever browser shows the Web UI
-     * (REQ-SERVER-OPEN-LINK). Only `http:` and `https:` URLs.
+     * Opens a page outside Stetline in the user's default browser, whatever browser shows the Web
+     * UI (REQ-SERVER-OPEN-LINK). Only `http:` and `https:` URLs.
      */
     open: oc.input(z.object({ url: z.url({ protocol: /^https?$/ }) })),
   },

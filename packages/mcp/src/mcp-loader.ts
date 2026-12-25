@@ -9,7 +9,7 @@ export type McpCode = {
 };
 
 /**
- * How the MCP server gets the code it loads: imported once, or, for developing Kaiko, loaded
+ * How the MCP server gets the code it loads: imported once, or, for developing Stetline, loaded
  * through Vite and loaded again when it changes (docs/architecture.md).
  */
 export type McpLoader = {
@@ -31,14 +31,14 @@ export const importingLoader = (): McpLoader => ({
 export type ReloadingLoaderOptions = {
   /** The module to load: by default, loaded.ts. */
   readonly entry?: string;
-  /** The directory whose files are watched: by default, the root of Kaiko's source. */
+  /** The directory whose files are watched: by default, the root of Stetline's source. */
   readonly root?: string;
 };
 
 /**
  * The code, loaded through a Vite module runner from its source, and loaded again when a file of
  * it changes. Packages from node_modules are imported as usual and not loaded again;
- * Kaiko's own packages, linked into the workspace, are.
+ * Stetline's own packages, linked into the workspace, are.
  */
 export const reloadingLoader = async (options: ReloadingLoaderOptions = {}): Promise<McpLoader> => {
   const entry = options.entry ?? fileURLToPath(new URL('loaded.ts', import.meta.url));

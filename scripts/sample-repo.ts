@@ -1,9 +1,9 @@
-// Makes a git repository to try Kaiko by hand (`pnpm sample`): a branch with many kinds of
+// Makes a git repository to try Stetline by hand (`pnpm sample`): a branch with many kinds of
 // changes against its mainline, committed and not. The repository is kept; the script prints where.
-import { ReviewSession } from '@kaiko/application';
-import { GitRepository } from '@kaiko/git';
-import { GitFixture, lines, nodeRunner } from '@kaiko/git/test-support';
-import { SqliteReviewStore } from '@kaiko/sqlite';
+import { ReviewSession } from '@stetline/application';
+import { GitRepository } from '@stetline/git';
+import { GitFixture, lines, nodeRunner } from '@stetline/git/test-support';
+import { SqliteReviewStore } from '@stetline/sqlite';
 import { chmodSync, mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -127,7 +127,7 @@ const base = repo.commit('base', {
   'docs/overview.md': [
     '# Overview',
     '',
-    'Kaiko is a tool for reviewing the changes of an agent line by line.',
+    'Stetline is a tool for reviewing the changes of an agent line by line.',
     '',
     'Click a changed line to mark it reviewed.',
   ],
@@ -182,7 +182,7 @@ repo.commit('code: server, Makefile, Python, docs and generated code', {
   'docs/overview.md': [
     '# Overview',
     '',
-    'Kaiko is a tool for reviewing the changes an agent wrote, line by line.',
+    'Stetline is a tool for reviewing the changes an agent wrote, line by line.',
     '',
     'Click a changed line to mark that line reviewed. Click it again to undo.',
     '',
@@ -210,10 +210,10 @@ repo.write({
 });
 
 // Comments, written as the app server writes them, into the repository's own database (in
-// `.git/kaiko`), so that the Web UI opens with threads to look at: replies of both sides, an unread
-// reply of the agent's, a resolved thread, a thread on several lines, and an outdated one.
+// `.git/stetline`), so that the Web UI opens with threads to look at: replies of both sides, an
+// unread reply of the agent's, a resolved thread, a thread on several lines, and an outdated one.
 const local = new GitRepository(nodeRunner, repo.dir);
-const store = SqliteReviewStore.open(join(await local.dataDirectory(), 'kaiko.db'));
+const store = SqliteReviewStore.open(join(await local.dataDirectory(), 'stetline.db'));
 // A moment apart each, so that the replies keep their order.
 let time = Date.now();
 const deps = {
@@ -286,7 +286,7 @@ store.close();
 repo.write({ 'src/util.ts': [...lines('util line ', 20), 'util line added, then rewritten'] });
 
 process.stdout.write(`${repo.dir}
-A repository to try Kaiko on: branch "feature" against the mainline origin/main, with
+A repository to try Stetline on: branch "feature" against the mainline origin/main, with
 - files: edits, an added, a removed, a moved and a moved-and-changed file, a binary change, a
   removed binary, a mode change, an added executable, an empty file, a symbolic link, a large
   file, a generated file, and a file that loses its last newline;
@@ -299,6 +299,6 @@ A repository to try Kaiko on: branch "feature" against the mainline origin/main,
 
 Open it:
   cd ${repo.dir} && ${join(import.meta.dirname, '..', 'node_modules/.bin/tsx')} ${join(import.meta.dirname, '..', 'packages/cli/src/cli.ts')} --dev
-or ask Claude to call kaiko_open with cwd ${repo.dir}.
+or ask Claude to call stetline_open with cwd ${repo.dir}.
 Remove it with rm -rf when done.
 `);

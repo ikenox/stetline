@@ -1,12 +1,12 @@
-import type { DisplayedFile } from '@kaiko/lineage';
-import type { Comment, CommentLocation, Reply, ReplyAuthor } from '@kaiko/review';
-import { createComment, isUnread, lastAgentReplyAt, locateComment } from '@kaiko/review';
-import { formatComment, formatReply } from '@kaiko/review';
-import type { Elsewhere } from '@kaiko/review';
-import type { Progress, Reviewed } from '@kaiko/review';
-import type { GroupInput, Grouping, UngroupedRun } from '@kaiko/review';
-import { formatGroupRequest, resolveGrouping, ungroupedRuns } from '@kaiko/review';
-import { checkableKeys, markRows, fileProgress, setKeys } from '@kaiko/review';
+import type { DisplayedFile } from '@stetline/lineage';
+import type { Comment, CommentLocation, Reply, ReplyAuthor } from '@stetline/review';
+import { createComment, isUnread, lastAgentReplyAt, locateComment } from '@stetline/review';
+import { formatComment, formatReply } from '@stetline/review';
+import type { Elsewhere } from '@stetline/review';
+import type { Progress, Reviewed } from '@stetline/review';
+import type { GroupInput, Grouping, UngroupedRun } from '@stetline/review';
+import { formatGroupRequest, resolveGrouping, ungroupedRuns } from '@stetline/review';
+import { checkableKeys, markRows, fileProgress, setKeys } from '@stetline/review';
 
 import type { DiffCache } from './diff-cache';
 import type { Clock, FeedbackSink, LocalRepository, ReviewStore } from './ports';

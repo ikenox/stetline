@@ -47,13 +47,13 @@ importers:
 
   .:
     devDependencies:
-      '@kaiko/application':
+      '@stetline/application':
         specifier: workspace:*
         version: link:packages/application
-      '@kaiko/git':
+      '@stetline/git':
         specifier: workspace:*
         version: link:packages/git
-      '@kaiko/sqlite':
+      '@stetline/sqlite':
         specifier: workspace:*
         version: link:packages/sqlite
       '@types/node':
@@ -98,19 +98,19 @@ importers:
 
   packages/application:
     dependencies:
-      '@kaiko/lineage':
+      '@stetline/lineage':
         specifier: workspace:*
         version: link:../lineage
-      '@kaiko/review':
+      '@stetline/review':
         specifier: workspace:*
         version: link:../review
 
   packages/claude-plugin:
     devDependencies:
-      '@kaiko/cli':
+      '@stetline/cli':
         specifier: workspace:*
         version: link:../cli
-      '@kaiko/mcp':
+      '@stetline/mcp':
         specifier: workspace:*
         version: link:../mcp
       tsx:
@@ -128,38 +128,38 @@ importers:
         specifier: 'catalog:'
         version: 4.6.7
     devDependencies:
-      '@kaiko/api':
-        specifier: workspace:*
-        version: link:../api
-      '@kaiko/git':
-        specifier: workspace:*
-        version: link:../git
-      '@kaiko/mcp':
-        specifier: workspace:*
-        version: link:../mcp
-      '@kaiko/server':
-        specifier: workspace:*
-        version: link:../server
       '@orpc/client':
         specifier: ^1.17.0
         version: 1.17.0
+      '@stetline/api':
+        specifier: workspace:*
+        version: link:../api
+      '@stetline/git':
+        specifier: workspace:*
+        version: link:../git
+      '@stetline/mcp':
+        specifier: workspace:*
+        version: link:../mcp
+      '@stetline/server':
+        specifier: workspace:*
+        version: link:../server
 
   packages/git:
     dependencies:
-      '@kaiko/application':
+      '@stetline/application':
         specifier: workspace:*
         version: link:../application
-      '@kaiko/lineage':
+      '@stetline/lineage':
         specifier: workspace:*
         version: link:../lineage
     devDependencies:
-      '@kaiko/sqlite':
+      '@stetline/sqlite':
         specifier: workspace:*
         version: link:../sqlite
 
   packages/github:
     dependencies:
-      '@kaiko/application':
+      '@stetline/application':
         specifier: workspace:*
         version: link:../application
       zod:
@@ -170,61 +170,61 @@ importers:
 
   packages/mcp:
     dependencies:
-      '@kaiko/git':
-        specifier: workspace:*
-        version: link:../git
-      '@kaiko/server':
-        specifier: workspace:*
-        version: link:../server
       '@modelcontextprotocol/sdk':
         specifier: 'catalog:'
         version: 1.32.2(zod@4.6.7)
+      '@stetline/git':
+        specifier: workspace:*
+        version: link:../git
+      '@stetline/server':
+        specifier: workspace:*
+        version: link:../server
       zod:
         specifier: 'catalog:'
         version: 4.6.7
     devDependencies:
-      '@kaiko/api':
-        specifier: workspace:*
-        version: link:../api
       '@orpc/client':
         specifier: ^1.17.0
         version: 1.17.0
+      '@stetline/api':
+        specifier: workspace:*
+        version: link:../api
       vite:
         specifier: 'catalog:'
         version: 8.3.8(@types/node@26.6.12)(esbuild@0.28.2)(tsx@4.23.15)
 
   packages/review:
     dependencies:
-      '@kaiko/lineage':
+      '@stetline/lineage':
         specifier: workspace:*
         version: link:../lineage
 
   packages/server:
     dependencies:
-      '@kaiko/api':
-        specifier: workspace:*
-        version: link:../api
-      '@kaiko/application':
-        specifier: workspace:*
-        version: link:../application
-      '@kaiko/git':
-        specifier: workspace:*
-        version: link:../git
-      '@kaiko/github':
-        specifier: workspace:*
-        version: link:../github
-      '@kaiko/lineage':
-        specifier: workspace:*
-        version: link:../lineage
-      '@kaiko/review':
-        specifier: workspace:*
-        version: link:../review
-      '@kaiko/sqlite':
-        specifier: workspace:*
-        version: link:../sqlite
       '@orpc/server':
         specifier: ^1.17.0
         version: 1.17.0
+      '@stetline/api':
+        specifier: workspace:*
+        version: link:../api
+      '@stetline/application':
+        specifier: workspace:*
+        version: link:../application
+      '@stetline/git':
+        specifier: workspace:*
+        version: link:../git
+      '@stetline/github':
+        specifier: workspace:*
+        version: link:../github
+      '@stetline/lineage':
+        specifier: workspace:*
+        version: link:../lineage
+      '@stetline/review':
+        specifier: workspace:*
+        version: link:../review
+      '@stetline/sqlite':
+        specifier: workspace:*
+        version: link:../sqlite
       srvx:
         specifier: 'catalog:'
         version: 1.0.8
@@ -238,13 +238,13 @@ importers:
 
   packages/sqlite:
     dependencies:
-      '@kaiko/application':
+      '@stetline/application':
         specifier: workspace:*
         version: link:../application
-      '@kaiko/lineage':
+      '@stetline/lineage':
         specifier: workspace:*
         version: link:../lineage
-      '@kaiko/review':
+      '@stetline/review':
         specifier: workspace:*
         version: link:../review
 
@@ -263,18 +263,18 @@ importers:
         specifier: 1.9.14
         version: 1.9.14
     devDependencies:
-      '@kaiko/api':
-        specifier: workspace:*
-        version: link:../api
-      '@kaiko/git':
-        specifier: workspace:*
-        version: link:../git
-      '@kaiko/server':
-        specifier: workspace:*
-        version: link:../server
       '@orpc/client':
         specifier: ^1.17.0
         version: 1.17.0
+      '@stetline/api':
+        specifier: workspace:*
+        version: link:../api
+      '@stetline/git':
+        specifier: workspace:*
+        version: link:../git
+      '@stetline/server':
+        specifier: workspace:*
+        version: link:../server
       playwright:
         specifier: ^1.65.1
         version: 1.65.1

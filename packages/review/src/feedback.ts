@@ -75,7 +75,7 @@ const marker = (kind: 'comment' | 'reply', comment: Comment, summary: string): s
   const json = JSON.stringify({ kind, id: comment.id, path, newLines, oldLines, summary })
     .replaceAll('<', '\\u003c')
     .replaceAll('>', '\\u003e');
-  return `<!-- kaiko-feedback ${json} -->`;
+  return `<!-- stetline-feedback ${json} -->`;
 };
 
 /**
@@ -87,7 +87,7 @@ const marker = (kind: 'comment' | 'reply', comment: Comment, summary: string): s
 export const formatComment = (comment: Comment, place?: Elsewhere): string =>
   [
     marker('comment', comment, firstLine(comment.body)),
-    `In ${where(comment)} (Kaiko comment ${comment.id})${elsewhereOf(place)}:`,
+    `In ${where(comment)} (Stetline comment ${comment.id})${elsewhereOf(place)}:`,
     '```diff',
     comment.origin.excerpt.map((line) => `${MARKERS[line.kind]}${line.text}`).join('\n'),
     '```',
@@ -102,7 +102,7 @@ export const formatComment = (comment: Comment, place?: Elsewhere): string =>
 export const formatReply = (comment: Comment, reply: Reply, place?: Elsewhere): string =>
   [
     marker('reply', comment, firstLine(reply.body)),
-    `Reply to Kaiko comment ${comment.id} in ${where(comment)}${elsewhereOf(place)}:`,
+    `Reply to Stetline comment ${comment.id} in ${where(comment)}${elsewhereOf(place)}:`,
     comment.body
       .split('\n')
       .map((line) => `> ${line}`)
@@ -123,8 +123,8 @@ export const formatGroupRequest = (
 ): string => {
   const ask =
     grouping === null
-      ? `The reviewer asks you to group the changes under review in Kaiko${elsewhereOf(place)} with kaiko_group.`
-      : `The reviewer asks you to post the grouping of the changes under review in Kaiko${elsewhereOf(place)} again with kaiko_group.`;
+      ? `The reviewer asks you to group the changes under review in Stetline${elsewhereOf(place)} with stetline_group.`
+      : `The reviewer asks you to post the grouping of the changes under review in Stetline${elsewhereOf(place)} again with stetline_group.`;
   if (grouping === null || ungrouped.length === 0) {
     return ask;
   }

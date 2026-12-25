@@ -1,5 +1,5 @@
-import { GitRepository } from '@kaiko/git';
-import { GitFixture, nodeRunner } from '@kaiko/git/test-support';
+import { GitRepository } from '@stetline/git';
+import { GitFixture, nodeRunner } from '@stetline/git/test-support';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
@@ -139,7 +139,7 @@ describe('gatherChanges', () => {
   });
 
   test('a call that makes a change again is told at most once per quiet time, not in a busy loop', async () => {
-    // What would happen if Kaiko's own writes were seen (watchWorkingTree leaves them out).
+    // What would happen if Stetline's own writes were seen (watchWorkingTree leaves them out).
     const calls: number[] = [];
     const gatherer = gatherChanges(async () => {
       calls.push(Date.now());
@@ -303,15 +303,15 @@ describe('watchWorkingTree', () => {
     expect(watched.calls()).toBe(1);
   }, 20_000);
 
-  test("does not tell Kaiko's own writes to the git directory, so a look at a change makes no other", async () => {
-    // What looking at a change does: a snapshot through Kaiko's own index, kept by a ref of its
+  test("does not tell Stetline's own writes to the git directory, so a look at a change makes no other", async () => {
+    // What looking at a change does: a snapshot through Stetline's own index, kept by a ref of its
     // own, and its data next to the refs.
     const look = async () => {
       const tree = await local.snapshot();
       await local.retain({ head: await local.head(), tree });
       const data = await local.dataDirectory();
       mkdirSync(data, { recursive: true });
-      writeFileSync(join(data, 'kaiko.db'), String(Date.now()));
+      writeFileSync(join(data, 'stetline.db'), String(Date.now()));
     };
     const watched = await watchCounting(repo.dir, look);
     repo.write({ 'b.ts': ['b'] });
@@ -461,7 +461,7 @@ describe('watchWorkingTree', () => {
       expect(watched.log).toHaveBeenCalledTimes(1);
     }, 20_000);
 
-    test("does not tell Kaiko's own writes, so a look at a change makes no other", async () => {
+    test("does not tell Stetline's own writes, so a look at a change makes no other", async () => {
       const counted = new GitRepository(nodeRunner, repo.dir);
       let calls = 0;
       const watcher = watchWorkingTree(

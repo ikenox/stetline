@@ -7,10 +7,10 @@ import type {
   CommitLookup,
   Mainline,
   RefLookup,
-} from '@kaiko/application';
-import { parseUnifiedDiff } from '@kaiko/lineage';
-import type { Ancestry, Commit, SnapshotRef } from '@kaiko/lineage';
-import type { EdgeDiff } from '@kaiko/lineage';
+} from '@stetline/application';
+import { parseUnifiedDiff } from '@stetline/lineage';
+import type { Ancestry, Commit, SnapshotRef } from '@stetline/lineage';
+import type { EdgeDiff } from '@stetline/lineage';
 
 export class GitCommandError extends Error {
   override readonly name = 'GitCommandError';
@@ -22,8 +22,8 @@ export class MainlineUnknownError extends Error {
 }
 
 /**
- * Options every git that Kaiko starts takes, so that what a repository holds or configures cannot
- * have git run a program: no hooks, no file system monitor, and no bare repository found by
+ * Options every git that Stetline starts takes, so that what a repository holds or configures
+ * cannot have git run a program: no hooks, no file system monitor, and no bare repository found by
  * looking up from the working directory, which a committed directory shaped like one would be (a
  * bare repository named by `GIT_DIR` or `--git-dir` is still used).
  */
@@ -36,7 +36,7 @@ export const GIT_SAFETY_OPTIONS = [
   'core.hooksPath=/dev/null',
 ] as const;
 
-/** The command line that runs git with `args`, with the options every git Kaiko starts takes. */
+/** The command line that runs git with `args`, with the options every git Stetline starts takes. */
 export const gitCommand = (args: readonly string[]): readonly string[] => [
   'git',
   ...GIT_SAFETY_OPTIONS,
@@ -64,14 +64,26 @@ export const DIFF_ARGS = [
 ] as const;
 
 /**
+ * The name that what Stetline keeps in a repository goes by: its data directory, its index, its
+ * refs (`refs/<name>/`) and its section of the git configuration.
+ */
+export const REPOSITORY_NAMESPACE = 'stetline';
+
+const INDEX_NAME = `${REPOSITORY_NAMESPACE}-index`;
+const MAINLINE_CONFIG = `${REPOSITORY_NAMESPACE}.mainline`;
+
+/**
  * How long a snapshot waits, in milliseconds between attempts, while another process holds the
- * lock of Kaiko's index. A lock still held after that is reported, as it may be left behind.
+ * lock of Stetline's index. A lock still held after that is reported, as it may be left behind.
  */
 const INDEX_LOCK_RETRY_DELAYS = [50, 100, 200, 400, 800] as const;
 
-const isIndexLocked = (stderr: string): boolean => /kaiko-index\.lock'?: File exists/.test(stderr);
+const isIndexLocked = (stderr: string): boolean =>
+  [`${INDEX_NAME}.lock: File exists`, `${INDEX_NAME}.lock': File exists`].some((message) =>
+    stderr.includes(message),
+  );
 
-const SNAPSHOT_REF_PREFIX = 'refs/kaiko/snapshots';
+const SNAPSHOT_REF_PREFIX = `refs/${REPOSITORY_NAMESPACE}/snapshots`;
 
 /** The ref that keeps a snapshot reachable. */
 export const snapshotRef = (snapshot: SnapshotRef): string =>
@@ -189,10 +201,10 @@ export class GitRepository implements LocalRepository {
     throw new GitCommandError(`git check-ignore failed: ${result.stderr.trim()}`);
   }
 
-  /** The directory for Kaiko's data, shared by every working tree of the repository. */
+  /** The directory for Stetline's data, shared by every working tree of the repository. */
   async dataDirectory(): Promise<string> {
     const common = await this.#git(['rev-parse', '--path-format=absolute', '--git-common-dir']);
-    return `${common.trim()}/kaiko`;
+    return `${common.trim()}/${REPOSITORY_NAMESPACE}`;
   }
 
   async head(): Promise<string> {
@@ -200,11 +212,11 @@ export class GitRepository implements LocalRepository {
   }
 
   /**
-   * The mainline is `kaiko.mainline` from the git configuration, or else the remote's default
+   * The mainline is `stetline.mainline` from the git configuration, or else the remote's default
    * branch `refs/remotes/origin/HEAD`.
    */
   async mainline(): Promise<Mainline> {
-    const configured = await this.#run(['config', '--get', 'kaiko.mainline']);
+    const configured = await this.#run(['config', '--get', MAINLINE_CONFIG]);
     let ref = configured.exitCode === 0 ? configured.stdout.trim() : '';
     if (ref === '') {
       const remoteHead = await this.#run(['symbolic-ref', '--quiet', 'refs/remotes/origin/HEAD']);
@@ -212,14 +224,14 @@ export class GitRepository implements LocalRepository {
     }
     if (ref === '') {
       throw new MainlineUnknownError(
-        'The mainline is unknown. Run `git remote set-head origin --auto`, or set it with `git config kaiko.mainline <ref>`.',
+        `The mainline is unknown. Run \`git remote set-head origin --auto\`, or set it with \`git config ${MAINLINE_CONFIG} <ref>\`.`,
       );
     }
     const commit = await this.commit(ref);
     if (commit.kind !== 'commit') {
       throw new MainlineUnknownError(
         commit.kind === 'ambiguous'
-          ? `The mainline ${ref} matches several refs. Name it in full in \`git config kaiko.mainline\`, e.g. refs/heads/${ref} or refs/remotes/${ref}.`
+          ? `The mainline ${ref} matches several refs. Name it in full in \`git config ${MAINLINE_CONFIG}\`, e.g. refs/heads/${ref} or refs/remotes/${ref}.`
           : `The mainline ${ref} is not a commit.`,
       );
     }
@@ -404,15 +416,13 @@ export class GitRepository implements LocalRepository {
     return (await this.#gitWaitingForIndex(['write-tree'], options)).trim();
   }
 
-  /** Where Kaiko's own index is used from: the root, with `GIT_INDEX_FILE` set to it. */
+  /** Where Stetline's own index is used from: the root, with `GIT_INDEX_FILE` set to it. */
   async #snapshotIndex(): Promise<{
     readonly cwd: string;
     readonly env: Readonly<Record<string, string>>;
   }> {
     this.#indexPath ??= this.#once(async () =>
-      (
-        await this.#git(['rev-parse', '--path-format=absolute', '--git-path', 'kaiko-index'])
-      ).trim(),
+      (await this.#git(['rev-parse', '--path-format=absolute', '--git-path', INDEX_NAME])).trim(),
     );
     const [cwd, indexPath] = await Promise.all([this.root(), this.#indexPath()]);
     return { cwd, env: { GIT_INDEX_FILE: indexPath } };
@@ -420,7 +430,7 @@ export class GitRepository implements LocalRepository {
 
   /**
    * Whether a snapshot taken now would differ from the snapshot `tree`, found without writing any
-   * object: Kaiko's own index is set to `tree` (if another snapshot left it elsewhere), its file
+   * object: Stetline's own index is set to `tree` (if another snapshot left it elsewhere), its file
    * stats refreshed, and asked what `git add --all` would change.
    */
   snapshotDiffers(tree: string): Promise<boolean> {

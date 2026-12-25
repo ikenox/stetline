@@ -1,4 +1,4 @@
-import type { Group, Grouping } from '@kaiko/api';
+import type { Group, Grouping } from '@stetline/api';
 import { describe, expect, test } from 'vitest';
 
 import { groupedEntries, ownRuns, placeKey, rowGroups } from './grouping';

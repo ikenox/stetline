@@ -1,5 +1,5 @@
 {
-  "name": "@kaiko/sqlite",
+  "name": "@stetline/sqlite",
   "private": true,
   "type": "module",
   "sideEffects": false,
@@ -7,8 +7,8 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
-    "@kaiko/application": "workspace:*",
-    "@kaiko/lineage": "workspace:*",
-    "@kaiko/review": "workspace:*"
+    "@stetline/application": "workspace:*",
+    "@stetline/lineage": "workspace:*",
+    "@stetline/review": "workspace:*"
   }
 }

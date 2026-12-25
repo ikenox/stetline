@@ -1,4 +1,4 @@
-import type { Source } from '@kaiko/api';
+import type { Source } from '@stetline/api';
 import type { BundledLanguage } from 'shiki/langs';
 
 /** A highlighted piece of a line, with its color in the light and in the dark color scheme. */
