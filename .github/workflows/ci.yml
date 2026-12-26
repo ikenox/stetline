@@ -28,4 +28,5 @@ jobs:
         with:
           node-version: ${{ steps.oldest-node.outputs.version }}
           package-manager-cache: false
-      - run: node scripts/smoke-packages.ts
+      - name: Smoke test the packages on the oldest Node.js
+        run: node scripts/smoke-test-packages.ts

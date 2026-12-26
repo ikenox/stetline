@@ -52,7 +52,7 @@ The actions of others that the workflows use are pinned to a commit, not to a ta
 
 `engines` in `packages/cli/package.json` names the oldest Node.js the packages support, and both published packages take it from there. `node:sqlite` sets it: 24.15.0 is the first version of Node.js 24 that has it without a warning that it is experimental.
 
-The tests run on the Node.js of `devEngines`, so on every pull request and on main, CI also starts the built packages on that oldest version (`scripts/smoke-packages.ts`). When you change `engines`, change the version in `README.md` and `README.ja.md`, and the build target in `scripts/build-packages.ts`, to match.
+The tests run on the Node.js of `devEngines`, so on every pull request and on main, CI also runs a smoke test that starts the built packages on that oldest version (`scripts/smoke-test-packages.ts`). When you change `engines`, change the version in `README.md` and `README.ja.md`, and the build target in `scripts/build-packages.ts`, to match.
 
 ## Checking what was staged
 

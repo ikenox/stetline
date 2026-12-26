@@ -1,11 +1,12 @@
-// Starts the CLI of each package in dist/packages on the oldest Node.js the packages say they
-// support (`engines` in packages/cli/package.json), with a real repository: fails if it does not
-// serve the Web UI, or if it warns, e.g. of a feature of Node.js that is still experimental there.
-// The tests run on the Node.js of devEngines, so they do not tell when `engines` is wrong.
+// Smoke test of the built packages: starts the CLI of each package in dist/packages on the oldest
+// Node.js the packages say they support (`engines` in packages/cli/package.json), with a real
+// repository. It fails if the CLI does not serve the Web UI, or if it warns, e.g. of a feature of
+// Node.js that is still experimental there. The other tests run on the Node.js of devEngines, so
+// they do not tell when `engines` is wrong.
 //
 // Run it with that oldest version; it needs no dependencies:
 //
-//   pnpm build:packages && node scripts/smoke-packages.ts
+//   pnpm build:packages && node scripts/smoke-test-packages.ts
 
 import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
@@ -18,7 +19,7 @@ const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const START_TIMEOUT_MS = 30_000;
 
 /** Starts `cli` in `repo`, and throws unless it serves the Web UI and says nothing on stderr. */
-const smoke = async (cli: string, repo: string): Promise<void> => {
+const smokeTest = async (cli: string, repo: string): Promise<void> => {
   const child = spawn(process.execPath, [cli, '--no-open'], {
     cwd: repo,
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -59,7 +60,7 @@ if (engines.node !== `>=${process.versions.node}`) {
   throw new Error(`run this with the oldest of ${engines.node}, not ${process.versions.node}`);
 }
 
-const repo = mkdtempSync(join(tmpdir(), 'stetline-smoke-'));
+const repo = mkdtempSync(join(tmpdir(), 'stetline-smoke-test-'));
 try {
   const git = (...args: readonly string[]) => execFileSync('git', args, { cwd: repo });
   git('init', '--quiet', '--initial-branch=main');
@@ -68,7 +69,7 @@ try {
   git('-c', 'user.name=smoke', '-c', 'user.email=smoke@example.com', 'commit', '-qm', 'base');
   writeFileSync(join(repo, 'a.txt'), 'b\n');
   for (const folder of ['cli', 'claude-plugin']) {
-    await smoke(join(ROOT, 'dist/packages', folder, 'dist/cli.js'), repo);
+    await smokeTest(join(ROOT, 'dist/packages', folder, 'dist/cli.js'), repo);
     process.stdout.write(`${folder}: starts on Node.js ${process.versions.node}\n`);
   }
 } finally {
