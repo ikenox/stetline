@@ -1,4 +1,10 @@
-# <img src="packages/web/src/icon.svg" alt="" width="32" height="32"> Stetline
+<div align="center">
+
+<img src="packages/web/src/icon.svg" alt="" width="96" height="96">
+
+# Stetline
+
+diff を手元で1行ずつレビューするためのアプリです。
 
 [![CI](https://github.com/ikenox/stetline/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/ikenox/stetline/actions/workflows/ci.yml?query=branch%3Amain)
 [![npm](https://img.shields.io/npm/v/stetline)](https://www.npmjs.com/package/stetline)
@@ -7,7 +13,9 @@
 
 [English](README.md) | 日本語
 
-Stetline は、diff を手元で1行ずつレビューするためのアプリです。読んだ行をレビュー済みにしていき、気になった行にはコメントを付けられます。コメントは Claude Code などのコーディングエージェントに直接届き、エージェントからそのコメントに返信が来ます。変更が大きいときは、エージェントにグループ分けしてもらうこともできます。
+</div>
+
+読んだ行をレビュー済みにしていき、気になった行にはコメントを付けられます。コメントは Claude Code などのコーディングエージェントに直接届き、エージェントからそのコメントに返信が来ます。変更が大きいときは、エージェントにグループ分けしてもらうこともできます。
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/review-dark.png">
