@@ -904,6 +904,7 @@ export const App = () => {
       return;
     }
     const { review: next, changes } = result.data;
+    const marked = new Set<string>();
     batch(() => {
       for (const change of changes) {
         const summary = next.files.find((file) => file.version === change.version);
@@ -911,13 +912,7 @@ export const App = () => {
           continue;
         }
         const key = fileKey(summary);
-        // A mark changes the file's state, which undoes opening or closing it by hand: a file
-        // reviewed again collapses even if it was opened by hand before.
-        for (const id of Object.keys(chosen)) {
-          if (fileOfPart(id) === key) {
-            setChosen(id, undefined);
-          }
-        }
+        marked.add(key);
         if (diffs[key]?.version !== change.version) {
           continue;
         }
@@ -927,6 +922,16 @@ export const App = () => {
       }
     });
     await show(next);
+    // A mark changes the file's state, which undoes opening or closing it by hand: a file reviewed
+    // again collapses even if it was opened by hand before. Only once the new state is shown: by
+    // the old one, a file opened by hand would collapse for a moment when a line is cleared.
+    batch(() => {
+      for (const id of Object.keys(chosen)) {
+        if (marked.has(fileOfPart(id))) {
+          setChosen(id, undefined);
+        }
+      }
+    });
   };
 
   /** The version of each file whose rows were asked for and have not come yet. */

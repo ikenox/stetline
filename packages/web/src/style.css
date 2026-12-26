@@ -1847,7 +1847,39 @@ tr.fold button:hover {
   background: var(--accent-tint);
   color: var(--fg);
 }
-/* Such a line opened in place: shown faded, and toggled only under its own group. */
+/* Reviewed hunks next to each other, folded to one line that stays above them once opened
+   (REQ-WEB-HUNK-COLLAPSE); as a hunk's header, with the triangle of a file's. */
+tr.reviewed-hunks td {
+  padding: 0;
+  background: var(--subtle);
+}
+tr.reviewed-hunks button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 4px 12px 4px 8px;
+  border: none;
+  background: none;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 24px;
+  text-align: left;
+}
+tr.reviewed-hunks button:hover {
+  background: var(--accent-tint);
+  color: var(--fg);
+}
+tr.reviewed-hunks button > svg {
+  width: 10px;
+  height: 10px;
+  fill: currentColor;
+  transition: transform 0.1s;
+}
+tr.reviewed-hunks button[aria-expanded='true'] > svg {
+  transform: rotate(90deg);
+}
+/* Another group's line opened in place: shown faded, and toggled only under its own group. */
 tr.foreign {
   opacity: 0.55;
   cursor: default;

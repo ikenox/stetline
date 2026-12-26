@@ -1,5 +1,15 @@
 import type { Comment, FileDiff, FileSummary, Hunk, Note, Row } from '@stetline/api';
-import { createMemo, createResource, createSignal, For, Show, untrack } from 'solid-js';
+import {
+  createComputed,
+  createEffect,
+  createMemo,
+  createResource,
+  createSignal,
+  For,
+  on,
+  Show,
+  untrack,
+} from 'solid-js';
 import type { Accessor } from 'solid-js';
 
 import { api } from './api';
@@ -11,7 +21,9 @@ import type { Highlighted, SourceRequest, Token } from './highlight';
 import { inlineChanges, piecesToShow } from './inline-diff';
 import type { CharRange } from './inline-diff';
 import { NoteView } from './note';
-import { Composer, flashingThread, Thread, Unresolved } from './thread';
+import { reviewedRuns, sameRuns } from './reviewed-hunks';
+import type { ReviewedRun } from './reviewed-hunks';
+import { Composer, flashingThread, jumpingTo, Thread, Unresolved } from './thread';
 import type { ThreadActions, Writing } from './thread';
 import { tokenizeInWorker } from './tokenize-in-worker';
 
@@ -81,6 +93,8 @@ type Line =
   | { readonly kind: 'row'; readonly row: number }
   /** Rows `first ..= last`, changed lines of another group or of none, folded to one line. */
   | { readonly kind: 'fold'; readonly first: number; readonly last: number }
+  /** Above a run of reviewed hunks: opens and closes them, which are left out while closed. */
+  | { readonly kind: 'reviewed'; readonly run: ReviewedRun; readonly open: boolean }
   | { readonly kind: 'thread'; readonly comment: Comment }
   | { readonly kind: 'draft' }
   | { readonly kind: 'note'; readonly note: Note };
@@ -101,6 +115,8 @@ const linesOf = (
   draftLast: number | undefined,
   section: Section | undefined,
   isOpened: (fold: string) => boolean,
+  runs: readonly ReviewedRun[],
+  isRunOpen: (run: ReviewedRun) => boolean,
 ): Map<string, Line> => {
   const lines = new Map<string, Line>();
   const rowKey = (row: number): string => {
@@ -110,6 +126,7 @@ const linesOf = (
     // position, so that no row is left out.
     return lines.has(`r${key}`) ? `r#${version}:${row}` : `r${key}`;
   };
+  const runOfHunk = new Map(runs.flatMap((run) => run.map(({ hunk }) => [hunk, run] as const)));
   const end = (hunk: FileDiff['hunks'][number]) => hunk.firstRow + hunk.rowCount;
   /**
    * Whether a row is a changed line of another group, or of none, in a section. An untrackable line
@@ -128,6 +145,16 @@ const linesOf = (
         own = diff.rows[row]?.kind !== 'context' && section.owns(row);
       }
       if (!own) {
+        return;
+      }
+    }
+    const run = runOfHunk.get(hunkIndex);
+    if (run !== undefined) {
+      const open = isRunOpen(run);
+      if (run[0]?.hunk === hunkIndex) {
+        lines.set(`v${run[0].id}`, { kind: 'reviewed', run, open });
+      }
+      if (!open) {
         return;
       }
     }
@@ -398,6 +425,13 @@ window.addEventListener('keydown', followShift);
 window.addEventListener('keyup', followShift);
 window.addEventListener('blur', () => setShiftHeld(false));
 
+/** The mark of a control that opens and closes: points right while closed, and turns down. */
+const Triangle = () => (
+  <svg viewBox="0 0 10 10" aria-hidden="true">
+    <path d="M3 1.5 7.5 5 3 8.5Z" />
+  </svg>
+);
+
 const wholeHunk = (hunk: Hunk): RowRange => ({
   first: hunk.firstRow,
   last: hunk.firstRow + hunk.rowCount - 1,
@@ -412,6 +446,14 @@ export const DiffView = (props: Props) => {
   const notesStartingAt = (row: number) => props.notes.filter((note) => note.firstRow === row);
   const outdated = () => props.comments.filter((comment) => comment.location.kind === 'outdated');
   const unresolved = () => props.comments.filter((comment) => !comment.resolved).length;
+  /** The unresolved threads on the hunks of a run, hidden with them while it is closed. */
+  const unresolvedIn = (run: ReviewedRun) =>
+    props.comments.filter(
+      ({ location, resolved }) =>
+        !resolved &&
+        location.kind === 'current' &&
+        run.some(({ hunk }) => hunk === hunkOf(location.lastRow)),
+    ).length;
   const actions: ThreadActions = {
     onReply: (id, body, pending) => props.onReply(id, body, pending),
     onSend: (id, at) => props.onSend(id, at),
@@ -424,6 +466,87 @@ export const DiffView = (props: Props) => {
   /** The folds of others' lines opened by hand, by their keys (REQ-WEB-GROUP). */
   const [opened, setOpened] = createSignal<ReadonlySet<string>>(new Set());
   const open = (fold: string) => setOpened((before) => new Set([...before, fold]));
+  /** Whether a changed row is one of the section's own, or any in the whole file. */
+  const isOwn = (row: number): boolean => props.section?.owns(row) ?? true;
+  /** Whether all the lines that can be reviewed here are: the file's, or the section's own. */
+  const done = () => {
+    const { reviewed, total } = props.section?.progress ?? props.file.progress;
+    return total > 0 && reviewed === total;
+  };
+  /** Whether every changed row that `done` counts is marked, which shows a moment before it. */
+  const allMarked = (diff: FileDiff): boolean =>
+    diff.rows.every(
+      (row, index) =>
+        row.kind === 'context' || !row.trackable || !isOwn(index) || props.isReviewed(index),
+    );
+  /**
+   * The runs of reviewed hunks to fold (REQ-WEB-HUNK-COLLAPSE): none once everything is reviewed,
+   * when the header of the file folds it all. Until that is known, a click that reviews the last
+   * hunk leaves the folds as they are, so that the file collapses from how it was seen.
+   */
+  const folding = createMemo(
+    (before: { readonly diff: FileDiff | undefined; readonly runs: readonly ReviewedRun[] }) => {
+      const { diff } = props;
+      if (diff === undefined || done()) {
+        return { diff, runs: [] };
+      }
+      return before.diff === diff && allMarked(diff)
+        ? before
+        : {
+            diff,
+            runs: reviewedRuns(diff, props.isReviewed, props.section?.owns, props.draft?.rows),
+          };
+    },
+    { diff: undefined, runs: [] },
+  );
+  const runs = createMemo(() => folding().runs, [], { equals: sameRuns });
+  /** The reviewed hunks opened by hand, by their IDs. */
+  const [openHunks, setOpenHunks] = createSignal<ReadonlySet<string>>(new Set());
+  /** A run is closed again when a hunk just reviewed joins it. */
+  const isRunOpen = (run: ReviewedRun): boolean => run.every(({ id }) => openHunks().has(id));
+  const setRunOpen = (run: ReviewedRun, open: boolean) =>
+    setOpenHunks((before) => {
+      const after = new Set(before);
+      for (const { id } of run) {
+        if (open) {
+          after.add(id);
+        } else {
+          after.delete(id);
+        }
+      }
+      return after;
+    });
+  // A hunk is opened by hand only for as long as it stays reviewed. Those of a file opened once all
+  // of it was reviewed are open, and those of a collapsed one are not, however they were before:
+  // when some of it is unreviewed again, by a click or an edit, what was seen stays in view, and
+  // what was not stays folded.
+  createComputed(() => {
+    const { diff } = props;
+    if (diff === undefined) {
+      return;
+    }
+    const now = reviewedRuns(diff, props.isReviewed, props.section?.owns, undefined).flatMap(
+      (run) => run.map(({ id }) => id),
+    );
+    setOpenHunks((before) => {
+      const after = done() ? (props.collapsed ? [] : now) : now.filter((id) => before.has(id));
+      return after.length === before.size && after.every((id) => before.has(id))
+        ? before
+        : new Set(after);
+    });
+  });
+  // A thread jumped to is opened with its hunk (REQ-WEB-COMMENT-JUMP).
+  createEffect(() => {
+    const location = props.comments.find((comment) => comment.id === jumpingTo())?.location;
+    if (location?.kind !== 'current') {
+      return;
+    }
+    const hunk = hunkOf(location.lastRow);
+    const run = runs().find((candidate) => candidate.some((it) => it.hunk === hunk));
+    if (run !== undefined) {
+      setRunOpen(run, true);
+    }
+  });
   const lines = createMemo(() =>
     props.diff === undefined || props.version === undefined
       ? new Map<string, Line>()
@@ -435,9 +558,65 @@ export const DiffView = (props: Props) => {
           props.draft?.rows?.last,
           props.section,
           (fold) => opened().has(fold),
+          runs(),
+          isRunOpen,
         ),
   );
   const keys = createMemo(() => [...lines().keys()]);
+  let header: HTMLHeadingElement | undefined;
+  let body: HTMLTableSectionElement | undefined;
+  /** Where the lines come into view: below the file's header at its place at the top. */
+  const linesTop = (): number =>
+    header === undefined
+      ? 0
+      : Number.parseFloat(getComputedStyle(header).top) + header.offsetHeight;
+  /** The hunk at the top of the view before the lines change, when it is read from inside. */
+  let readHunk: number | undefined;
+  // Runs before the page is changed, unlike an effect.
+  createComputed(
+    on(lines, (_now, before) => {
+      readHunk = undefined;
+      if (before === undefined || body === undefined || !body.isConnected) {
+        return;
+      }
+      const top = linesTop();
+      const { top: bodyTop, bottom } = body.getBoundingClientRect();
+      if (bodyTop >= top || bottom <= top) {
+        return;
+      }
+      const shown = [...before.values()];
+      for (const [index, element] of [...body.children].entries()) {
+        const line = shown[index];
+        if (line?.kind === 'hunk') {
+          readHunk = line.hunk;
+        } else if (line?.kind === 'reviewed') {
+          readHunk = undefined;
+        }
+        if (element.getBoundingClientRect().bottom > top) {
+          return;
+        }
+      }
+    }),
+  );
+  // A hunk folded while read from inside leaves its fold at the top of the view, with what comes
+  // next below it, rather than the view somewhere further on.
+  createEffect(
+    on(lines, (now) => {
+      const read = readHunk;
+      const index = [...now.values()].findIndex(
+        (line) =>
+          line.kind === 'reviewed' && !line.open && line.run.some(({ hunk }) => hunk === read),
+      );
+      const fold = body?.children[index];
+      if (read === undefined || fold === undefined || props.collapsed) {
+        return;
+      }
+      const place = () => window.scrollBy({ top: fold.getBoundingClientRect().top - linesTop() });
+      // Again on the next frame, once the browser's scroll anchoring has settled.
+      place();
+      requestAnimationFrame(place);
+    }),
+  );
   /**
    * What a fold holds, e.g. `3 lines in “Core”`: by the group of its first line, and of the
    * others when they are in other groups.
@@ -451,8 +630,6 @@ export const DiffView = (props: Props) => {
     const lines = `${count} ${count === 1 ? 'line' : 'lines'}`;
     return `${lines} ${[...places].join(', ')}`;
   };
-  /** Whether a changed row is one of the section's own, or any in the whole file. */
-  const isOwn = (row: number): boolean => props.section?.owns(row) ?? true;
   /** The hunk header or the row under the pointer, by index. */
   const [hovered, setHovered] = createSignal<{ readonly hunk: number; readonly row?: number }>();
   /**
@@ -666,7 +843,7 @@ export const DiffView = (props: Props) => {
 
   return (
     <section class="diff">
-      <h2 class="file-header">
+      <h2 class="file-header" ref={(element) => (header = element)}>
         <button
           type="button"
           class="collapse"
@@ -674,10 +851,7 @@ export const DiffView = (props: Props) => {
           aria-expanded={!props.collapsed}
           onClick={() => props.onCollapsedChange(!props.collapsed)}
         >
-          {/* Points right while collapsed, and turns down when open. */}
-          <svg viewBox="0 0 10 10" aria-hidden="true">
-            <path d="M3 1.5 7.5 5 3 8.5Z" />
-          </svg>
+          <Triangle />
         </button>
         <Progress
           progress={props.section?.progress ?? props.file.progress}
@@ -728,7 +902,7 @@ export const DiffView = (props: Props) => {
               style={{ '--line-digits': lineDigits() }}
               onMouseLeave={() => setHovered(undefined)}
             >
-              <tbody>
+              <tbody ref={(element) => (body = element)}>
                 <For each={keys()}>
                   {(key) => {
                     const line = () => lines().get(key);
@@ -785,6 +959,29 @@ export const DiffView = (props: Props) => {
                                 <td colSpan={4}>
                                   <button type="button" onClick={() => open(key)}>
                                     {foldLabel(fold().first, fold().last)}
+                                  </button>
+                                </td>
+                              </tr>
+                            )}
+                          </Show>
+                        );
+                      case 'reviewed':
+                        return (
+                          <Show when={((it) => (it?.kind === 'reviewed' ? it : undefined))(line())}>
+                            {(fold) => (
+                              <tr class="reviewed-hunks">
+                                <td colSpan={4}>
+                                  <button
+                                    type="button"
+                                    aria-expanded={fold().open}
+                                    onClick={() => setRunOpen(fold().run, !fold().open)}
+                                  >
+                                    <Triangle />
+                                    {fold().run.length} reviewed{' '}
+                                    {fold().run.length === 1 ? 'hunk' : 'hunks'}
+                                    <Unresolved
+                                      count={fold().open ? 0 : unresolvedIn(fold().run)}
+                                    />
                                   </button>
                                 </td>
                               </tr>
