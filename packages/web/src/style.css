@@ -408,8 +408,9 @@ button {
 .toolbar .pull-request.closed {
   color: var(--deletions);
 }
-/* What the diff shown has on top of the pull request, as icons after its number. It stands out from
-   the rest of the line, so that the diff is not taken for the pull request's. */
+/* What the diff shown has on top of the pull request, and what it lacks of it, as icons after its
+   number. It stands out from the rest of the line, so that the diff is not taken for the pull
+   request's. */
 .toolbar .on-top {
   display: inline-flex;
   flex-shrink: 0;

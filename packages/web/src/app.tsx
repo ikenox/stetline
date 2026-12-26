@@ -74,8 +74,8 @@ const opensLinksOutside =
   new URLSearchParams(window.location.search).get('links') === 'default-browser';
 
 /**
- * What the pull request is looked up by (REQ-WEB-PULL-REQUEST): the target's branch and the base.
- * One found for others is not shown.
+ * What the pull request is of (REQ-WEB-PULL-REQUEST): the target's branch and the base. One looked
+ * up for another is not shown.
  */
 export const pullRequestKey = (review: Review | undefined): string | undefined => {
   if (review === undefined) {
@@ -85,6 +85,16 @@ export const pullRequestKey = (review: Review | undefined): string | undefined =
   const where = target.kind === 'worktree' ? target.worktree : target.ref;
   return JSON.stringify([target.kind, where, target.branch, review.base.name]);
 };
+
+/**
+ * When to look the pull request up: again when it is of another branch or base, and when the
+ * target's commits or whether they are pushed change, as its commits then may have too
+ * (REQ-WEB-UNPULLED).
+ */
+const pullRequestLookupKey = (review: Review | undefined): string | undefined =>
+  review === undefined
+    ? undefined
+    : JSON.stringify([pullRequestKey(review), review.target.commit, review.target.unpushed]);
 
 /**
  * The icon of each state of a pull request (REQ-WEB-PULL-REQUEST), drawn as GitHub draws it (its
@@ -163,6 +173,20 @@ const OnTop = (props: { readonly target: Review['target'] }) => {
   );
 };
 
+/** GitHub's Octicon (MIT) of an arrow down, for commits to pull. */
+const ARROW_DOWN =
+  'M13.03 8.22a.75.75 0 0 1 0 1.06l-4.25 4.25a.75.75 0 0 1-1.06 0L3.47 9.28a.751.751 0 0 1 .018-1.042.751.751 0 0 1 1.042-.018l2.97 2.97V3.75a.75.75 0 0 1 1.5 0v7.44l2.97-2.97a.75.75 0 0 1 1.06 0Z';
+const UNPULLED = 'In the pull request but not shown here: commits this branch does not have';
+
+/** Marks after the pull request that it has commits the diff shown lacks (REQ-WEB-UNPULLED). */
+const Unpulled = () => (
+  <span class="on-top" role="img" aria-label={UNPULLED} data-tooltip={UNPULLED}>
+    <svg viewBox="0 0 16 16" aria-hidden="true">
+      <path d={ARROW_DOWN} />
+    </svg>
+  </span>
+);
+
 const Place = (props: {
   readonly review: Review;
   readonly pullRequest: PullRequest | null;
@@ -212,6 +236,9 @@ const Place = (props: {
           <>
             <PullRequestLink pullRequest={pullRequest()} onOpen={props.onOpenLink} />
             <OnTop target={props.review.target} />
+            <Show when={pullRequest().unpulled}>
+              <Unpulled />
+            </Show>
           </>
         )}
       </Show>
@@ -1064,20 +1091,21 @@ export const App = () => {
   });
   // Looked up apart from the review, which is shown without waiting for it (REQ-WEB-PULL-REQUEST).
   const [pullRequestLookup, { refetch: lookUpPullRequest }] = createResource<
-    { readonly key: string; readonly found: PullRequest | null },
+    { readonly of: string | undefined; readonly found: PullRequest | null },
     string
   >(
-    () => pullRequestKey(review()),
-    async (key, { value }) => {
+    () => pullRequestLookupKey(review()),
+    async (_key, { value }) => {
+      const of = pullRequestKey(review());
       pullRequestRepeater.started();
       const { error, data } = await api.review.pullRequest();
       pullRequestRepeater.ended();
       // One that cannot be looked up again (e.g. offline for a while) stays as it was found.
       return error === null
-        ? { key, found: data }
-        : value?.key === key
+        ? { of, found: data }
+        : value !== undefined && value.of === of
           ? value
-          : { key, found: null };
+          : { of, found: null };
     },
   );
   const pullRequestRepeater = createRepeater({
@@ -1094,7 +1122,7 @@ export const App = () => {
     const { state } = pullRequestLookup;
     const lookup =
       state === 'ready' || state === 'refreshing' ? pullRequestLookup.latest : undefined;
-    return lookup?.key === pullRequestKey(review()) ? (lookup?.found ?? null) : null;
+    return lookup?.of === pullRequestKey(review()) ? (lookup?.found ?? null) : null;
   };
   const sendAll = () => void run(() => api.comments.send({}));
   /** The unresolved threads the agent replied to since they were read (REQ-WEB-COMMENT-UNREAD). */

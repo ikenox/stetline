@@ -8,7 +8,7 @@ export const OPEN = {
   config: {
     title: 'Open Stetline',
     description:
-      'Returns the URL of the Stetline Web UI, where the user reviews a diff line by line and writes comments: the changes of a target against a base. The target is a working tree with its uncommitted changes (by default the one that contains cwd), or a branch up to its tip. With open_browser, also opens it in the default browser.',
+      'Returns the URL of the Stetline Web UI, where the user reviews a diff line by line and writes comments: the changes of a target against a base. The target is a working tree with its uncommitted changes (by default the one that contains cwd), or a branch up to its tip. Or a pull request gives both the target and the base. With open_browser, also opens it in the default browser.',
     inputSchema: {
       cwd: z
         .string()
@@ -33,6 +33,20 @@ export const OPEN = {
         .optional()
         .describe(
           'What to diff against: a branch, tag or commit, named as git names revisions. Defaults to the mainline.',
+        ),
+      from_pr: z
+        .number()
+        .int()
+        .positive()
+        .optional()
+        .describe(
+          'The number of a pull request of cwd’s repository on GitHub, to take the target and the base from: its branch as it is locally, in the working tree where it is checked out, uncommitted changes included, or else up to the tip of the local branch; against its base. Not with worktree, branch or base.',
+        ),
+      remote: z
+        .boolean()
+        .optional()
+        .describe(
+          'With from_pr: review the pull request’s branch as it is on the remote, as last fetched, instead of locally.',
         ),
       open_browser: z.boolean().optional().describe('Also open the URL in the default browser.'),
       embedded: z

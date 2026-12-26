@@ -42,6 +42,8 @@ export type TargetPlace =
       readonly worktree: string;
       /** The branch checked out in the working tree, or null when HEAD is detached. */
       readonly branch: string | null;
+      /** The commit of HEAD. */
+      readonly commit: string;
       /**
        * Whether the snapshot displayed differs from HEAD: there are uncommitted changes, untracked
        * files included.
@@ -262,7 +264,7 @@ export const loadTarget = async (
       recordSnapshot(deps, worktree, { tree, head }, now),
     ]);
     const uncommitted = knownDiff(changed, `${head}..${tree}`).length > 0;
-    place = { kind: 'worktree', worktree, branch, uncommitted, unpushed };
+    place = { kind: 'worktree', worktree, branch, commit: head, uncommitted, unpushed };
     target = { kind: 'working-tree', snapshot };
     label = `the changes of the working tree against ${base.name}, including uncommitted changes`;
   } else {

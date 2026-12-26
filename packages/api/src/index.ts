@@ -10,6 +10,8 @@ export type Target =
       readonly worktree: string;
       /** The branch checked out in the working tree, or null when HEAD is detached. */
       readonly branch: string | null;
+      /** The commit of HEAD. */
+      readonly commit: string;
       /** Whether the working tree has uncommitted changes, untracked files included. */
       readonly uncommitted: boolean;
       /** Whether HEAD has commits not pushed to its branch on the remote. */
@@ -151,6 +153,8 @@ export type PullRequest = {
   readonly title: string;
   readonly url: string;
   readonly state: 'open' | 'closed' | 'merged';
+  /** Whether it has commits the target does not have. */
+  readonly unpulled: boolean;
 };
 
 /** Reviewed and total trackable changed lines. */

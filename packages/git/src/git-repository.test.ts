@@ -127,6 +127,54 @@ describe('GitRepository', () => {
     expect(await git.remoteBranch('refs/tags/v1')).toBeNull();
   });
 
+  test('localBranches gives the branches by their name on the remote, with their working trees', async () => {
+    const one = repo.commit('one', { 'a.ts': ['a'] });
+    repo.git('remote', 'add', 'origin', 'https://example.com/origin.git');
+    repo.git('update-ref', 'refs/remotes/origin/topic', one);
+    expect(await git.localBranches('topic')).toEqual([]);
+    // By its own name without an upstream on a remote; by its upstream's with one.
+    repo.git('branch', '--quiet', 'topic', one);
+    repo.git('branch', '--quiet', 'topic-not', one);
+    repo.git('branch', '--quiet', '--track', 'renamed', 'origin/topic');
+    repo.git('branch', '--quiet', '--track', 'on-local', 'topic');
+    expect(await git.localBranches('renamed')).toEqual([]);
+    expect(await git.localBranches('on-local')).toEqual([
+      { ref: 'refs/heads/on-local', worktrees: [] },
+    ]);
+    const linked = `${repo.dir}-linked tree`;
+    try {
+      repo.git('worktree', 'add', '--quiet', linked, 'renamed');
+      const root = repo.git('-C', linked, 'rev-parse', '--show-toplevel');
+      expect(await git.localBranches('topic')).toEqual([
+        { ref: 'refs/heads/renamed', worktrees: [root] },
+        { ref: 'refs/heads/topic', worktrees: [] },
+      ]);
+      expect(await git.localBranches('main')).toEqual([
+        { ref: 'refs/heads/main', worktrees: [await git.root()] },
+      ]);
+    } finally {
+      rmSync(linked, { recursive: true, force: true });
+    }
+    // A working tree whose directory is gone has nothing checked out.
+    expect(await git.localBranches('topic')).toEqual([
+      { ref: 'refs/heads/renamed', worktrees: [] },
+      { ref: 'refs/heads/topic', worktrees: [] },
+    ]);
+  });
+
+  test('trackingBranches gives the remote-tracking branches of a name on every remote', async () => {
+    const one = repo.commit('one', { 'a.ts': ['a'] });
+    repo.git('update-ref', 'refs/remotes/unknown/topic', one);
+    expect(await git.trackingBranches('topic')).toEqual([]);
+    repo.git('remote', 'add', 'origin', 'https://example.com/origin.git');
+    repo.git('remote', 'add', 'fork', 'https://example.com/fork.git');
+    repo.git('update-ref', 'refs/remotes/fork/topic/sub', one);
+    expect(await git.trackingBranches('topic')).toEqual([]);
+    repo.git('update-ref', 'refs/remotes/origin/topic', one);
+    expect(await git.trackingBranches('topic')).toEqual(['refs/remotes/origin/topic']);
+    expect(await git.trackingBranches('topic/sub')).toEqual(['refs/remotes/fork/topic/sub']);
+  });
+
   test('unpushed compares with the upstream on its remote, or else with the branches of the same name', async () => {
     const one = repo.commit('one', { 'a.ts': ['a'] });
     const two = repo.commit('two', { 'a.ts': ['b'] });

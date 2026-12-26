@@ -51,6 +51,7 @@ describe('review API', () => {
       kind: 'worktree',
       worktree: repo.git('rev-parse', '--show-toplevel'),
       branch: 'feature',
+      commit: repo.git('rev-parse', 'HEAD'),
       uncommitted: false,
       unpushed: false,
     });
@@ -263,7 +264,7 @@ describe('review API', () => {
     server = await startAppServer({
       openBrowser: () => undefined,
       cwd: repo.dir,
-      pullRequests: { find: () => found() },
+      pullRequests: { find: () => found(), branches: () => Promise.reject(new Error('not used')) },
     });
     repo.git('remote', 'add', 'origin', 'https://example.com/origin.git');
     api = createORPCClient(new RPCLink({ url: `${server.url}rpc` }));

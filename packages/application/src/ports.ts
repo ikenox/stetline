@@ -120,6 +120,28 @@ export type PullRequest = {
   readonly title: string;
   readonly url: string;
   readonly state: 'open' | 'closed' | 'merged';
+  /** The last commit of its head branch. */
+  readonly commit: string;
+};
+
+/** What a pull request is from and into (REQ-APP-TARGET-FROM-PR). */
+export type PullRequestBranches = {
+  /** Its head branch, named as on the remote. */
+  readonly head: string;
+  /** Its base branch, named as on the remote. */
+  readonly base: string;
+  /** The last commit of its head branch. */
+  readonly commit: string;
+  /** Whether its head branch is in another repository. */
+  readonly fromFork: boolean;
+};
+
+/** A local branch, and the working trees it is checked out in. */
+export type LocalBranch = {
+  /** Its full ref, e.g. `refs/heads/feature`. */
+  readonly ref: string;
+  /** The roots of the working trees; git lets there be more than one only when forced to. */
+  readonly worktrees: readonly string[];
 };
 
 /** The pull requests of the repository's host, e.g. GitHub. */
@@ -129,6 +151,8 @@ export interface PullRequests {
    * on the remote. Throws when they cannot be looked up.
    */
   find(head: string, base: string): Promise<readonly PullRequest[]>;
+  /** The branches of the pull request `number`. Throws when it cannot be looked up. */
+  branches(number: number): Promise<PullRequestBranches>;
 }
 
 export interface Clock {
@@ -188,6 +212,13 @@ export interface LocalRepository {
    * remote, and a ref that is not a branch.
    */
   remoteBranch(ref: string): Promise<string | null>;
+  /**
+   * The local branches whose name on the remote is `name`: that of the upstream when it is a branch
+   * on a remote (`remoteBranch`), or else the branch's own.
+   */
+  localBranches(name: string): Promise<readonly LocalBranch[]>;
+  /** The full refs of the remote-tracking branches of the branch `name`, of every remote. */
+  trackingBranches(name: string): Promise<readonly string[]>;
   /**
    * Whether `commit`, the tip of a local branch given by its full ref, has commits that the branch
    * on its remote did not have when last pushed or fetched: the branch's upstream, or without an
