@@ -20,7 +20,7 @@ Review diffs line by line, on your machine.
 
 ## Quick start
 
-You need Git and Node.js 22.4 or later.
+You need Git and Node.js 24.15 or later.
 
 Optional: with the [GitHub CLI](https://cli.github.com/) (`gh`) installed and signed in, the review links to the branch's pull request on GitHub.
 

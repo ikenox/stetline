@@ -20,3 +20,12 @@ jobs:
       # Also run by the release workflow; here it fails before a version is tagged.
       - uses: ./.github/actions/setup-gitleaks
       - run: pnpm audit:packages
+      # Last, as it replaces the Node.js of the steps above: the packages start on the oldest
+      # Node.js they say they support.
+      - id: oldest-node
+        run: echo "version=$(jq -r '.engines.node | ltrimstr(">=")' packages/cli/package.json)" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ steps.oldest-node.outputs.version }}
+          package-manager-cache: false
+      - run: node scripts/smoke-packages.ts

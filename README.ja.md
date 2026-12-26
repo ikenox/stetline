@@ -16,7 +16,7 @@ Stetline は、diff を手元で1行ずつレビューするためのアプリ�
 
 ## はじめかた
 
-Git と Node.js 22.4 以降が必要です。
+Git と Node.js 24.15 以降が必要です。
 
 任意: [GitHub CLI](https://cli.github.com/)（`gh`）をインストールしてログインしておくと、レビュー画面にそのブランチの GitHub のプルリクエストへのリンクが表示されます。
 

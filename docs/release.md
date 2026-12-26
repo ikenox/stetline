@@ -48,6 +48,12 @@ The release workflow runs it on the very files it then stages, and stages nothin
 
 The actions of others that the workflows use are pinned to a commit, not to a tag, which can be moved. CI runs it on every pull request and on main, so that a problem shows up before a version is tagged.
 
+## The oldest Node.js supported
+
+`engines` in `packages/cli/package.json` names the oldest Node.js the packages support, and both published packages take it from there. `node:sqlite` sets it: 24.15.0 is the first version of Node.js 24 that has it without a warning that it is experimental.
+
+The tests run on the Node.js of `devEngines`, so on every pull request and on main, CI also starts the built packages on that oldest version (`scripts/smoke-packages.ts`). When you change `engines`, change the version in `README.md` and `README.ja.md`, and the build target in `scripts/build-packages.ts`, to match.
+
 ## Checking what was staged
 
 The audit in the workflow does not help when CI or GitHub itself is taken over. So before approving, on the commit of the release tag, with nothing uncommitted, build the packages on your machine:

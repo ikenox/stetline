@@ -72,7 +72,7 @@ await build({
     ssr: join(ROOT, 'packages/cli/src/cli.ts'),
     outDir: join(BUILT, 'dist'),
     emptyOutDir: true,
-    target: 'node22',
+    target: 'node24.15',
     minify: false,
     rolldownOptions: { output: { entryFileNames: 'cli.js', chunkFileNames: '[name]-[hash].js' } },
   },
