@@ -45,7 +45,16 @@ const cursorKey = (session: string) => `cursor:${session}`;
 /** What `/stetline` was asked to open, as stetline_open takes it. */
 type OpenArgs = { readonly base?: string; readonly worktree?: string; readonly branch?: string };
 
+/** `/stetline`'s arguments. */
+type Asked = {
+  readonly open: OpenArgs;
+  /** Whether to open the default browser even where there is a browser pane. */
+  readonly defaultBrowser: boolean;
+};
+
 const OPTIONS = ['base', 'worktree', 'branch'] as const;
+
+const ARGUMENTS = '[--base <rev>] [--worktree <path> | --branch <name>] [--default-browser]';
 
 /** The words of `/stetline`'s arguments: split at spaces, except inside double or single quotes. */
 const words = (args: string): string[] =>
@@ -54,14 +63,19 @@ const words = (args: string): string[] =>
   );
 
 /**
- * `/stetline [--base <rev>] [--worktree <path> | --branch <name>]` (REQ-PLUGIN-OPEN), or why it
+ * The arguments of `/stetline` (`ARGUMENTS`; REQ-PLUGIN-OPEN, REQ-PLUGIN-DEFAULT-BROWSER), or why they
  * cannot be read.
  */
-const parseOpenArgs = (args: string): OpenArgs | string => {
-  const parsed: Record<string, string> = {};
+const parseOpenArgs = (args: string): Asked | string => {
+  const open: Record<string, string> = {};
+  let defaultBrowser = false;
   const given = words(args);
   for (let index = 0; index < given.length; index++) {
     const word = given[index] ?? '';
+    if (word === '--default-browser') {
+      defaultBrowser = true;
+      continue;
+    }
     const [flag = '', inline] = word.split(/=(.*)/s);
     const name = OPTIONS.find((option) => flag === `--${option}`);
     if (name === undefined) {
@@ -71,12 +85,12 @@ const parseOpenArgs = (args: string): OpenArgs | string => {
     if (value === undefined || value === '') {
       return `--${name} needs a value`;
     }
-    parsed[name] = value;
+    open[name] = value;
   }
-  if (parsed['worktree'] !== undefined && parsed['branch'] !== undefined) {
+  if (open['worktree'] !== undefined && open['branch'] !== undefined) {
     return 'give --worktree or --branch, not both';
   }
-  return parsed;
+  return { open, defaultBrowser };
 };
 
 export const register: Register = (on) => {
@@ -93,6 +107,7 @@ export const register: Register = (on) => {
     await $.command.register({
       name: $.plugin.name,
       description: 'Open Stetline to review the diff line by line',
+      argumentHint: ARGUMENTS,
     });
     // Why feedback does not arrive goes in the transcript (REQ-PLUGIN-ERROR), where it stays
     // without --debug, and on the status line until the loop works again. A failure that
@@ -226,16 +241,14 @@ export const register: Register = (on) => {
 
   // /stetline: opens the Web UI of a target against a base, by default the session's working tree
   // (which follows a move to a worktree and /cd, unlike the MCP server's own directory), in the
-  // desktop app's browser pane, or else in the default browser.
+  // desktop app's browser pane, or else (or with --default-browser) in the default browser.
   on('command.run', async ($, e, next) => {
     if (e.command !== $.plugin.name) {
       return next(e);
     }
     const asked = parseOpenArgs(e.args);
     if (typeof asked === 'string') {
-      return {
-        text: `Stetline did not open: ${asked}\nUsage: /stetline [--base <rev>] [--worktree <path> | --branch <name>]`,
-      };
+      return { text: `Stetline did not open: ${asked}\nUsage: /stetline ${ARGUMENTS}` };
     }
     // The status line says what /stetline waits for: the stages below, one line each.
     const stage = (text: string) => {
@@ -248,15 +261,26 @@ export const register: Register = (on) => {
       if (!connected.isConnected) {
         return { text: `Stetline is not connected: ${connected.message}` };
       }
-      const cwd = await $.session.cwd();
+      const target = { cwd: await $.session.cwd(), ...asked.open };
+      const openDefaultBrowser = async () => {
+        const browsed = await $.mcp.call(connected.server, 'stetline_open', {
+          ...target,
+          open_browser: true,
+        });
+        return browsed.isError === true
+          ? { text: `Stetline did not open the browser: ${textOf(browsed)}` }
+          : { text: `Opened Stetline in the default browser: ${textOf(browsed)}` };
+      };
       // Starts the app server, if it is not up (in development, Vite and a rebuild of the Web UI
       // too), and answers its URL.
       stage('starting the app server…');
+      if (asked.defaultBrowser) {
+        return await openDefaultBrowser();
+      }
       // The pane opens new tabs inside it, over the review: its URL has the Web UI open links in
       // the default browser (REQ-WEB-LINK).
       const opened = await $.mcp.call(connected.server, 'stetline_open', {
-        cwd,
-        ...asked,
+        ...target,
         embedded: true,
       });
       if (opened.isError === true) {
@@ -276,15 +300,7 @@ export const register: Register = (on) => {
         // debug log only, in case the pane was there and failed.
         $.ui.log(`Stetline: no browser pane: ${String(error)}`, { to: 'debug' });
         stage('opening the default browser…');
-        const browsed = await $.mcp.call(connected.server, 'stetline_open', {
-          cwd,
-          ...asked,
-          open_browser: true,
-        });
-        if (browsed.isError === true) {
-          return { text: `Stetline did not open the browser: ${textOf(browsed)}` };
-        }
-        return { text: `Opened Stetline in the default browser: ${textOf(browsed)}` };
+        return await openDefaultBrowser();
       }
     } finally {
       commandLine = undefined;

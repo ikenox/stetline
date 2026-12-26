@@ -211,10 +211,22 @@ test('REQ-PLUGIN-OPEN: /stetline passes the base and the target it was given to 
 test('REQ-PLUGIN-OPEN: /stetline reports arguments it cannot read, without opening', async ($, on) => {
   const seen = engine(on, { browserPane: true });
   await start($);
-  for (const args of ['main', '--base', '--worktree . --branch feature']) {
+  for (const args of ['main', '--base', '--worktree . --branch feature', '--default-browser=yes']) {
     expect(JSON.stringify(await runOpenCommand($, args))).toContain('Stetline did not open');
   }
   expect(seen.calls.filter((call) => call.tool === 'stetline_open')).toEqual([]);
+});
+
+test('REQ-PLUGIN-DEFAULT-BROWSER: --default-browser opens the default browser, also where there is a browser pane', async ($, on) => {
+  const seen = engine(on, { browserPane: true });
+  await start($);
+  const result = await runOpenCommand($, '--default-browser --base origin/main');
+  expect(JSON.stringify(result)).toContain('in the default browser');
+  expect(seen.opened).toEqual([]);
+  expect(seen.calls.filter((call) => call.tool === 'stetline_open')).toEqual([
+    { tool: 'stetline_open', args: { cwd: '/repo', base: 'origin/main', open_browser: true } },
+  ]);
+  expect(seen.statuses.at(-1)).toBeUndefined();
 });
 
 test('REQ-PLUGIN-WORKTREE: /stetline shows the working tree the session works in', async ($, on) => {
