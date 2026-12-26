@@ -40,6 +40,7 @@ const [replies, setReplies] = createStore<Record<string, Writing | undefined>>({
  * loaded when it is asked for.
  */
 const [jumpTarget, setJumpTarget] = createSignal<string>();
+export const jumpingTo = jumpTarget;
 export const jumpToThread = (id: string): void => {
   setJumpTarget(id);
 };

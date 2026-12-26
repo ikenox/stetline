@@ -365,6 +365,135 @@ describe('Web UI', { timeout: 30_000 }, () => {
     await expect(slide()).resolves.toMatchObject({ slides: 0 });
   });
 
+  describe('reviewed hunks', () => {
+    /** h.ts, with a hunk for each of its lines 5, 25, 45 and 65 changed. */
+    const base = lines('h', 80);
+    const edited = base.map((line, index) => (index % 20 === 4 ? `edit${index + 1}` : line));
+    const section = () =>
+      page.locator('.file-section', { has: page.locator('.file-header', { hasText: 'h.ts' }) });
+    const folds = () => section().locator('tr.reviewed-hunks button');
+    const edit = (line: number) => row('add', `edit${line}`);
+
+    beforeEach(async () => {
+      repo.setMainline(repo.commit('add h', { 'h.ts': base }));
+      repo.write({ 'h.ts': edited });
+      await edit(65).waitFor();
+    });
+
+    test('REQ-WEB-HUNK-COLLAPSE: folds reviewed hunks, those next to each other as one, and opens and closes them', async () => {
+      await expect(folds().count()).resolves.toBe(0);
+      await edit(5).click();
+      await edit(5).waitFor({ state: 'detached' });
+      await edit(45).click();
+      await edit(45).waitFor({ state: 'detached' });
+      await expect(folds().allTextContents()).resolves.toEqual([
+        '1 reviewed hunk',
+        '1 reviewed hunk',
+      ]);
+      // The hunk between them joins them into one.
+      await edit(25).click();
+      await edit(25).waitFor({ state: 'detached' });
+      await expect(folds().allTextContents()).resolves.toEqual(['3 reviewed hunks']);
+      await expect(section().locator('tr.hunk').count()).resolves.toBe(1);
+
+      await folds().click();
+      await edit(45).waitFor();
+      await expect(section().locator('tr.hunk').count()).resolves.toBe(4);
+      await folds().click();
+      await edit(45).waitFor({ state: 'detached' });
+
+      // A hunk cleared leaves the others open; reviewed again, it folds with them.
+      await folds().click();
+      await edit(25).click();
+      await page.locator('tr.add:not(.reviewed)', { hasText: 'edit25' }).waitFor();
+      await expect(edit(5).count()).resolves.toBe(1);
+      await expect(folds().count()).resolves.toBe(2);
+      await edit(25).click();
+      await edit(5).waitFor({ state: 'detached' });
+      await expect(folds().allTextContents()).resolves.toEqual(['3 reviewed hunks']);
+
+      // The whole file reviewed collapses, and opens with all its hunks.
+      await edit(65).click();
+      await section().locator('table').waitFor({ state: 'detached' });
+      await expand('h.ts');
+      await edit(5).waitFor();
+      await expect(folds().count()).resolves.toBe(0);
+      // A hunk cleared then leaves the others open, to fold by hand.
+      await edit(65).click();
+      await folds().waitFor();
+      await expect(folds().allTextContents()).resolves.toEqual(['3 reviewed hunks']);
+      await expect(folds().getAttribute('aria-expanded')).resolves.toBe('true');
+      await expect(edit(5).count()).resolves.toBe(1);
+      await folds().click();
+      await edit(5).waitFor({ state: 'detached' });
+    });
+
+    test('REQ-WEB-HUNK-COLLAPSE, REQ-WEB-FOLLOW: keeps hunks opened by hand open when the file changes', async () => {
+      await edit(25).click();
+      await folds().click();
+      await edit(25).waitFor();
+      repo.write({ 'h.ts': ['top', ...edited] });
+      await row('add', 'top').waitFor();
+      await expect(edit(25).count()).resolves.toBe(1);
+      await expect(folds().getAttribute('aria-expanded')).resolves.toBe('true');
+    });
+
+    test('REQ-WEB-HUNK-COLLAPSE: shows only what is left to review when a collapsed file is edited', async () => {
+      // Opened by hand before the file collapses.
+      await edit(5).click();
+      await folds().click();
+      await edit(5).waitFor();
+      await section().getByRole('checkbox', { name: 'Reviewed' }).click();
+      await section().locator('table').waitFor({ state: 'detached' });
+      repo.write({ 'h.ts': edited.map((line) => (line === 'edit65' ? 'again65' : line)) });
+      await row('add', 'again65').waitFor();
+      await expect(folds().allTextContents()).resolves.toEqual(['3 reviewed hunks']);
+      await expect(folds().getAttribute('aria-expanded')).resolves.toBe('false');
+      await expect(edit(5).count()).resolves.toBe(0);
+    });
+
+    test('REQ-WEB-HUNK-COLLAPSE, REQ-WEB-COMMENT-JUMP: counts the threads folded away, opens them when jumped to, and keeps a hunk being commented on', async () => {
+      await writeComment(edit(25), 'Folded thread');
+      const thread = page.getByRole('group', { name: 'Comment thread' });
+      await edit(25).click();
+      await thread.waitFor({ state: 'detached' });
+      await folds().getByRole('img', { name: '1 unresolved comment' }).waitFor();
+      await (await openComments()).getByRole('button', { name: /h\.ts/ }).click();
+      await thread.getByText('Folded thread').waitFor();
+      await page.locator('.thread.flashing').waitFor();
+
+      await edit(45).hover();
+      await edit(45).getByRole('button', { name: 'Comment on this line' }).click();
+      const input = section().locator('tr.composer textarea');
+      await input.fill('Still writing');
+      await edit(45).click();
+      await page.locator('tr.add.reviewed', { hasText: 'edit45' }).waitFor();
+      await expect(input.inputValue()).resolves.toBe('Still writing');
+    });
+
+    test('REQ-WEB-HUNK-COLLAPSE: leaves the fold at the top of the view when a hunk is folded while read from inside', async () => {
+      const long = lines('long', 100);
+      repo.write({
+        'h.ts': [...edited.slice(0, 35), ...long, ...edited.slice(35)],
+        // Long enough for the page to scroll there.
+        'z.ts': lines('z', 100),
+      });
+      await row('add', 'long100').waitFor();
+      await row('add', 'long90').evaluate((element) => element.scrollIntoView({ block: 'center' }));
+      await row('add', 'long90').click();
+      await row('add', 'long90').waitFor({ state: 'detached' });
+      await expect
+        .poll(() =>
+          section().evaluate((element) => {
+            const top = element.querySelector('tr.reviewed-hunks')?.getBoundingClientRect().top;
+            const header = element.querySelector('.file-header')?.getBoundingClientRect().bottom;
+            return Math.round((top ?? 0) - (header ?? 0));
+          }),
+        )
+        .toBe(0);
+    });
+  });
+
   test('REQ-WEB-RENAME: shows where a file moved from, and says when a move changes nothing', async () => {
     // c.ts is on the mainline, so that its move is a change of the branch.
     repo.setMainline(repo.commit('add c', { 'c.ts': lines('c', 10) }));
