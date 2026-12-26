@@ -1,8 +1,8 @@
 /// <reference types="node" />
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { delimiter, dirname, join } from 'node:path';
 
 const ENV = {
   GIT_AUTHOR_NAME: 'Stetline Test',
@@ -63,6 +63,37 @@ export class GitFixture {
 
   dispose(): void {
     rmSync(this.dir, { recursive: true, force: true });
+  }
+}
+
+/**
+ * A directory with a `gh` that answers `gh pr view <number>` with the pull requests it is given and
+ * fails for any other, for tests of what runs the GitHub CLI.
+ */
+export class GhFixture {
+  readonly #dir = mkdtempSync(join(tmpdir(), 'stetline-gh-'));
+
+  /** `PATH` with this `gh` before any other. */
+  get path(): string {
+    return `${this.#dir}${delimiter}${process.env['PATH'] ?? ''}`;
+  }
+
+  /** Has pull request `number` be from `head`, at `commit`, into `base`. */
+  pullRequest(number: number, head: string, base: string, commit: string): void {
+    const answer = {
+      headRefName: head,
+      baseRefName: base,
+      headRefOid: commit,
+      isCrossRepository: false,
+    };
+    writeFileSync(join(this.#dir, `${number}.json`), JSON.stringify(answer));
+    const gh = join(this.#dir, 'gh');
+    writeFileSync(gh, '#!/bin/sh\n[ "$2" = view ] && exec cat "$(dirname "$0")/$3.json"\nexit 1\n');
+    chmodSync(gh, 0o755);
+  }
+
+  dispose(): void {
+    rmSync(this.#dir, { recursive: true, force: true });
   }
 }
 

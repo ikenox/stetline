@@ -1,5 +1,5 @@
 import type { McpServer, RegisteredTool } from '@modelcontextprotocol/sdk/server/mcp.js';
-import { listRuns } from '@stetline/server';
+import { findPullRequestTarget, listRuns } from '@stetline/server';
 import type { AppServer, TargetSpec } from '@stetline/server';
 import { resolve } from 'node:path';
 
@@ -51,10 +51,41 @@ const appOf = async (
   return (await session.appStarted(dir, spec)) ?? (await session.appFor(dir, spec));
 };
 
-const TWO_TARGETS = {
-  content: [{ type: 'text' as const, text: 'Give worktree or branch, not both.' }],
-  isError: true,
+/** What `stetline_open` was asked to show, and where; or the result that says it cannot be told. */
+const asked = async (
+  cwd: string,
+  input: {
+    readonly worktree?: string | undefined;
+    readonly branch?: string | undefined;
+    readonly base?: string | undefined;
+    readonly from_pr?: number | undefined;
+    readonly remote?: boolean | undefined;
+  },
+): Promise<{ readonly dir: string; readonly spec: TargetSpec } | typeof TWO_TARGETS> => {
+  const { worktree, branch, base, from_pr: number, remote } = input;
+  if (number !== undefined) {
+    return worktree === undefined && branch === undefined && base === undefined
+      ? findPullRequestTarget(cwd, { number, remote: remote === true })
+      : refused('Give from_pr without worktree, branch or base: it gives the target and the base.');
+  }
+  if (remote === true) {
+    return refused('Give remote only with from_pr.');
+  }
+  if (worktree !== undefined && branch !== undefined) {
+    return TWO_TARGETS;
+  }
+  return {
+    dir: resolve(cwd, worktree ?? '.'),
+    spec: {
+      ...(base === undefined ? {} : { base }),
+      target: branch === undefined ? { kind: 'worktree' } : { kind: 'branch', name: branch },
+    },
+  };
 };
+
+const refused = (text: string) => ({ content: [{ type: 'text' as const, text }], isError: true });
+
+const TWO_TARGETS = refused('Give worktree or branch, not both.');
 
 /**
  * The result that names every problem of what the agent posted, for the error `name` it was
@@ -75,18 +106,14 @@ const refusal = (error: unknown, name: string, says: string) => {
 /** Registers Stetline's tools on `mcp`, working on `session`; removing them undoes it. */
 export const registerTools = (mcp: McpServer, session: ToolSession): RegisteredTool[] => [
   mcp.registerTool(OPEN.name, OPEN.config, async (input) => {
-    const { worktree, branch, base, open_browser: openInBrowser, embedded } = input;
-    if (worktree !== undefined && branch !== undefined) {
-      return TWO_TARGETS;
-    }
+    const { open_browser: openInBrowser, embedded } = input;
     const cwd = resolve(session.startedIn, input.cwd ?? '.');
-    const spec: TargetSpec = {
-      ...(base === undefined ? {} : { base }),
-      target: branch === undefined ? { kind: 'worktree' } : { kind: 'branch', name: branch },
-      // The session's own directory: appFor makes it the root of its working tree.
-      home: cwd,
-    };
-    const app = await session.appFor(resolve(cwd, worktree ?? '.'), spec);
+    const target = await asked(cwd, input);
+    if ('isError' in target) {
+      return target;
+    }
+    // The session's own directory is its home: appFor makes it the root of its working tree.
+    const app = await session.appFor(target.dir, { ...target.spec, home: cwd });
     if (openInBrowser === true) {
       session.openBrowser(app.url);
     }

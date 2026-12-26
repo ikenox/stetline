@@ -17,6 +17,8 @@ const repositoryWith = (content: FileContent) => {
     commit: unused,
     ref: unused,
     remoteBranch: unused,
+    localBranches: unused,
+    trackingBranches: unused,
     unpushed: unused,
     mergeBase: unused,
     commits: unused,

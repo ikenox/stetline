@@ -3,6 +3,7 @@ import type {
   CommandResult,
   CommandRunner,
   FileContent,
+  LocalBranch,
   LocalRepository,
   CommitLookup,
   Mainline,
@@ -300,6 +301,71 @@ export class GitRepository implements LocalRepository {
     return null;
   }
 
+  async localBranches(name: string): Promise<readonly LocalBranch[]> {
+    const output = await this.#git([
+      'for-each-ref',
+      '--format=%(refname)%00%(upstream:remotename)%00%(upstream:remoteref)',
+      LOCAL_BRANCH,
+    ]);
+    const refs = output
+      .split('\n')
+      .filter((line) => line !== '')
+      .map((line) => {
+        const [ref = '', remote = '', remoteRef = ''] = line.split('\0');
+        const isOnRemote = remote !== '' && remote !== '.' && remoteRef.startsWith(LOCAL_BRANCH);
+        return { ref, remoteRef: isOnRemote ? remoteRef : ref };
+      })
+      .filter(({ remoteRef }) => remoteRef === `${LOCAL_BRANCH}${name}`);
+    if (refs.length === 0) {
+      return [];
+    }
+    const worktrees = await this.#worktrees();
+    return refs.map(({ ref }) => ({
+      ref,
+      worktrees: worktrees.filter((each) => each.branch === ref).map((each) => each.path),
+    }));
+  }
+
+  /**
+   * The working trees of the repository with the full ref of the branch checked out in each, those
+   * whose directory is gone (`prunable`) left out.
+   */
+  async #worktrees(): Promise<
+    readonly { readonly path: string; readonly branch: string | undefined }[]
+  > {
+    // With `-z`, each attribute ends with a NUL, and each working tree with one more.
+    const output = await this.#git(['worktree', 'list', '--porcelain', '-z']);
+    return output
+      .split('\0\0')
+      .map((entry) => entry.split('\0'))
+      .filter((attributes) => !attributes.some((each) => /^prunable(?: |$)/.test(each)))
+      .flatMap((attributes) => {
+        const valueOf = (key: string) =>
+          attributes.find((each) => each.startsWith(`${key} `))?.slice(key.length + 1);
+        const path = valueOf('worktree');
+        return path === undefined ? [] : [{ path, branch: valueOf('branch') }];
+      });
+  }
+
+  async trackingBranches(name: string): Promise<readonly string[]> {
+    const refs = new Set(
+      (await this.#remotes()).map((remote) => `${REMOTE_BRANCH}${remote}/${name}`),
+    );
+    return this.#existing(refs);
+  }
+
+  /** The refs among `refs` that there are. */
+  async #existing(refs: ReadonlySet<string>): Promise<readonly string[]> {
+    // Without a pattern, git would list every ref.
+    if (refs.size === 0) {
+      return [];
+    }
+    // A pattern also matches the refs under it: only the refs asked for are kept.
+    return (await this.#git(['for-each-ref', '--format=%(refname)', ...refs]))
+      .split('\n')
+      .filter((found) => refs.has(found));
+  }
+
   /**
    * A local branch's upstream when it is on a remote: its ref there, and the remote-tracking ref
    * that follows it (empty when none does).
@@ -340,13 +406,7 @@ export class GitRepository implements LocalRepository {
         ? (await this.#remotes()).map((remote) => `${REMOTE_BRANCH}${remote}/${name}`)
         : [upstream.tracking].filter((tracking) => tracking !== ''),
     );
-    if (candidates.size === 0) {
-      return false;
-    }
-    // A pattern also matches the refs under it: only the refs asked for are kept.
-    const tracking = (await this.#git(['for-each-ref', '--format=%(refname)', ...candidates]))
-      .split('\n')
-      .filter((found) => candidates.has(found));
+    const tracking = await this.#existing(candidates);
     if (tracking.length === 0) {
       return false;
     }

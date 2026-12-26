@@ -85,6 +85,8 @@ const setup = (
     },
     ref: (name) => Promise.resolve(options.refs?.[name] ?? { kind: 'missing' }),
     remoteBranch: () => Promise.resolve(null),
+    localBranches: () => Promise.resolve([]),
+    trackingBranches: () => Promise.resolve([]),
     unpushed: (ref, commit) =>
       Promise.resolve(options.unpushed?.includes(`${ref} ${commit}`) ?? false),
     mergeBase: (a, b) => {
@@ -156,6 +158,7 @@ describe('loadTarget', () => {
       kind: 'worktree',
       worktree: '/repo',
       branch: 'feature',
+      commit: C2,
       uncommitted: false,
       unpushed: false,
     });
@@ -300,6 +303,7 @@ describe('loadTarget', () => {
         kind: 'worktree',
         worktree: '/repo',
         branch: 'feature',
+        commit: C2,
         uncommitted: false,
         unpushed: false,
       }),
