@@ -20,6 +20,7 @@ const COMMON: readonly RegExp[] = [
   /^dist\/[\w-]+\.js$/,
   /^web\/dist\/index\.html$/,
   /^web\/dist\/assets\/[\w.-]+\.(?:js|css)$/,
+  /^web\/dist\/assets\/icon-[\w-]+\.svg$/,
 ];
 
 /** The files each package may have, by its folder. Anything else is a problem. */

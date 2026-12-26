@@ -761,6 +761,14 @@ describe('Web UI', { timeout: 30_000 }, () => {
       .toBe(`${folder} (detached HEAD) → origin/main · Stetline`);
   });
 
+  test('REQ-WEB-ICON: gives the tab an icon that loads', async () => {
+    const href = await page.locator('link[rel="icon"]').getAttribute('href');
+    const icon = await page.request.get(new URL(href ?? '', page.url()).href);
+    // A path that is not there answers with the page itself.
+    expect(icon.headers()['content-type']).toBe('image/svg+xml');
+    expect(await icon.text()).toContain('<svg');
+  });
+
   test('REQ-WEB-PULL-REQUEST, REQ-WEB-LINK: links the pull request of the target and the base, without waiting for it', async () => {
     const pullRequest: PullRequest = {
       number: 12,
