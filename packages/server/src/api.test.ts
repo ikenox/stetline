@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 
 import { startAppServer } from './index';
-import type { AppServer } from './index';
+import type { AppServer, PullRequest } from './index';
 import { nodeCommandRunner } from './node-command-runner';
 import { createReviewApi } from './review-api';
 
@@ -256,6 +256,24 @@ describe('review API', () => {
     });
     api = createORPCClient(new RPCLink({ url: `${server.url}rpc` }));
     await expect(api.review.get()).rejects.toMatchObject({ code: 'TARGET_UNAVAILABLE' });
+  });
+
+  test('tells a pull request that cannot be looked up from there being none', async () => {
+    let found: () => Promise<readonly PullRequest[]> = () => Promise.resolve([]);
+    await server.close();
+    server = await startAppServer({
+      openBrowser: () => undefined,
+      cwd: repo.dir,
+      pullRequests: { find: () => found(), branches: () => Promise.reject(new Error('not used')) },
+    });
+    repo.git('remote', 'add', 'origin', 'https://example.com/origin.git');
+    api = createORPCClient(new RPCLink({ url: `${server.url}rpc` }));
+    await expect(api.review.pullRequest()).resolves.toBeNull();
+    found = () => Promise.reject(new Error('offline'));
+    await expect(api.review.pullRequest()).rejects.toMatchObject({
+      code: 'PULL_REQUEST_UNAVAILABLE',
+      message: 'offline',
+    });
   });
 
   test('rejects invalid input', async () => {

@@ -37,6 +37,7 @@ import { createFileTreeLayout } from './file-tree-layout';
 import { groupedEntries, ownRuns, placeKey, rowGroups } from './grouping';
 import type { GroupedEntry } from './grouping';
 import type { Place } from './grouping';
+import { createRepeater } from './repeater';
 import { Body, flashReplies, jumpToThread, pendingCount, Unresolved } from './thread';
 import type { ThreadActions } from './thread';
 import { createNotifications, Toasts } from './toasts';
@@ -247,6 +248,13 @@ const Place = (props: {
 
 /** How long after a failed read the threads still seen are read again (REQ-WEB-COMMENT-UNREAD). */
 const READ_RETRY_MS = 5000;
+/**
+ * How long after a lookup of the pull request it is looked up again, in milliseconds. Nothing tells
+ * of a change on GitHub, so it is asked again and again (REQ-WEB-PULL-REQUEST).
+ */
+const PULL_REQUEST_EVERY_MS = 30_000;
+/** The same once the review changed or the page is visible again, when a change is likelier. */
+const PULL_REQUEST_SOON_MS = 5000;
 
 /** How many of the files with change lines are reviewed (REQ-WEB-FOOTER). */
 const filesReviewed = (files: Review['files']): string => {
@@ -794,6 +802,9 @@ export const App = () => {
       case 'OUT_OF_RANGE':
         setError(error.message);
         return;
+      case 'PULL_REQUEST_UNAVAILABLE':
+        // The review is shown without the pull request (REQ-WEB-PULL-REQUEST).
+        return;
     }
   };
 
@@ -1079,18 +1090,39 @@ export const App = () => {
     document.title = titleOf(review());
   });
   // Looked up apart from the review, which is shown without waiting for it (REQ-WEB-PULL-REQUEST).
-  const [pullRequestLookup] = createResource(
+  const [pullRequestLookup, { refetch: lookUpPullRequest }] = createResource<
+    { readonly of: string | undefined; readonly found: PullRequest | null },
+    string
+  >(
     () => pullRequestLookupKey(review()),
-    async () => {
+    async (_key, { value }) => {
       const of = pullRequestKey(review());
+      pullRequestRepeater.started();
       const { error, data } = await api.review.pullRequest();
-      return { of, found: error === null ? data : null };
+      pullRequestRepeater.ended();
+      // One that cannot be looked up again (e.g. offline for a while) stays as it was found.
+      return error === null
+        ? { of, found: data }
+        : value !== undefined && value.of === of
+          ? value
+          : { of, found: null };
     },
   );
-  /** The pull request of the target and the base shown, as last looked up for them. */
+  const pullRequestRepeater = createRepeater({
+    run: () => void lookUpPullRequest(),
+    every: PULL_REQUEST_EVERY_MS,
+    soon: PULL_REQUEST_SOON_MS,
+  });
+  onCleanup(() => pullRequestRepeater.close());
+  /**
+   * The pull request of the target and the base shown: none while it is first looked up for them,
+   * and the one found last while it is looked up again.
+   */
   const pullRequest = () => {
-    const lookup = pullRequestLookup.latest;
-    return lookup !== undefined && lookup.of === pullRequestKey(review()) ? lookup.found : null;
+    const { state } = pullRequestLookup;
+    const lookup =
+      state === 'ready' || state === 'refreshing' ? pullRequestLookup.latest : undefined;
+    return lookup?.of === pullRequestKey(review()) ? (lookup?.found ?? null) : null;
   };
   const sendAll = () => void run(() => api.comments.send({}));
   /** The unresolved threads the agent replied to since they were read (REQ-WEB-COMMENT-UNREAD). */
@@ -1413,10 +1445,11 @@ export const App = () => {
 
   // Reads the review again when it changes apart from this page's own calls: when the agent replies
   // (REQ-WEB-COMMENT-THREAD), and when it was loaded again or opened anew (REQ-WEB-FOLLOW). A broken
-  // stream is opened again after a while.
+  // stream is opened again after a while, and the review read for what changed meanwhile.
   const following = new AbortController();
   onCleanup(() => following.abort());
   void (async () => {
+    let missed = false;
     while (!following.signal.aborted) {
       try {
         const { error, data: changes } = await api.review.changes(undefined, {
@@ -1425,12 +1458,19 @@ export const App = () => {
         if (error !== null) {
           throw error;
         }
-        for await (const _change of changes) {
+        if (missed) {
           await run(() => api.review.get());
+        }
+        for await (const change of changes) {
+          await run(() => api.review.get());
+          if (change.kind === 'loaded') {
+            pullRequestRepeater.hasten();
+          }
         }
       } catch {
         // The server went away or the stream broke: try again below.
       }
+      missed = true;
       await new Promise((resolve) => setTimeout(resolve, 2000));
     }
   })();

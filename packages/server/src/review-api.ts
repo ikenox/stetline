@@ -280,6 +280,8 @@ export const createReviewApi = (
   const changes = new EventPublisher<{ review: { readonly kind: 'loaded' | 'comments' } }>();
   /** Watches what the review is loaded from, once one is. */
   let watcher: Watcher | undefined;
+  /** Why the pull request could not be looked up last, or undefined when it could. */
+  let lookupFailure: string | undefined;
   /** Whether the API was closed: a review loaded after does not start watching. */
   let closed = false;
 
@@ -522,19 +524,24 @@ export const createReviewApi = (
         if (pullRequests === undefined) {
           return null;
         }
-        // A pull request that cannot be looked up (no `gh`, not signed in, not on GitHub) is not
-        // shown: it is logged, and the review is shown without it.
         try {
-          return await pullRequestOf(
+          const found = await pullRequestOf(
             deps.local,
             pullRequests,
             reviewing.target,
             reviewing.base.name,
           );
+          lookupFailure = undefined;
+          return found;
         } catch (error) {
           const message = error instanceof Error ? error.message : String(error);
-          options.log?.(`could not look up the pull request: ${message}`);
-          return null;
+          // Looked up again and again, it fails the same way each time (no `gh`, not signed in,
+          // not on GitHub): logged once.
+          if (message !== lookupFailure) {
+            lookupFailure = message;
+            options.log?.(`could not look up the pull request: ${message}`);
+          }
+          throw errors.PULL_REQUEST_UNAVAILABLE({ message });
         }
       }),
       changes: os.review.changes.handler(async function* ({ signal }) {
