@@ -19,6 +19,6 @@
     "@stetline/server": "workspace:*"
   },
   "engines": {
-    "node": ">=22.4"
+    "node": ">=24.15.0"
   }
 }
