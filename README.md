@@ -1,4 +1,10 @@
-# <img src="packages/web/src/icon.svg" alt="" width="32" height="32"> Stetline
+<div align="center">
+
+<img src="packages/web/src/icon.svg" alt="" width="96" height="96">
+
+# Stetline
+
+Review diffs line by line, on your machine.
 
 [![CI](https://github.com/ikenox/stetline/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/ikenox/stetline/actions/workflows/ci.yml?query=branch%3Amain)
 [![npm](https://img.shields.io/npm/v/stetline)](https://www.npmjs.com/package/stetline)
@@ -7,7 +13,7 @@
 
 English | [日本語](README.ja.md)
 
-Review diffs line by line, on your machine.
+</div>
 
 - Mark lines as reviewed. They stay reviewed until they change.
 - Comment on a line. The comment goes straight to your coding agent, such as Claude Code, and it replies right there.
