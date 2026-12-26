@@ -208,10 +208,34 @@ test('REQ-PLUGIN-OPEN: /stetline passes the base and the target it was given to 
   ]);
 });
 
+test('REQ-PLUGIN-OPEN: /stetline takes a pull request, by --from-pr or its number alone', async ($, on) => {
+  const seen = engine(on, { browserPane: true });
+  await start($);
+  await runOpenCommand($, '123');
+  await runOpenCommand($, '--from-pr 123 --remote');
+  await runOpenCommand($, '--remote 123');
+  expect(seen.calls.filter((call) => call.tool === 'stetline_open')).toEqual([
+    { tool: 'stetline_open', args: { cwd: '/repo', from_pr: 123, embedded: true } },
+    { tool: 'stetline_open', args: { cwd: '/repo', from_pr: 123, remote: true, embedded: true } },
+    { tool: 'stetline_open', args: { cwd: '/repo', from_pr: 123, remote: true, embedded: true } },
+  ]);
+});
+
 test('REQ-PLUGIN-OPEN: /stetline reports arguments it cannot read, without opening', async ($, on) => {
   const seen = engine(on, { browserPane: true });
   await start($);
-  for (const args of ['main', '--base', '--worktree . --branch feature', '--default-browser=yes']) {
+  for (const args of [
+    'main',
+    '--base',
+    '--worktree . --branch feature',
+    '--default-browser=yes',
+    '0',
+    '1 2',
+    '1 --from-pr 1',
+    '--from-pr x',
+    '1 --base main',
+    '--remote',
+  ]) {
     expect(JSON.stringify(await runOpenCommand($, args))).toContain('Stetline did not open');
   }
   expect(seen.calls.filter((call) => call.tool === 'stetline_open')).toEqual([]);

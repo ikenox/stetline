@@ -61,13 +61,17 @@ Stetline listens only on `127.0.0.1`. It does not change your index, branches or
 
 `/stetline` and `npx stetline` take the same options:
 
-| Option              | What it does                                                        |
-| ------------------- | ------------------------------------------------------------------- |
-| `--base <ref>`      | Compare with this branch, tag or commit. Default: main or the like. |
-| `--branch <name>`   | Review this branch.                                                 |
-| `--worktree <path>` | Review this working tree. Default: the one you are in.              |
+| Option               | What it does                                                                                                                   |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `--base <ref>`       | Compare with this branch, tag or commit. Default: main or the like.                                                            |
+| `--branch <name>`    | Review this branch.                                                                                                            |
+| `--worktree <path>`  | Review this working tree. Default: the one you are in.                                                                         |
+| `--from-pr <number>` | Review the branch of this pull request against its base, as you have it locally. `/stetline 123` is short for `--from-pr 123`. |
+| `--remote`           | With `--from-pr`: review the branch as it is on the remote instead. Run `git fetch` first.                                     |
 
-A working tree includes your uncommitted changes.
+A working tree includes your uncommitted changes. So does `--from-pr`, when the branch is checked out in a working tree.
+
+`--from-pr` needs the GitHub CLI, and does not take pull requests from forks.
 
 In Claude desktop, `/stetline` opens Stetline in the browser pane. Add `--default-browser` to open it in your default browser instead.
 

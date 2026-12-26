@@ -1,5 +1,10 @@
-import { CommentNotFoundError, pullRequestOf, ReviewSession } from '@stetline/application';
-import type { Dependencies, PullRequest, TargetSpec } from '@stetline/application';
+import {
+  CommentNotFoundError,
+  pullRequestOf,
+  ReviewSession,
+  targetOfPullRequest,
+} from '@stetline/application';
+import type { Dependencies, PullRequest, PullRequests, TargetSpec } from '@stetline/application';
 import { GitRepository } from '@stetline/git';
 import type { EdgeDiff } from '@stetline/lineage';
 import { SqliteReviewStore } from '@stetline/sqlite';
@@ -196,6 +201,7 @@ describe('review targets', () => {
       kind: 'worktree',
       worktree: env.repo.git('rev-parse', '--show-toplevel'),
       branch: 'feature',
+      commit: env.repo.git('rev-parse', 'HEAD'),
       uncommitted: true,
       unpushed: false,
     });
@@ -309,7 +315,9 @@ describe('review targets', () => {
       title: `PR ${number}`,
       url: `https://github.com/o/r/pull/${number}`,
       state,
+      commit: tip,
     });
+    const tip = env.repo.commit('committed', { 'b.ts': ['b1'] });
     const asked: string[] = [];
     const pullRequests = {
       find: (head: string, base: string) => {
@@ -320,12 +328,12 @@ describe('review targets', () => {
             : [],
         );
       },
+      branches: () => Promise.reject(new Error('not used')),
     };
     const find = async (spec: TargetSpec) => {
       const session = await open(spec);
       return pullRequestOf(env.deps.local, pullRequests, session.target, session.base.name);
     };
-    const tip = env.repo.commit('committed', { 'b.ts': ['b1'] });
     env.repo.git('remote', 'add', 'origin', 'https://example.com/origin.git');
     env.repo.git('update-ref', 'refs/remotes/origin/pushed', tip);
 
@@ -333,10 +341,11 @@ describe('review targets', () => {
     expect(await find(WORKTREE)).toBeNull();
     // The branch's upstream, against the mainline `origin/main`: the newest open one.
     env.repo.git('branch', '--quiet', '--set-upstream-to', 'origin/pushed');
-    expect(await find(WORKTREE)).toEqual(pr(3, 'open'));
-    expect(await find({ target: { kind: 'branch', name: 'origin/pushed' } })).toEqual(
-      pr(3, 'open'),
-    );
+    expect(await find(WORKTREE)).toEqual({ ...pr(3, 'open'), unpulled: false });
+    expect(await find({ target: { kind: 'branch', name: 'origin/pushed' } })).toEqual({
+      ...pr(3, 'open'),
+      unpulled: false,
+    });
     expect(asked).toEqual(['feature..main', 'pushed..main', 'pushed..main']);
 
     // None for a base that is not a branch, or a detached HEAD.
@@ -344,6 +353,68 @@ describe('review targets', () => {
     env.repo.git('checkout', '--quiet', '--detach');
     expect(await find(WORKTREE)).toBeNull();
     expect(asked).toHaveLength(3);
+  });
+
+  test('REQ-APP-UNPULLED: tells of commits of the pull request the target does not have, until it has them', async () => {
+    const tip = env.repo.commit('one', { 'b.ts': ['b1'] });
+    env.repo.git('remote', 'add', 'origin', 'https://example.com/origin.git');
+    let commit = tip;
+    const pullRequests: PullRequests = {
+      find: () => Promise.resolve([{ number: 1, title: 'T', url: 'u', state: 'open', commit }]),
+      branches: () => Promise.reject(new Error('not used')),
+    };
+    const unpulled = async () => {
+      const { target, base } = await open();
+      return (await pullRequestOf(env.deps.local, pullRequests, target, base.name))?.unpulled;
+    };
+    expect(await unpulled()).toBe(false);
+    env.repo.commit('two', { 'b.ts': ['b2'] });
+    expect(await unpulled()).toBe(false);
+    // Pushed by another: not fetched, then fetched, then pulled.
+    commit = 'f'.repeat(40);
+    expect(await unpulled()).toBe(true);
+    commit = env.repo.commit('three', { 'b.ts': ['b3'] });
+    env.repo.git('reset', '--quiet', '--hard', 'HEAD~1');
+    expect(await unpulled()).toBe(true);
+    env.repo.git('merge', '--quiet', '--ff-only', commit);
+    expect(await unpulled()).toBe(false);
+  });
+
+  test('REQ-APP-TARGET-FROM-PR, REQ-APP-TARGET-FROM-PR-REMOTE, REQ-APP-TARGET-FROM-PR-UNKNOWN: takes the target and the base from a pull request', async () => {
+    const pushed = env.repo.commit('pushed', { 'b.ts': ['b1'] });
+    env.repo.git('remote', 'add', 'origin', 'https://example.com/origin.git');
+    env.repo.git('update-ref', 'refs/remotes/origin/feature', pushed);
+    const tip = env.repo.commit('not pushed', { 'c.ts': ['c1'] });
+    env.repo.write({ 'd.ts': ['d1'] });
+    let commit = pushed;
+    const pullRequests: PullRequests = {
+      find: () => Promise.reject(new Error('not used')),
+      branches: () => Promise.resolve({ head: 'feature', base: 'main', commit, fromFork: false }),
+    };
+    const from = (remote: boolean) => targetOfPullRequest(env.deps.local, pullRequests, 1, remote);
+    const shown = async (remote: boolean) => {
+      const session = await open((await from(remote)).spec);
+      expect(session.base.name).toBe('origin/main');
+      return [session.target, session.files.map((file) => file.path)];
+    };
+    // Checked out: the working tree, then as on the remote.
+    expect((await from(false)).worktree).toBe(await env.deps.local.root());
+    expect(await shown(false)).toMatchObject([
+      { kind: 'worktree', branch: 'feature' },
+      ['b.ts', 'c.ts', 'd.ts'],
+    ]);
+    expect(await shown(true)).toMatchObject([{ branch: 'origin/feature' }, ['b.ts']]);
+    // Checked out nowhere: the tip of the local branch.
+    env.repo.git('checkout', '--quiet', '--detach');
+    expect(await shown(false)).toMatchObject([
+      { kind: 'branch', branch: 'feature', commit: tip },
+      ['b.ts', 'c.ts'],
+    ]);
+    // Nothing local; then nothing fetched of the last commit.
+    env.repo.git('branch', '--quiet', '-D', 'feature');
+    await expect(from(false)).rejects.toThrow('no local branch');
+    commit = 'f'.repeat(40);
+    await expect(from(true)).rejects.toThrow('run git fetch');
   });
 
   test('REQ-APP-TARGET-BRANCH: shows a local or remote-tracking branch up to its tip, without the uncommitted changes', async () => {

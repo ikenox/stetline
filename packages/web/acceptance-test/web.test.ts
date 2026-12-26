@@ -103,6 +103,12 @@ const recordTabs = async (): Promise<() => Promise<string | null>> => {
   return () => page.locator('body').getAttribute('data-tabs');
 };
 
+/** The last commit of the pull requests of the tests: the one checked out. */
+const tip = () => repo.git('rev-parse', 'HEAD');
+
+/** The Web UI never asks for the branches of a pull request. */
+const noBranches = () => Promise.reject(new Error('not used'));
+
 /** The tooltip an element of the toolbar shows while it is pointed at. */
 const tooltipOf = async (locator: Locator): Promise<string> => {
   const visibility = () =>
@@ -749,6 +755,7 @@ describe('Web UI', { timeout: 30_000 }, () => {
       title: 'Add b.ts',
       url: 'https://github.com/o/r/pull/12',
       state: 'open',
+      commit: tip(),
     };
     // Answers only when let, to show that the diff does not wait for it; fails for other bases.
     const answer = Promise.withResolvers<readonly PullRequest[]>();
@@ -765,6 +772,7 @@ describe('Web UI', { timeout: 30_000 }, () => {
           asked.push(`${head}..${base}`);
           return base === 'main' ? answer.promise : Promise.reject(new Error('not on GitHub'));
         },
+        branches: noBranches,
       },
     });
     page = await browser.newPage();
@@ -820,8 +828,9 @@ describe('Web UI', { timeout: 30_000 }, () => {
       pullRequests: {
         find: () =>
           Promise.resolve([
-            { number: 12, title: 'T', url: 'https://example.com/12', state: 'open' },
+            { number: 12, title: 'T', url: 'https://example.com/12', state: 'open', commit: tip() },
           ]),
+        branches: noBranches,
       },
     });
     page = await browser.newPage();
@@ -860,8 +869,15 @@ describe('Web UI', { timeout: 30_000 }, () => {
         pullRequests: {
           find: () =>
             Promise.resolve([
-              { number: 12, title: 'T', url: 'https://example.com/12', state: 'open' },
+              {
+                number: 12,
+                title: 'T',
+                url: 'https://example.com/12',
+                state: 'open',
+                commit: tip(),
+              },
             ]),
+          branches: noBranches,
         },
       });
       page = await browser.newPage();
@@ -887,6 +903,42 @@ describe('Web UI', { timeout: 30_000 }, () => {
     }
   });
 
+  test('REQ-WEB-UNPULLED: says after the pull request that it has commits not shown, until the branch has them', async () => {
+    await page.close();
+    await server.close();
+    repo.git('remote', 'add', 'origin', 'https://example.com/origin.git');
+    const pushed = repo.commit('pushed by another', { 'c.ts': ['c1'] });
+    repo.git('reset', '--quiet', '--hard', 'HEAD~1');
+    server = await startAppServer({
+      openBrowser: record,
+      cwd: repo.dir,
+      pullRequests: {
+        find: () =>
+          Promise.resolve([
+            {
+              number: 12,
+              title: 'T',
+              url: 'https://example.com/12',
+              state: 'open',
+              commit: pushed,
+            },
+          ]),
+        branches: noBranches,
+      },
+    });
+    page = await browser.newPage();
+    await page.goto(server.url);
+    const text = 'In the pull request but not shown here: commits this branch does not have';
+    const mark = page.getByRole('img', { name: text });
+    await mark.waitFor();
+    await expect(tooltipOf(mark)).resolves.toBe(text);
+    repo.git('merge', '--quiet', '--ff-only', pushed);
+    await expect.poll(() => mark.count()).toBe(0);
+    await expect(page.getByRole('link', { name: 'Pull request #12, open' }).count()).resolves.toBe(
+      1,
+    );
+  });
+
   test('REQ-WEB-LINK: tells when a link could not be opened, rather than doing nothing', async () => {
     await page.close();
     await server.close();
@@ -896,8 +948,9 @@ describe('Web UI', { timeout: 30_000 }, () => {
       pullRequests: {
         find: () =>
           Promise.resolve([
-            { number: 12, title: 'T', url: 'https://example.com/12', state: 'open' },
+            { number: 12, title: 'T', url: 'https://example.com/12', state: 'open', commit: tip() },
           ]),
+        branches: noBranches,
       },
       openBrowser: () => {
         throw new Error('no browser');

@@ -51,6 +51,7 @@ describe('review API', () => {
       kind: 'worktree',
       worktree: repo.git('rev-parse', '--show-toplevel'),
       branch: 'feature',
+      commit: repo.git('rev-parse', 'HEAD'),
       uncommitted: false,
       unpushed: false,
     });

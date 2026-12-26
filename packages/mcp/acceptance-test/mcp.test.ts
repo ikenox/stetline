@@ -4,12 +4,12 @@ import { ToolListChangedNotificationSchema } from '@modelcontextprotocol/sdk/typ
 import { createORPCClient } from '@orpc/client';
 import { RPCLink } from '@orpc/client/fetch';
 import type { ApiClient } from '@stetline/api';
-import { GitFixture, lines, Tripwire } from '@stetline/git/test-support';
+import { GhFixture, GitFixture, lines, Tripwire } from '@stetline/git/test-support';
 import { importingLoader, serveMcp } from '@stetline/mcp';
 import type { McpLoader } from '@stetline/mcp';
 import { rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
 import { z } from 'zod';
 
 let client: Client;
@@ -51,6 +51,8 @@ type OpenArgs = {
   branch?: string;
   base?: string;
   embedded?: boolean;
+  from_pr?: number;
+  remote?: boolean;
 };
 
 const openUrl = async (args: OpenArgs = {}): Promise<string> => {
@@ -122,6 +124,37 @@ describe("Stetline's MCP server", () => {
     expect(embedded.searchParams.get('links')).toBe('default-browser');
     expect(plain.searchParams.get('links')).toBeNull();
     expect((await fetch(embedded)).status).toBe(200);
+  });
+
+  test('REQ-MCP-OPEN: with from_pr, shows the target and the base of a pull request', async () => {
+    const gh = new GhFixture();
+    vi.stubEnv('PATH', gh.path);
+    repo.git('remote', 'add', 'origin', 'https://example.com/origin.git');
+    try {
+      const tip = repo.git('rev-parse', 'other');
+      repo.git('update-ref', 'refs/remotes/origin/other', tip);
+      gh.pullRequest(12, 'other', 'main', tip);
+      // The working tree the branch is checked out in, not the caller's.
+      expect(await openUrl({ from_pr: 12 })).toBe(await openUrl({ worktree: other }));
+      expect(await openUrl({ from_pr: 12, remote: true })).toBe(
+        await openUrl({ branch: 'origin/other' }),
+      );
+      for (const args of [
+        { from_pr: 13 },
+        { from_pr: 12, base: 'main' },
+        { from_pr: 12, branch: 'other' },
+        { from_pr: 12, worktree: other },
+        { remote: true },
+      ]) {
+        const result = await client.callTool({ name: 'stetline_open', arguments: args });
+        expect(result.isError, JSON.stringify(args)).toBe(true);
+      }
+    } finally {
+      repo.git('remote', 'remove', 'origin');
+      repo.setMainline(repo.git('rev-parse', 'main'));
+      vi.unstubAllEnvs();
+      gh.dispose();
+    }
   });
 
   test('REQ-MCP-OPEN: shows the working tree that holds the given directory', async () => {

@@ -19,6 +19,8 @@ import type { WebUi } from './web-dev';
 import { watchWorkingTree } from './working-tree-watcher';
 
 export type { BundleInfo } from './bundle';
+export { findPullRequestTarget } from './pull-request-target';
+export type { FromPullRequest } from './pull-request-target';
 export { FeedbackLog } from './feedback-log';
 export type { Feedback, FeedbackRead } from './feedback-log';
 export type { PullRequest, PullRequests, TargetSpec } from '@stetline/application';

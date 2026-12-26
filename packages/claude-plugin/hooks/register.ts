@@ -43,7 +43,13 @@ const feedUrlOf = (structured: unknown): string | null => {
 const cursorKey = (session: string) => `cursor:${session}`;
 
 /** What `/stetline` was asked to open, as stetline_open takes it. */
-type OpenArgs = { readonly base?: string; readonly worktree?: string; readonly branch?: string };
+type OpenArgs = {
+  readonly base?: string;
+  readonly worktree?: string;
+  readonly branch?: string;
+  readonly from_pr?: number;
+  readonly remote?: true;
+};
 
 /** `/stetline`'s arguments. */
 type Asked = {
@@ -52,9 +58,13 @@ type Asked = {
   readonly defaultBrowser: boolean;
 };
 
-const OPTIONS = ['base', 'worktree', 'branch'] as const;
+const OPTIONS = ['base', 'worktree', 'branch', 'from-pr'] as const;
 
-const ARGUMENTS = '[--base <rev>] [--worktree <path> | --branch <name>] [--default-browser]';
+const ARGUMENTS =
+  '[<PR number> [--remote] | [--base <rev>] [--worktree <path> | --branch <name>]] [--default-browser]';
+
+/** The number of a pull request, as `--from-pr` takes it, or alone as its short form. */
+const NUMBER = /^[1-9]\d*$/;
 
 /** The words of `/stetline`'s arguments: split at spaces, except inside double or single quotes. */
 const words = (args: string): string[] =>
@@ -69,11 +79,23 @@ const words = (args: string): string[] =>
 const parseOpenArgs = (args: string): Asked | string => {
   const open: Record<string, string> = {};
   let defaultBrowser = false;
+  let remote = false;
   const given = words(args);
   for (let index = 0; index < given.length; index++) {
     const word = given[index] ?? '';
     if (word === '--default-browser') {
       defaultBrowser = true;
+      continue;
+    }
+    if (word === '--remote') {
+      remote = true;
+      continue;
+    }
+    if (NUMBER.test(word)) {
+      if (open['from-pr'] !== undefined) {
+        return 'give one pull request';
+      }
+      open['from-pr'] = word;
       continue;
     }
     const [flag = '', inline] = word.split(/=(.*)/s);
@@ -85,12 +107,29 @@ const parseOpenArgs = (args: string): Asked | string => {
     if (value === undefined || value === '') {
       return `--${name} needs a value`;
     }
+    if (name === 'from-pr') {
+      if (open[name] !== undefined) {
+        return 'give one pull request';
+      }
+      if (!NUMBER.test(value)) {
+        return `not the number of a pull request: ${value}`;
+      }
+    }
     open[name] = value;
+  }
+  const { 'from-pr': fromPr, ...rest } = open;
+  if (fromPr !== undefined) {
+    return Object.keys(rest).length > 0
+      ? 'a pull request gives the target and the base: give no --base, --worktree or --branch'
+      : { open: { from_pr: Number(fromPr), ...(remote ? { remote } : {}) }, defaultBrowser };
+  }
+  if (remote) {
+    return '--remote needs a pull request';
   }
   if (open['worktree'] !== undefined && open['branch'] !== undefined) {
     return 'give --worktree or --branch, not both';
   }
-  return { open, defaultBrowser };
+  return { open: rest, defaultBrowser };
 };
 
 export const register: Register = (on) => {

@@ -47,6 +47,34 @@ describe('parseCommand', () => {
     expect(parseCommand(['mcp', '--base', 'main']).kind).toBe('invalid');
   });
 
+  test('--from-pr, or a number alone, takes the target from a pull request', () => {
+    const from = (number: number, remote: boolean) => ({
+      kind: 'start-from-pr',
+      open: true,
+      serve: { dev: false },
+      from: { number, remote },
+    });
+    expect(parseCommand(['--from-pr', '123'])).toEqual(from(123, false));
+    expect(parseCommand(['123'])).toEqual(from(123, false));
+    expect(parseCommand(['--from-pr', '123', '--remote'])).toEqual(from(123, true));
+    expect(parseCommand(['--remote', '123'])).toEqual(from(123, true));
+    for (const args of [
+      ['--from-pr', 'x'],
+      ['--from-pr', '0'],
+      ['0'],
+      ['1', '2'],
+      ['1', '--from-pr', '1'],
+      ['1', '--base', 'main'],
+      ['1', '--branch', 'feature'],
+      ['--from-pr', '1', '--worktree', '.'],
+      ['--remote'],
+      ['mcp', '--from-pr', '1'],
+      ['mcp', '--remote'],
+    ]) {
+      expect(parseCommand(args).kind, args.join(' ')).toBe('invalid');
+    }
+  });
+
   test('mcp serves MCP tools', () => {
     expect(parseCommand(['mcp'])).toEqual({ kind: 'mcp', serve: { dev: false } });
   });

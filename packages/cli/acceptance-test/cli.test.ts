@@ -1,7 +1,7 @@
 import { createORPCClient } from '@orpc/client';
 import { RPCLink } from '@orpc/client/fetch';
 import type { ApiClient } from '@stetline/api';
-import { GitFixture } from '@stetline/git/test-support';
+import { GhFixture, GitFixture } from '@stetline/git/test-support';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { createRequire } from 'node:module';
@@ -28,13 +28,13 @@ afterEach(() => {
  * Starts `stetline` with the given arguments. `url` resolves the URL it prints, and `stop` ends it
  * and waits until it has ended.
  */
-const start = (args: readonly string[]) => {
+const start = (args: readonly string[], env: Readonly<Record<string, string>> = {}) => {
   // Node.js itself, not the `tsx` command: that is a shell script that runs Node.js as its child,
   // so `kill` would end the script and leave the server running.
   const child = spawn(
     process.execPath,
     ['--import', tsx, join(root, 'packages/cli/src/cli.ts'), ...args],
-    { cwd: repo.dir },
+    { cwd: repo.dir, env: { ...process.env, ...env } },
   );
   const exited = once(child, 'exit');
   const url = new Promise<string>((resolve, reject) => {
@@ -46,7 +46,11 @@ const start = (args: readonly string[]) => {
         resolve(match[0]);
       }
     });
-    child.on('exit', (code) => reject(new Error(`stetline exited with ${code}`)));
+    let errors = '';
+    child.stderr.setEncoding('utf8').on('data', (chunk: string) => {
+      errors += chunk;
+    });
+    child.on('close', (code) => reject(new Error(`stetline exited with ${code}: ${errors}`)));
   });
   const stop = async (): Promise<void> => {
     child.kill();
@@ -114,6 +118,36 @@ describe('stetline', () => {
     const worktree = await review(['--base', 'main', '--worktree', '.']);
     expect(worktree.target).toMatchObject({ kind: 'worktree', branch: 'feature' });
     expect(worktree.files.map((file) => file.path)).toEqual(['b.ts', 'c.ts']);
+  });
+
+  test('REQ-CLI-START: takes the base and the target from a pull request', async () => {
+    const gh = new GhFixture();
+    try {
+      const base = repo.commit('base', { 'a.ts': ['a1'] });
+      repo.git('remote', 'add', 'origin', 'https://example.com/origin.git');
+      repo.setMainline(base);
+      repo.git('checkout', '--quiet', '-b', 'feature');
+      const tip = repo.commit('change', { 'b.ts': ['b1'] });
+      repo.git('update-ref', 'refs/remotes/origin/feature', tip);
+      repo.write({ 'c.ts': ['c1'] });
+      gh.pullRequest(12, 'feature', 'main', tip);
+      const files = async (args: readonly string[]) => {
+        const { url, stop } = start(['--no-open', ...args], { PATH: gh.path });
+        try {
+          const api: ApiClient = createORPCClient(new RPCLink({ url: `${await url}rpc` }));
+          return (await api.review.get()).files.map((file) => file.path);
+        } finally {
+          await stop();
+        }
+      };
+      expect(await files(['12'])).toEqual(['b.ts', 'c.ts']);
+      expect(await files(['--from-pr', '12', '--remote'])).toEqual(['b.ts']);
+      await expect(files(['13'])).rejects.toThrow(
+        /exited with 1: could not look up pull request #13/,
+      );
+    } finally {
+      gh.dispose();
+    }
   });
 
   test.todo('REQ-CLI-STANDALONE: works without an agent, and from any MCP client without the mod');
