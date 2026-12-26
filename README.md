@@ -67,6 +67,8 @@ Stetline listens only on `127.0.0.1`. It does not change your index, branches or
 
 A working tree includes your uncommitted changes.
 
+In Claude desktop, `/stetline` opens Stetline in the browser pane. Add `--default-browser` to open it in your default browser instead.
+
 ## Other agents
 
 Add Stetline as an MCP server:
