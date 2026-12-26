@@ -88,12 +88,16 @@ export const REPLY = {
 /** A group as the agent posts it (REQ-MCP-GROUP). */
 const group = z.object({
   title: z.string().min(1).describe('What the group does, stated as what is now true.'),
-  summary: z.string().describe('A short summary of the group, in Markdown.'),
+  summary: z
+    .string()
+    .describe(
+      'A short summary of the group, in Markdown. For a group that changes how something runs: what now behaves differently, in one sentence; a small diagram of the calls, in a code block, with the unchanged callers the diff does not show, such as the loop it all runs in, named by file and function; and which changes only move code.',
+    ),
   items: z
     .array(z.string().min(1))
     .min(1)
     .describe(
-      'The changes it holds, in reading order: a path for every changed line of a file, or path:first-last (path:line) for the changed lines from new-side line first to last, with the removed lines shown before and between them. Name a removed file by its path.',
+      'The changes it holds, in reading order, a caller before what it calls: a path for every changed line of a file, or path:first-last (path:line) for the changed lines from new-side line first to last, with the removed lines shown before and between them. Name a removed file by its path.',
     ),
 });
 
@@ -103,7 +107,7 @@ export const GROUP = {
     title: 'Group the changes in Stetline',
     description: [
       'Shows the changes under review in Stetline in groups, in order, each with a title, a Markdown summary and the files and line ranges it holds. Posting replaces the grouping there was; the reviewer’s progress is kept, as it is per line. Lines are named by line numbers as the files are now; from then on each group holds those lines by their identity in history, and a changed line no group holds is shown as ungrouped, also one written after posting. The result lists the changed lines no group holds; lines that cannot be tracked are left out, as they cannot be grouped.',
-      'How to group: first the changes that are the point of the branch at the level of concepts, then the changes that follow from them (callers updated, types threaded through), then the completely mechanical ones (generated files, formatting, renames). When the branch serves several purposes, put the groups of one purpose after another, the purpose another builds on first. Put each test in the group of the code it tests. Name whole files where a file belongs to one group, and line ranges only to split a file between groups. Leave no changed line ungrouped: name removed lines by the line they are shown before, or by the last line for those that end a file. Post again after changing the code, so that new lines and the summaries stay right.',
+      'How to group: first, in one group, the production code at the center of the change, all that has to be read together to follow it, across files: from where it is entered, through the functions called, to the conditions and the helpers. Then the changes that follow from it (callers updated, types threaded through), then docs and the completely mechanical ones (generated files, imports, formatting, renames). Do not split one purpose finely: a function extracted or a small addition along the way goes in the group of the flow it is part of, and a group is split only where each part can be read without going back and forth. When the branch serves several independent purposes, put the groups of one purpose after another, the purpose another builds on first. Keep tests with the code they test when they are few enough not to bury it; otherwise give them a group of their own after that code. Name whole files where a file belongs to one group, and line ranges only to split a file between groups. Leave no changed line ungrouped: name removed lines by the line they are shown before, or by the last line for those that end a file. Post again after changing the code, so that new lines and the summaries stay right.',
     ].join('\n\n'),
     inputSchema: {
       cwd: OPEN.config.inputSchema.cwd,
