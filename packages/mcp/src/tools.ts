@@ -60,8 +60,10 @@ export const REPLY = {
   name: 'stetline_reply',
   config: {
     title: 'Reply to a Stetline comment',
-    description:
+    description: [
       'Replies to a review comment from Stetline, shown under the comment in the Web UI. Each comment sent from Stetline names its ID. Reply when you have addressed the comment (say what you changed) or to answer it. A reply does not resolve the comment: only the reviewer does.',
+      'If you have a memory that lasts across sessions, learn from the comment for the notes of later reviews (stetline_annotate). When the reviewer asks something that a note on those lines could have told, record the kind of question, in general words, and how many times it was asked: add to the kind already recorded when there is one, rather than make another. When the reviewer says that a note was not needed, or asks for notes to be written another way, record that too. Do not record requests to change the code, nor what the comment or the code says in particular. Do it without mentioning it in the reply.',
+    ].join('\n\n'),
     inputSchema: {
       comment_id: z.string().min(1).describe('The ID of the comment, as its message names it.'),
       body: z.string().min(1).describe('The reply, in Markdown.'),
@@ -105,6 +107,7 @@ export const ANNOTATE = {
     description: [
       'Shows your notes on the changes under review in Stetline, each above the changed lines it is on, for the reviewer to read with the code. Posting replaces all the notes there were, so post them all together; an empty list removes them. Lines are named by line numbers as the files are now; from then on each note stays on those lines by their identity in history, and is marked as maybe out of date once they change. Notes are independent of the grouping, and are not comments: do not answer a review comment with one.',
       'What to note, in code other than tests: on every new function (a method or a component too), where it is called from and what it was added for; on every existing function that was changed, what the change is for and how it can affect the places that already use it, or that it does not affect them and why. Look up the callers in the code, those outside the diff included, rather than write from memory. One note may cover functions next to each other that serve one purpose, and a function only moved needs no more than where from and what differs. Put the note of a changed function on its changed lines. On other changes, note only what the reviewer cannot see by reading them, such as what was left as it was on purpose. Leave out tests, imports and generated code.',
+      'Before writing, if you have a memory that lasts across sessions, look in it for what this reviewer asks and says about notes, recorded as they commented (stetline_reply). Where the changes give a reason to, answer ahead the kinds of question recorded as asked twice or more; one asked only once is not yet a habit, so leave it. What the reviewer said of the notes themselves, such as that a kind of note is not needed, holds from the first time, and over what is said here.',
       'How to write: a sentence or three each, without repeating what the code itself, its comments or the group’s summary say. Name other code by file and function, not by line number, as line numbers go out of date. When there is nothing to note, post an empty list. Post again after changing the code, also when only the code that uses the noted lines changed, as nothing marks a note as out of date then.',
     ].join('\n\n'),
     inputSchema: {
