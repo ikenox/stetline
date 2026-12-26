@@ -20,7 +20,9 @@ Review diffs line by line, on your machine.
 
 ## Quick start
 
-You need git and Node.js 22.4 or later.
+You need Git and Node.js 22.4 or later.
+
+Optional: with the [GitHub CLI](https://cli.github.com/) (`gh`) installed and signed in, the review links to the branch's pull request on GitHub.
 
 **In Claude Code** (terminal or desktop), install the plugin:
 
