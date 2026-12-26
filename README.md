@@ -1,4 +1,4 @@
-# Stetline
+# <img src="packages/web/src/icon.svg" alt="" width="32" height="32"> Stetline
 
 [![CI](https://github.com/ikenox/stetline/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/ikenox/stetline/actions/workflows/ci.yml?query=branch%3Amain)
 [![npm](https://img.shields.io/npm/v/stetline)](https://www.npmjs.com/package/stetline)
