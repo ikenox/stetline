@@ -1211,14 +1211,14 @@ describe('groups of changes', () => {
     expect(groupAt(session, 'a.ts', 'add', 'between')).toBe('All');
   });
 
-  test('REQ-APP-GROUP-REQUEST: asks the agent for a grouping, and to post it again with the lines in no group', async () => {
+  test('REQ-APP-GROUP-REQUEST: asks the agent for a grouping and notes, and to post them again with the lines in no group', async () => {
     env.repo.commit('add', { 'a.ts': [...lines('a', 10), 'n1', 'n2'] });
     const session = await open();
     expect(session.groupingAwaited).toBe(false);
     await session.requestGrouping();
     expect(session.groupingAwaited).toBe(true);
     expect(env.deps.feedback.sent.at(-1)).toMatch(
-      /^The reviewer asks you to group the changes under review in Stetline.* with stetline_group\.$/,
+      /^The reviewer asks you to group the changes under review in Stetline.* with stetline_group, .* with stetline_annotate\.$/,
     );
     // Awaited through a refresh and a grouping that is refused, until one is taken; and only on
     // the branch it was asked for.
@@ -1234,8 +1234,119 @@ describe('groups of changes', () => {
     await session.requestGrouping();
     const [ask, ...rest] = env.deps.feedback.sent.at(-1)?.split('\n') ?? [];
     expect(ask).toMatch(
-      /^The reviewer asks you to post the grouping .* again with stetline_group\.$/,
+      /^The reviewer asks you to post the grouping .* again with stetline_group, .* with stetline_annotate\.$/,
     );
     expect(rest).toEqual(['These changed lines are in no group now:', '- a.ts:12']);
+  });
+});
+
+describe('notes on the changes', () => {
+  /** The agent's notes in the diff: the lines each is on, and whether it is outdated. */
+  const shown = (session: ReviewSession) =>
+    session.notes.map(({ body, location }) => {
+      const file = session.files[location.file];
+      return {
+        body,
+        path: file?.path,
+        lines: file?.rows.slice(location.firstRow, location.lastRow + 1).map((row) => row.text),
+        outdated: location.outdated,
+      };
+    });
+
+  const onN = [{ at: 'a.ts:11-12', body: 'Used by x' }];
+
+  test('REQ-APP-NOTE: notes belong to the workspace, stay after reopening, need no grouping, and posting again replaces them all', async () => {
+    env.repo.commit('add', { 'a.ts': [...lines('a', 10), 'n1', 'n2'] });
+    await (await open()).annotate(onN);
+    const reopened = await open();
+    expect(reopened.grouping).toBeNull();
+    expect(shown(reopened)).toEqual([
+      { body: 'Used by x', path: 'a.ts', lines: ['n1', 'n2'], outdated: false },
+    ]);
+    env.repo.git('checkout', '--quiet', '-b', 'elsewhere');
+    expect((await open()).notes).toEqual([]);
+    env.repo.git('checkout', '--quiet', 'feature');
+    const session = await open();
+    await session.annotate([{ at: 'a.ts:12', body: 'Other' }]);
+    expect(shown(session).map((note) => note.body)).toEqual(['Other']);
+    await session.annotate([]);
+    expect((await open()).notes).toEqual([]);
+  });
+
+  test('REQ-APP-NOTE: posting notes leaves the checked state and the comments as they are', async () => {
+    env.repo.commit('add', { 'a.ts': [...lines('a', 10), 'n1', 'n2'] });
+    const session = await open();
+    const { file, row } = at(session, 'a.ts', 'add', 'n1');
+    await session.mark(file, [{ first: row, last: row }], true);
+    await session.annotate(onN);
+    expect(session.progress(file)).toMatchObject({ reviewed: 1, total: 2 });
+    expect(session.comments).toEqual([]);
+  });
+
+  test('REQ-APP-NOTE-RESOLVE: notes are read against the lines as they are when posted, edits not yet shown included', async () => {
+    const session = await open();
+    env.repo.write({ 'a.ts': ['top', ...lines('a', 10), 'n1'] });
+    await session.annotate([
+      { at: 'a.ts:12', body: 'one' },
+      { at: 'a.ts', body: 'the same line too' },
+    ]);
+    expect(shown(session)[0]).toMatchObject({ lines: ['n1'] });
+    expect(session.notes).toHaveLength(2);
+  });
+
+  test('REQ-APP-NOTE-RESOLVE: notes that name what the diff does not have are not taken, and those there were stay', async () => {
+    env.repo.commit('add', { 'a.ts': [...lines('a', 10), 'n1', 'n2'] });
+    const session = await open();
+    await session.annotate(onN);
+    await expect(
+      session.annotate([
+        { at: 'a.ts:11', body: 'fine' },
+        { at: 'b.ts', body: 'x' },
+        { at: 'a.ts:1', body: 'x' },
+      ]),
+    ).rejects.toMatchObject({
+      name: 'NotesError',
+      problems: [expect.stringContaining('b.ts'), expect.stringContaining('a.ts:1')],
+    });
+    expect(shown(await open()).map((note) => note.body)).toEqual(['Used by x']);
+  });
+
+  test('REQ-APP-NOTE-TRACK: a note stays on its lines through commits, edits elsewhere and renames', async () => {
+    env.repo.write({ 'a.ts': [...lines('a', 10), 'n1', 'n2'] });
+    await (await open()).annotate(onN);
+    env.repo.commit('commit them', { 'a.ts': ['top', ...lines('a', 10), 'n1', 'n2'] });
+    env.repo.git('mv', 'a.ts', 'b.ts');
+    env.repo.commit('rename', {});
+    expect(shown(await open())).toEqual([
+      { body: 'Used by x', path: 'b.ts', lines: ['n1', 'n2'], outdated: false },
+    ]);
+  });
+
+  test('REQ-APP-NOTE-TRACK: a note is outdated once a line of its own is rewritten or one is written among them, and gone once all are', async () => {
+    env.repo.commit('add', { 'a.ts': [...lines('a', 10), 'n1', 'n2'] });
+    const session = await open();
+    await session.annotate(onN);
+    env.repo.write({ 'a.ts': [...lines('a', 10), 'n1', 'between', 'n2'] });
+    await session.refresh();
+    expect(shown(session)).toMatchObject([{ lines: ['n1', 'between', 'n2'], outdated: true }]);
+    env.repo.write({ 'a.ts': [...lines('a', 10), 'n1', 'N2'] });
+    await session.refresh();
+    expect(shown(session)).toMatchObject([{ lines: ['n1'], outdated: true }]);
+    env.repo.write({ 'a.ts': [...lines('a', 10), 'N1', 'N2'] });
+    await session.refresh();
+    expect(session.notes).toEqual([]);
+  });
+
+  test('REQ-APP-GROUP-REQUEST: notes are awaited from the request until they are taken, apart from the grouping', async () => {
+    env.repo.commit('add', { 'a.ts': [...lines('a', 10), 'n1', 'n2'] });
+    const session = await open();
+    expect(session.notesAwaited).toBe(false);
+    await session.requestGrouping();
+    await session.group([{ title: 'All', summary: '', items: ['a.ts'] }]);
+    expect(session.notesAwaited).toBe(true);
+    await expect(session.annotate([{ at: 'b.ts', body: 'x' }])).rejects.toThrow();
+    expect(session.notesAwaited).toBe(true);
+    await session.annotate([]);
+    expect(session.notesAwaited).toBe(false);
   });
 });

@@ -10,6 +10,7 @@ import type {
   GroupRun,
   Hunk,
   LineProgress,
+  Note,
   Review,
   ReviewChange,
   RowChange,
@@ -31,7 +32,7 @@ import {
   placeRows,
   RowOutOfRangeError,
 } from '@stetline/review';
-import type { GroupInput, Group as StoredGroup, UngroupedRun } from '@stetline/review';
+import type { GroupInput, Group as StoredGroup, NoteInput, UngroupedRun } from '@stetline/review';
 import { createHash } from 'node:crypto';
 
 import type { Watcher } from './working-tree-watcher';
@@ -232,6 +233,11 @@ const toGrouping = (session: ReviewSession): Grouping | null => {
   return { groups: grouping.groups.map(toGroup), ungrouped, ungroupedLines, runs };
 };
 
+const toNotes = (session: ReviewSession): Note[] => {
+  const postedAt = session.notesPostedAt ?? 0;
+  return session.notes.map(({ body, location }) => ({ body, postedAt, ...location }));
+};
+
 const toReview = (versionOf: VersionOf, session: ReviewSession): Review => ({
   target: session.target,
   base: session.base,
@@ -240,6 +246,8 @@ const toReview = (versionOf: VersionOf, session: ReviewSession): Review => ({
   comments: session.comments.map((comment) => toComment(comment, session.files)),
   grouping: toGrouping(session),
   groupingAwaited: session.groupingAwaited,
+  notes: toNotes(session),
+  notesAwaited: session.notesAwaited,
   errors: session.errors,
 });
 
@@ -469,6 +477,19 @@ export const createReviewApi = (
     }
   };
 
+  /**
+   * Puts the agent's notes in place of the workspace's (REQ-MCP-NOTE), and has open Web UIs show
+   * them. Throws a `NotesError` naming the problems when the diff does not have what they name.
+   */
+  const annotate = async (notes: readonly NoteInput[]): Promise<void> => {
+    try {
+      await serially(async () => (await loaded()).annotate(notes));
+    } finally {
+      // Posting loads the target again, whether the notes are taken or not.
+      changes.publish('review', { kind: 'loaded' });
+    }
+  };
+
   const router = os.router({
     review: {
       get: os.review.get.handler(({ errors }) =>
@@ -593,6 +614,7 @@ export const createReviewApi = (
     router,
     reply,
     group,
+    annotate,
     open,
     /**
      * Releases what the API holds apart from the HTTP server, so that closing an app server

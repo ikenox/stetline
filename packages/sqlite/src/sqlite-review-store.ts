@@ -1,7 +1,7 @@
 import type { ReviewStore } from '@stetline/application';
 import { observeWorkingTree } from '@stetline/lineage';
 import type { SnapshotRecord, SnapshotRef } from '@stetline/lineage';
-import type { Comment, Grouping, Reply, ReplyAuthor } from '@stetline/review';
+import type { Comment, GroupItem, Grouping, Notes, Reply, ReplyAuthor } from '@stetline/review';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -47,6 +47,11 @@ CREATE INDEX IF NOT EXISTS workspace_comment_replies_by_comment
 CREATE TABLE IF NOT EXISTS workspace_groupings (
   workspace TEXT PRIMARY KEY,
   grouping TEXT NOT NULL,
+  last_used INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS workspace_notes (
+  workspace TEXT PRIMARY KEY,
+  notes TEXT NOT NULL,
   last_used INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS migrations (name TEXT PRIMARY KEY);
@@ -117,6 +122,13 @@ const isReply = (value: unknown): value is Reply =>
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null;
 
+/** Whether a value names lines as an item of a grouping and a note do. */
+const isItem = (value: unknown): value is GroupItem =>
+  isRecord(value) &&
+  typeof value['path'] === 'string' &&
+  Array.isArray(value['keys']) &&
+  value['keys'].every((key) => typeof key === 'string');
+
 /**
  * Whether a stored grouping has the shape this version reads; one of another shape (e.g. of an
  * earlier development version) is not read, so that it cannot keep the review from opening.
@@ -130,14 +142,15 @@ const isGrouping = (value: unknown): value is Grouping =>
       typeof group['title'] === 'string' &&
       typeof group['summary'] === 'string' &&
       Array.isArray(group['items']) &&
-      group['items'].every(
-        (item) =>
-          isRecord(item) &&
-          typeof item['path'] === 'string' &&
-          Array.isArray(item['keys']) &&
-          item['keys'].every((key) => typeof key === 'string'),
-      ),
+      group['items'].every(isItem),
   );
+
+/** Whether stored notes have the shape this version reads, as for a grouping. */
+const isNotes = (value: unknown): value is Notes =>
+  isRecord(value) &&
+  typeof value['postedAt'] === 'number' &&
+  Array.isArray(value['notes']) &&
+  value['notes'].every((note) => isItem(note) && 'body' in note && typeof note.body === 'string');
 
 const toSnapshot = (row: Record<string, unknown>): SnapshotRecord => ({
   seq: Number(row['seq']),
@@ -380,6 +393,32 @@ export class SqliteReviewStore implements ReviewStore {
     return Promise.resolve();
   }
 
+  notes(workspace: string): Promise<Notes | null> {
+    const row = this.#db
+      .prepare('SELECT notes FROM workspace_notes WHERE workspace = ?')
+      .get(workspace);
+    const notes: unknown = row === undefined ? null : JSON.parse(String(row['notes']));
+    return Promise.resolve(isNotes(notes) ? notes : null);
+  }
+
+  saveNotes(workspace: string, notes: Notes, now: number): Promise<void> {
+    this.#db
+      .prepare(
+        `INSERT INTO workspace_notes (workspace, notes, last_used) VALUES (?, ?, ?)
+         ON CONFLICT (workspace) DO UPDATE
+           SET notes = excluded.notes, last_used = excluded.last_used`,
+      )
+      .run(workspace, JSON.stringify(notes), now);
+    return Promise.resolve();
+  }
+
+  touchNotes(workspace: string, now: number): Promise<void> {
+    this.#db
+      .prepare('UPDATE workspace_notes SET last_used = ? WHERE workspace = ?')
+      .run(now, workspace);
+    return Promise.resolve();
+  }
+
   snapshots(worktree: string): Promise<SnapshotRecord[]> {
     return Promise.resolve(this.#snapshots(worktree));
   }
@@ -416,6 +455,7 @@ export class SqliteReviewStore implements ReviewStore {
       this.#db.prepare('DELETE FROM comments WHERE last_used < ?').run(limit);
       this.#db.prepare('DELETE FROM workspace_comments WHERE last_used < ?').run(limit);
       this.#db.prepare('DELETE FROM workspace_groupings WHERE last_used < ?').run(limit);
+      this.#db.prepare('DELETE FROM workspace_notes WHERE last_used < ?').run(limit);
       this.#db
         .prepare(
           `DELETE FROM workspace_comment_replies WHERE NOT EXISTS (

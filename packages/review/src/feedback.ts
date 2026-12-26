@@ -112,9 +112,10 @@ export const formatReply = (comment: Comment, reply: Reply, place?: Elsewhere): 
   ].join('\n');
 
 /**
- * Formats the reviewer's request to group the changes (REQ-APP-GROUP-REQUEST): where the target
- * is when it is not the session's working tree, and, when a grouping was posted, the changed lines
- * that no group holds now. How to group is the tool's to say, not the message's.
+ * Formats the reviewer's request to group the changes and post notes on them
+ * (REQ-APP-GROUP-REQUEST): where the target is when it is not the session's working tree, and, when
+ * a grouping was posted, the changed lines that no group holds now. How to group and what to note
+ * are the tools' to say, not the message's.
  */
 export const formatGroupRequest = (
   grouping: Grouping | null,
@@ -123,8 +124,8 @@ export const formatGroupRequest = (
 ): string => {
   const ask =
     grouping === null
-      ? `The reviewer asks you to group the changes under review in Stetline${elsewhereOf(place)} with stetline_group.`
-      : `The reviewer asks you to post the grouping of the changes under review in Stetline${elsewhereOf(place)} again with stetline_group.`;
+      ? `The reviewer asks you to group the changes under review in Stetline${elsewhereOf(place)} with stetline_group, and to post your notes on them with stetline_annotate.`
+      : `The reviewer asks you to post the grouping of the changes under review in Stetline${elsewhereOf(place)} again with stetline_group, and your notes on them with stetline_annotate.`;
   if (grouping === null || ungrouped.length === 0) {
     return ask;
   }

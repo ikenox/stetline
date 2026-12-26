@@ -186,6 +186,20 @@ export type Grouping = {
   readonly runs: readonly (readonly GroupRun[])[];
 };
 
+/** A note of the agent's on changed lines (REQ-WEB-NOTE). */
+export type Note = {
+  /** Markdown. */
+  readonly body: string;
+  /** When it was posted, in milliseconds since the epoch. */
+  readonly postedAt: number;
+  /** The file it is on, by index, and the first and the last of its lines in the diff. */
+  readonly file: number;
+  readonly firstRow: number;
+  readonly lastRow: number;
+  /** Whether its lines are no longer those it was posted on (REQ-APP-NOTE-TRACK). */
+  readonly outdated: boolean;
+};
+
 /**
  * The review of the target, without any file's rows: what the file list, the comments and the
  * notices show. Rows are loaded per file with `review.file`.
@@ -201,6 +215,10 @@ export type Review = {
   readonly grouping: Grouping | null;
   /** Whether the agent was asked for a grouping and has not posted it yet. */
   readonly groupingAwaited: boolean;
+  /** The agent's notes with lines in the diff, in the order it posted them. */
+  readonly notes: readonly Note[];
+  /** Whether the agent was asked for notes and has not posted them yet. */
+  readonly notesAwaited: boolean;
   /** Why lines cannot be tracked, and broken invariants. */
   readonly errors: readonly string[];
 };
@@ -345,8 +363,8 @@ export const contract = {
   },
   grouping: {
     /**
-     * Asks the agent to group the changes, or to post its grouping again with the lines no group
-     * holds (REQ-WEB-GROUP-REQUEST).
+     * Asks the agent to group the changes and post its notes on them, or to post both again with
+     * the lines no group holds (REQ-WEB-GROUP-REQUEST).
      */
     request: onReview.output(review),
   },

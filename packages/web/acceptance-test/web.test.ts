@@ -674,7 +674,9 @@ describe('Web UI', { timeout: 30_000 }, () => {
     await page.getByLabel('Comment', { exact: true }).fill('Later');
     await page.keyboard.press('Shift+ControlOrMeta+Enter');
     await server.group([{ title: 'All', summary: '', items: ['a.ts', 'b.ts'] }]);
+    await server.annotate([{ at: 'b.ts', body: 'Used by a' }]);
     await page.getByRole('button', { name: 'Regroup' }).waitFor();
+    await page.getByRole('button', { name: 'Notes', exact: true }).waitFor();
     await page.getByRole('button', { name: 'Send 1 pending' }).waitFor();
     const tooltips: string[] = [];
     for (const button of await page.locator('header.toolbar button').all()) {
@@ -685,7 +687,8 @@ describe('Web UI', { timeout: 30_000 }, () => {
       'Show the comment list: 2 unresolved',
       'Show the changes by group',
       'Show the changes by file',
-      'Ask the agent to post its grouping again',
+      'Hide the notes on the changes',
+      'Ask the agent to post its grouping and notes again',
       'Send the pending comments and replies to the agent',
     ]);
   });
@@ -1028,13 +1031,15 @@ describe('Web UI', { timeout: 30_000 }, () => {
 
   test('REQ-WEB-GROUP-REQUEST: asks the agent to group the changes, and to post the grouping again, showing whether some changes are in no group', async () => {
     const request = page.getByRole('button', { name: 'Group changes' });
-    await expect(tooltipOf(request)).resolves.toBe('Ask the agent to group the changes');
+    await expect(tooltipOf(request)).resolves.toBe(
+      'Ask the agent to group the changes and note on them',
+    );
     await request.click();
     await expect
       .poll(() => sent().map((item) => item.text))
       .toEqual([expect.stringMatching(/^The reviewer asks you to group the changes/)]);
     // Waited for until the grouping comes, whatever else changes and when loaded again.
-    const waiting = page.getByRole('button', { name: 'Waiting for the grouping' });
+    const waiting = page.getByRole('button', { name: 'Waiting for the agent' });
     await waiting.locator('.spinner').waitFor();
     repo.write({ 'c.md': ['c1'] });
     await row('add', 'c1').waitFor();
@@ -1043,10 +1048,14 @@ describe('Web UI', { timeout: 30_000 }, () => {
     repo.write({ 'c.md': null });
     await expect.poll(() => row('add', 'c1').count()).toBe(0);
     await server.group([{ title: 'Core', summary: '', items: ['a.ts'] }]);
+    // The grouping is shown as it comes, and the notes are still waited for.
+    await page.locator('.group-header', { hasText: 'Core' }).waitFor();
+    await waiting.locator('.spinner').waitFor();
+    await server.annotate([]);
     const regroup = page.getByRole('button', { name: /^Regroup/ });
     await regroup.locator('.dot').waitFor();
     await expect(tooltipOf(regroup)).resolves.toBe(
-      'Ask the agent to post its grouping again: some changes are in no group',
+      'Ask the agent to post its grouping and notes again: some changes are in no group',
     );
     await regroup.click();
     await expect
@@ -1055,11 +1064,61 @@ describe('Web UI', { timeout: 30_000 }, () => {
     // The same grouping posted again ends the wait too.
     await waiting.locator('.spinner').waitFor();
     await server.group([{ title: 'Core', summary: '', items: ['a.ts'] }]);
+    await server.annotate([]);
     await regroup.locator('.dot').waitFor();
     // Nothing is left out: no dot.
     await server.group([{ title: 'All', summary: '', items: ['a.ts', 'b.ts'] }]);
     await expect.poll(() => regroup.locator('.dot').count()).toBe(0);
     await regroup.waitFor();
+  });
+
+  test("REQ-WEB-NOTE: shows the agent's notes above their lines, by file and by group, apart from the comments, and says when one may be out of date", async () => {
+    await server.annotate([
+      { at: 'a.ts:2', body: 'Read by **b.ts**' },
+      { at: 'b.ts', body: 'New here' },
+    ]);
+    const note = page.getByRole('note').filter({ hasText: 'Read by b.ts' });
+    await note.waitFor();
+    await expect(note.locator('strong').textContent()).resolves.toBe('b.ts');
+    expect((await note.textContent())?.trim()).toBe('Read by b.ts');
+    await expect(note.getAttribute('title')).resolves.toMatch(/^Posted ./);
+    /** The text of the row under the note. */
+    const under = () =>
+      page.locator('tr.note-row', { has: note }).locator('xpath=following-sibling::tr[1]');
+    // The removed line goes with the line it is shown before.
+    await expect(under().getAttribute('class')).resolves.toContain('del');
+    await expect(page.getByRole('group', { name: 'Comment thread' }).count()).resolves.toBe(0);
+    await expect(page.getByRole('img', { name: /unresolved/ }).count()).resolves.toBe(1);
+
+    // By group, once, under the group of its first line.
+    await server.group([
+      { title: 'New', summary: '', items: ['b.ts'] },
+      { title: 'Edit', summary: '', items: ['a.ts'] },
+    ]);
+    await page.locator('.group-header', { hasText: 'Edit' }).waitFor();
+    await expect
+      .poll(() => page.getByRole('note').allTextContents())
+      .toEqual([expect.stringContaining('New here'), expect.stringContaining('Read by b.ts')]);
+
+    await expect(note.getByText('May be out of date').count()).resolves.toBe(0);
+    repo.write({ 'a.ts': ['a1', 'B2', ...lines('a', 10).slice(2)] });
+    await note.getByText('May be out of date').waitFor();
+  });
+
+  test("REQ-WEB-NOTE-TOGGLE: hides the agent's notes and shows them again, keeping the choice", async () => {
+    const toggle = page.getByRole('button', { name: 'Notes', exact: true });
+    await expect(toggle.count()).resolves.toBe(0);
+    await server.annotate([{ at: 'a.ts:2', body: 'Read by b' }]);
+    const note = page.getByRole('note');
+    await note.waitFor();
+    await toggle.click();
+    await note.waitFor({ state: 'detached' });
+    await page.reload();
+    await row('add', 'A2').waitFor();
+    await expect(toggle.getAttribute('aria-pressed')).resolves.toBe('false');
+    await expect(note.count()).resolves.toBe(0);
+    await toggle.click();
+    await note.waitFor();
   });
 
   test.todo('REQ-WEB-LAYOUT: switches between unified and split layouts');

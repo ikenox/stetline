@@ -1,6 +1,6 @@
 import type { Ancestry, Commit, SnapshotRecord, SnapshotRef } from '@stetline/lineage';
 import type { EdgeDiff, ReviewKey } from '@stetline/lineage';
-import type { Comment, Grouping, Reply, ReplyAuthor } from '@stetline/review';
+import type { Comment, Grouping, Notes, Reply, ReplyAuthor } from '@stetline/review';
 
 export type CommandResult = {
   readonly exitCode: number;
@@ -79,6 +79,13 @@ export interface ReviewStore {
   saveGrouping(workspace: string, grouping: Grouping, now: number): Promise<void>;
   /** Records that the workspace's grouping was used (displayed) now. */
   touchGrouping(workspace: string, now: number): Promise<void>;
+
+  /** The notes the agent last posted for a workspace (REQ-APP-NOTE), or null when none. */
+  notes(workspace: string): Promise<Notes | null>;
+  /** Puts notes in place of the workspace's, and records that they were used now. */
+  saveNotes(workspace: string, notes: Notes, now: number): Promise<void>;
+  /** Records that the workspace's notes were used (displayed) now. */
+  touchNotes(workspace: string, now: number): Promise<void>;
 
   /** Snapshots observed on a working tree, in observation order. */
   snapshots(worktree: string): Promise<SnapshotRecord[]>;

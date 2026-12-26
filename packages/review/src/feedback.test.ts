@@ -163,19 +163,19 @@ describe('formatGroupRequest', () => {
     shown: null,
   });
 
-  test('REQ-APP-GROUP-REQUEST: asks for a grouping, naming where the target is when elsewhere', () => {
+  test('REQ-APP-GROUP-REQUEST: asks for a grouping and notes, naming where the target is when elsewhere', () => {
     expect(formatGroupRequest(null, [run(1)])).toBe(
-      'The reviewer asks you to group the changes under review in Stetline with stetline_group.',
+      'The reviewer asks you to group the changes under review in Stetline with stetline_group, and to post your notes on them with stetline_annotate.',
     );
     expect(formatGroupRequest(null, [], { kind: 'worktree', worktree: '/w', branch: 'b' })).toBe(
-      'The reviewer asks you to group the changes under review in Stetline, in the working tree /w on branch b with stetline_group.',
+      'The reviewer asks you to group the changes under review in Stetline, in the working tree /w on branch b with stetline_group, and to post your notes on them with stetline_annotate.',
     );
   });
 
-  test('REQ-APP-GROUP-REQUEST: asks to post the grouping again, with the lines in no group', () => {
+  test('REQ-APP-GROUP-REQUEST: asks to post the grouping and the notes again, with the lines in no group', () => {
     expect(formatGroupRequest(grouping, [run(1), run(3)])).toBe(
       [
-        'The reviewer asks you to post the grouping of the changes under review in Stetline again with stetline_group.',
+        'The reviewer asks you to post the grouping of the changes under review in Stetline again with stetline_group, and your notes on them with stetline_annotate.',
         'These changed lines are in no group now:',
         '- a.ts:1',
         '- a.ts:3',

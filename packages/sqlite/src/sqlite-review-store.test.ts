@@ -215,6 +215,42 @@ describe('groupings', () => {
   });
 });
 
+describe('notes', () => {
+  const notes = (body: string) => ({ postedAt: 1, notes: [{ path: 'a.ts', keys: ['k'], body }] });
+
+  test('replaces the notes of a workspace, apart from the others', async () => {
+    expect(await store.notes('w1')).toBeNull();
+    await store.saveNotes('w1', notes('first'), 1);
+    await store.saveNotes('w1', notes('second'), 2);
+    await store.saveNotes('w2', notes('other'), 2);
+    expect(await store.notes('w1')).toEqual(notes('second'));
+    expect(await store.notes('w2')).toEqual(notes('other'));
+  });
+
+  test('reads stored notes of another shape as none', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'stetline-store-'));
+    const path = join(dir, 'stetline.db');
+    const onFile = SqliteReviewStore.open(path);
+    const other = new DatabaseSync(path);
+    other
+      .prepare('INSERT INTO workspace_notes (workspace, notes, last_used) VALUES (?, ?, ?)')
+      .run('w', JSON.stringify({ postedAt: 1, notes: [{ path: 'a.ts', body: 'x' }] }), 1);
+    other.close();
+    expect(await onFile.notes('w')).toBeNull();
+    onFile.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  test('prunes notes by their last use', async () => {
+    await store.saveNotes('old', notes('old'), 1);
+    await store.saveNotes('touched', notes('touched'), 1);
+    await store.touchNotes('touched', 100);
+    await store.prune(50);
+    expect(await store.notes('old')).toBeNull();
+    expect(await store.notes('touched')).toEqual(notes('touched'));
+  });
+});
+
 describe('snapshots', () => {
   const observe = async (worktree: string, tree: string, head: string, now: number) =>
     store.observeSnapshot(worktree, { tree, head }, now);

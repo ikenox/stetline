@@ -4,6 +4,7 @@ import type {
   FileSummary,
   Group,
   Grouping,
+  Note,
   PullRequest,
   Review,
   ReviewChange,
@@ -279,6 +280,25 @@ const storeView = (view: View): void => {
     localStorage.setItem(VIEW_KEY, view);
   } catch {
     // Not kept: the next visit starts by group.
+  }
+};
+
+const NOTES_KEY = 'stetline.notes';
+
+/** Whether the agent's notes are shown, kept across visits; they are unless hidden. */
+const storedNotesShown = (): boolean => {
+  try {
+    return localStorage.getItem(NOTES_KEY) !== 'hidden';
+  } catch {
+    return true;
+  }
+};
+
+const storeNotesShown = (shown: boolean): void => {
+  try {
+    localStorage.setItem(NOTES_KEY, shown ? 'shown' : 'hidden');
+  } catch {
+    // Not kept: the next visit starts with the notes shown.
   }
 };
 
@@ -643,10 +663,35 @@ export const App = () => {
     }
     return places[0];
   };
-  /** Asks the agent to group the changes, or to post its grouping again (REQ-WEB-GROUP-REQUEST). */
+  /** Whether the agent's notes are shown (REQ-WEB-NOTE-TOGGLE). */
+  const [notesShown, setNotesShown] = createSignal(storedNotesShown());
+  const toggleNotes = () => {
+    const shown = !notesShown();
+    setNotesShown(shown);
+    storeNotesShown(shown);
+  };
+  /**
+   * The notes to show on a file, in the grouped view on its part in `place`: those whose first
+   * line, always a changed one, is there (REQ-WEB-NOTE).
+   */
+  const notesOf = (key: string, place: Place | undefined): readonly Note[] => {
+    if (!notesShown()) {
+      return [];
+    }
+    const file = indexOf().get(key);
+    const groups = place === undefined ? undefined : groupsOfRows().get(key);
+    return (review()?.notes ?? []).filter(
+      (note) => note.file === file && (groups === undefined || groups.get(note.firstRow) === place),
+    );
+  };
+  /**
+   * Asks the agent to group the changes and post its notes on them, or to post both again
+   * (REQ-WEB-GROUP-REQUEST).
+   */
   const [askingToGroup, setAskingToGroup] = createSignal(false);
-  /** Whether the agent is asked for a grouping, until it posts one. */
-  const groupAwaited = () => askingToGroup() || review()?.groupingAwaited === true;
+  /** Whether the agent is asked for a grouping and notes, until it has posted both. */
+  const groupAwaited = () =>
+    askingToGroup() || review()?.groupingAwaited === true || review()?.notesAwaited === true;
   /** Whether changed lines the agent can still group are in no group, while a grouping exists. */
   const someUngrouped = () => (review()?.grouping?.ungroupedLines ?? 0) > 0;
   /** What the control of the comment list does, and what the numbers on it are. */
@@ -655,15 +700,15 @@ export const App = () => {
     const unread = unreadCount() > 0 ? `, ${unreadCount()} unread` : '';
     return `${act} the comment list: ${unresolvedCount()} unresolved${unread}`;
   };
-  /** What the control that asks for a grouping does, or waits for. */
+  /** What the control that asks for a grouping and notes does, or waits for. */
   const groupTooltip = () => {
     if (groupAwaited()) {
-      return 'Waiting for the agent to group the changes. Click to ask again';
+      return 'Waiting for the agent to group the changes and note on them. Click to ask again';
     }
     if ((review()?.grouping ?? null) === null) {
-      return 'Ask the agent to group the changes';
+      return 'Ask the agent to group the changes and note on them';
     }
-    return `Ask the agent to post its grouping again${someUngrouped() ? ': some changes are in no group' : ''}`;
+    return `Ask the agent to post its grouping and notes again${someUngrouped() ? ': some changes are in no group' : ''}`;
   };
   const requestGrouping = async () => {
     setAskingToGroup(true);
@@ -1308,6 +1353,7 @@ export const App = () => {
               onRowClick={(row) => clickRow(key, row, section())}
               onHunkToggle={(hunk) => toggleHunk(key, hunk, section())}
               comments={commentsOf(key, grouping() === null ? undefined : place)}
+              notes={notesOf(key, grouping() === null ? undefined : place)}
               draft={((written) =>
                 written === undefined ||
                 written.file !== key ||
@@ -1420,8 +1466,20 @@ export const App = () => {
             </button>
           </div>
         </Show>
-        {/* Asks the agent to group the changes, or to post its grouping again with the lines in
-            no group (REQ-WEB-GROUP-REQUEST). */}
+        {/* Hides the agent's notes and shows them again, while there are any (REQ-WEB-NOTE-TOGGLE). */}
+        <Show when={(review()?.notes.length ?? 0) > 0}>
+          <button
+            type="button"
+            class="notes-toggle"
+            data-tooltip={`${notesShown() ? 'Hide' : 'Show'} the notes on the changes`}
+            aria-pressed={notesShown()}
+            onClick={toggleNotes}
+          >
+            Notes
+          </button>
+        </Show>
+        {/* Asks the agent to group the changes and post its notes, or to post both again with the
+            lines in no group (REQ-WEB-GROUP-REQUEST). */}
         <Show when={review()}>
           {(shown) => (
             <button
@@ -1430,7 +1488,7 @@ export const App = () => {
               disabled={askingToGroup()}
               aria-label={
                 groupAwaited()
-                  ? 'Waiting for the grouping'
+                  ? 'Waiting for the agent'
                   : shown().grouping === null
                     ? 'Group changes'
                     : someUngrouped()
@@ -1442,7 +1500,7 @@ export const App = () => {
               onClick={() => void requestGrouping()}
             >
               {/* A list with a sparkle, in the agent's color: the agent does it, unlike the switch of
-                  the view beside it. A turning ring from when it is asked until it posts a grouping. */}
+                  the view beside it. A turning ring from when it is asked until it has posted both. */}
               <svg viewBox="0 0 16 16" aria-hidden="true">
                 <Show
                   when={!groupAwaited()}

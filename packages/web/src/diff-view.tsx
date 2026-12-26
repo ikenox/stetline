@@ -1,4 +1,4 @@
-import type { Comment, FileDiff, FileSummary, Hunk, Row } from '@stetline/api';
+import type { Comment, FileDiff, FileSummary, Hunk, Note, Row } from '@stetline/api';
 import { createMemo, createResource, createSignal, For, Show, untrack } from 'solid-js';
 import type { Accessor } from 'solid-js';
 
@@ -10,6 +10,7 @@ import { highlight, languageOf, sameRequest, tokensOfLine } from './highlight';
 import type { Highlighted, SourceRequest, Token } from './highlight';
 import { inlineChanges, piecesToShow } from './inline-diff';
 import type { CharRange } from './inline-diff';
+import { NoteView } from './note';
 import { Composer, flashingThread, Thread, Unresolved } from './thread';
 import type { ThreadActions, Writing } from './thread';
 import { tokenizeInWorker } from './tokenize-in-worker';
@@ -35,6 +36,8 @@ type Props = ThreadActions & {
    * its top (REQ-WEB-COMMENT-OUTDATED).
    */
   readonly comments: readonly Comment[];
+  /** The agent's notes to show on the file's rows (REQ-WEB-NOTE). */
+  readonly notes: readonly Note[];
   /** The comment being written on the file, if there is one. */
   readonly draft: DraftShown | undefined;
   /** Whether only the header is shown. */
@@ -70,7 +73,8 @@ export type Section = {
 
 /**
  * What the table of a file's diff shows, one line after another: a hunk's header, a row, a thread
- * under the last row it is on, and the comment being written under its last row.
+ * under the last row it is on, the comment being written under its last row, and a note of the
+ * agent's above the first row it is on.
  */
 type Line =
   | { readonly kind: 'hunk'; readonly hunk: number }
@@ -78,11 +82,13 @@ type Line =
   /** Rows `first ..= last`, changed lines of another group or of none, folded to one line. */
   | { readonly kind: 'fold'; readonly first: number; readonly last: number }
   | { readonly kind: 'thread'; readonly comment: Comment }
-  | { readonly kind: 'draft' };
+  | { readonly kind: 'draft' }
+  | { readonly kind: 'note'; readonly note: Note };
 
 /**
  * The lines of the table, by a key that names the same line in every version of the file
- * (REQ-WEB-FOLLOW): a row by its anchor, a hunk by its first row, a thread by its ID. A line kept
+ * (REQ-WEB-FOLLOW): a row by its anchor, a hunk by its first row, a thread by its ID, a note by the
+ * row it is above. A line kept
  * from one version to the next is the same element of the page, so that what is in it stays and
  * the browser keeps the view where it is (scroll anchoring) when lines come or go above it. A row
  * without an anchor (an untrackable one) is the same line only within its version.
@@ -91,6 +97,7 @@ const linesOf = (
   diff: FileDiff,
   version: string,
   threadsEndingAt: (row: number) => readonly Comment[],
+  notesStartingAt: (row: number) => readonly Note[],
   draftLast: number | undefined,
   section: Section | undefined,
   isOpened: (fold: string) => boolean,
@@ -148,7 +155,11 @@ const linesOf = (
         }
         openedTo = last;
       }
-      lines.set(rowKey(row), { kind: 'row', row });
+      const key = rowKey(row);
+      notesStartingAt(row).forEach((note, index) => {
+        lines.set(`n${index}${key}`, { kind: 'note', note });
+      });
+      lines.set(key, { kind: 'row', row });
       for (const comment of threadsEndingAt(row)) {
         lines.set(`t${comment.id}`, { kind: 'thread', comment });
       }
@@ -398,6 +409,7 @@ export const DiffView = (props: Props) => {
     props.comments.filter(
       (comment) => comment.location.kind === 'current' && comment.location.lastRow === row,
     );
+  const notesStartingAt = (row: number) => props.notes.filter((note) => note.firstRow === row);
   const outdated = () => props.comments.filter((comment) => comment.location.kind === 'outdated');
   const unresolved = () => props.comments.filter((comment) => !comment.resolved).length;
   const actions: ThreadActions = {
@@ -419,6 +431,7 @@ export const DiffView = (props: Props) => {
           props.diff,
           props.version,
           threadsEndingAt,
+          notesStartingAt,
           props.draft?.rows?.last,
           props.section,
           (fold) => opened().has(fold),
@@ -745,6 +758,20 @@ export const DiffView = (props: Props) => {
                               <tr class="comment">
                                 <td colSpan={4}>
                                   <Thread comment={comment()} {...actions} />
+                                </td>
+                              </tr>
+                            )}
+                          </Show>
+                        );
+                      case 'note':
+                        return (
+                          <Show
+                            when={((it) => (it?.kind === 'note' ? it.note : undefined))(line())}
+                          >
+                            {(note) => (
+                              <tr class="note-row">
+                                <td colSpan={4}>
+                                  <NoteView note={note()} onOpenLink={props.onOpenLink} />
                                 </td>
                               </tr>
                             )}
