@@ -27,6 +27,7 @@ beforeEach(() => {
       'web/dist/index.html',
       'web/dist/assets/index-a-xFPCMF.css',
       'web/dist/assets/actionscript-3-Cs6JJXT5.js',
+      'web/dist/assets/icon-Bc7W-WP3.svg',
     ]) {
       write(`${folder}/${file}`);
     }
@@ -56,6 +57,7 @@ describe('auditFiles', () => {
     'cli/.npmrc',
     'cli/dist/cli.js.map',
     'cli/web/dist/assets/index.js.map',
+    'cli/web/dist/assets/drawing-Bc7W-WP3.svg',
     'cli/stetline.sqlite',
     'cli/hooks/register.ts',
     'claude-plugin/hooks/register.test.ts',
