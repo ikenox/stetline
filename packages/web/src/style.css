@@ -813,6 +813,37 @@ tr.comment td {
   background: var(--subtle);
   line-height: normal;
 }
+/*
+ * A note of the agent's (REQ-WEB-NOTE) lies flat over the lines it is on, marked by a line in the
+ * agent's color, rather than standing out as a card: there is nothing to answer, unlike a thread.
+ */
+tr.note-row td {
+  padding: 6px 12px 6px 44px;
+  background: var(--agent-tint);
+  line-height: normal;
+}
+.note {
+  max-width: 80ch;
+  box-sizing: border-box;
+  padding-left: 10px;
+  border-left: 2px solid var(--agent);
+  font-family: var(--sans-font);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.note .tag {
+  width: fit-content;
+  margin-bottom: 4px;
+  color: var(--muted);
+}
+.note .markdown {
+  min-width: 0;
+  color: var(--fg);
+  overflow-wrap: anywhere;
+}
+.note.outdated .markdown {
+  opacity: 0.7;
+}
 /* A new comment's box stands on the code as a thread does, as wide. */
 tr.composer .composer {
   max-width: 80ch;
@@ -1188,8 +1219,8 @@ tr.flashing td,
   width: auto;
   table-layout: auto;
 }
-/* Over the diff's own cells (`tr.comment td`), which a thread sits in. */
-.thread .markdown :is(th, td) {
+/* Over the diff's own cells (`tr.comment td`), which a thread or a note sits in. */
+:is(.thread, .note) .markdown :is(th, td) {
   padding: 2px 8px;
   border: 1px solid var(--border);
   background: none;
@@ -1615,6 +1646,17 @@ tr.flashing td,
   border-radius: 0 6px 6px 0;
 }
 .toolbar .view-toggles button[aria-pressed='true'] {
+  background: var(--accent-tint);
+  color: var(--fg);
+}
+.toolbar .notes-toggle {
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 6px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.toolbar .notes-toggle[aria-pressed='true'] {
   background: var(--accent-tint);
   color: var(--fg);
 }

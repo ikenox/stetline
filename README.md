@@ -49,7 +49,7 @@ Your comment arrives in the session, even while the agent is working. The agent 
 
 ### 🗂️ Large changes, in order
 
-Press a button, and the agent groups the changes by purpose. Each group has a title and a summary. The main changes come first.
+Press a button, and the agent groups the changes by purpose. Each group has a title and a summary. The main changes come first. The agent also notes on the lines what the diff does not show, such as where a new function is used.
 
 ### 💻 Runs on your machine
 

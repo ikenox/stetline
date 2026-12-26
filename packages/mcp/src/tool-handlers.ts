@@ -3,7 +3,7 @@ import { listRuns } from '@stetline/server';
 import type { AppServer, TargetSpec } from '@stetline/server';
 import { resolve } from 'node:path';
 
-import { FEEDBACK_FEED, GROUP, OPEN, REPLY } from './tools';
+import { ANNOTATE, FEEDBACK_FEED, GROUP, OPEN, REPLY } from './tools';
 
 /** What the tools work on: the MCP server's own state, which outlives a reload of the tools. */
 export type ToolSession = {
@@ -26,15 +26,58 @@ export type ToolSession = {
   openBrowser(url: string): void;
 };
 
+/**
+ * The app server of the target a tool's input names, as it is, so that its base stays; one is
+ * started when none is. Undefined when the input names two targets.
+ */
+const appOf = async (
+  session: ToolSession,
+  input: {
+    readonly cwd?: string | undefined;
+    readonly worktree?: string | undefined;
+    readonly branch?: string | undefined;
+  },
+): Promise<AppServer | undefined> => {
+  const { worktree, branch } = input;
+  if (worktree !== undefined && branch !== undefined) {
+    return undefined;
+  }
+  const cwd = resolve(session.startedIn, input.cwd ?? '.');
+  const spec: TargetSpec = {
+    target: branch === undefined ? { kind: 'worktree' } : { kind: 'branch', name: branch },
+    home: cwd,
+  };
+  const dir = resolve(cwd, worktree ?? '.');
+  return (await session.appStarted(dir, spec)) ?? (await session.appFor(dir, spec));
+};
+
+const TWO_TARGETS = {
+  content: [{ type: 'text' as const, text: 'Give worktree or branch, not both.' }],
+  isError: true,
+};
+
+/**
+ * The result that names every problem of what the agent posted, for the error `name` it was
+ * refused with; any other error is thrown again. By name, as the error's class comes from code that
+ * may have been loaded again since.
+ */
+const refusal = (error: unknown, name: string, says: string) => {
+  if (!(error instanceof Error) || error.name !== name) {
+    throw error;
+  }
+  const problems = error.message.split('\n').map((problem) => `- ${problem}`);
+  return {
+    content: [{ type: 'text' as const, text: [says, ...problems].join('\n') }],
+    isError: true,
+  };
+};
+
 /** Registers Stetline's tools on `mcp`, working on `session`; removing them undoes it. */
 export const registerTools = (mcp: McpServer, session: ToolSession): RegisteredTool[] => [
   mcp.registerTool(OPEN.name, OPEN.config, async (input) => {
     const { worktree, branch, base, open_browser: openInBrowser, embedded } = input;
     if (worktree !== undefined && branch !== undefined) {
-      return {
-        content: [{ type: 'text', text: 'Give worktree or branch, not both.' }],
-        isError: true,
-      };
+      return TWO_TARGETS;
     }
     const cwd = resolve(session.startedIn, input.cwd ?? '.');
     const spec: TargetSpec = {
@@ -94,21 +137,11 @@ export const registerTools = (mcp: McpServer, session: ToolSession): RegisteredT
     };
   }),
 
-  // The target's app server as it is, so that its base stays; one is started when none is.
-  mcp.registerTool(GROUP.name, GROUP.config, async ({ worktree, branch, groups, ...input }) => {
-    if (worktree !== undefined && branch !== undefined) {
-      return {
-        content: [{ type: 'text', text: 'Give worktree or branch, not both.' }],
-        isError: true,
-      };
+  mcp.registerTool(GROUP.name, GROUP.config, async ({ groups, ...input }) => {
+    const app = await appOf(session, input);
+    if (app === undefined) {
+      return TWO_TARGETS;
     }
-    const cwd = resolve(session.startedIn, input.cwd ?? '.');
-    const spec: TargetSpec = {
-      target: branch === undefined ? { kind: 'worktree' } : { kind: 'branch', name: branch },
-      home: cwd,
-    };
-    const dir = resolve(cwd, worktree ?? '.');
-    const app = (await session.appStarted(dir, spec)) ?? (await session.appFor(dir, spec));
     try {
       const ungrouped = await app.group(groups);
       const text =
@@ -117,22 +150,24 @@ export const registerTools = (mcp: McpServer, session: ToolSession): RegisteredT
           : ['Grouped. These changed lines are in no group:', ...listRuns(ungrouped)].join('\n');
       return { content: [{ type: 'text', text }] };
     } catch (error) {
-      // By name, as the error's class comes from code that may have been loaded again since.
-      if (error instanceof Error && error.name === 'GroupingError') {
-        return {
-          content: [
-            {
-              type: 'text',
-              text: `The grouping was not taken:\n${error.message
-                .split('\n')
-                .map((problem) => `- ${problem}`)
-                .join('\n')}`,
-            },
-          ],
-          isError: true,
-        };
-      }
-      throw error;
+      return refusal(error, 'GroupingError', 'The grouping was not taken:');
+    }
+  }),
+
+  mcp.registerTool(ANNOTATE.name, ANNOTATE.config, async ({ notes, ...input }) => {
+    const app = await appOf(session, input);
+    if (app === undefined) {
+      return TWO_TARGETS;
+    }
+    try {
+      await app.annotate(notes);
+      const text =
+        notes.length === 0
+          ? 'There are no notes now.'
+          : `Posted ${notes.length} ${notes.length === 1 ? 'note' : 'notes'}.`;
+      return { content: [{ type: 'text', text }] };
+    } catch (error) {
+      return refusal(error, 'NotesError', 'The notes were not taken:');
     }
   }),
 ];

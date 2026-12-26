@@ -359,6 +359,37 @@ describe("Stetline's MCP server", () => {
     expect((await api.review.get()).grouping).toEqual(before);
   });
 
+  test('REQ-MCP-NOTE: stetline_annotate shows the notes on their lines, keeping the base, and an empty list removes them', async () => {
+    const api: ApiClient = createORPCClient(
+      new RPCLink({ url: `${await openUrl({ base: 'feature~1' })}rpc` }),
+    );
+    const result = await client.callTool({
+      name: 'stetline_annotate',
+      arguments: { notes: [{ at: 'a.ts:2', body: 'Read by **b**' }] },
+    });
+    expect(result.isError).not.toBe(true);
+    const review = await api.review.get();
+    expect(review.base.name).toBe('feature~1');
+    expect(review.notes).toMatchObject([{ body: 'Read by **b**', file: 0, outdated: false }]);
+    await client.callTool({ name: 'stetline_annotate', arguments: { notes: [] } });
+    expect((await api.review.get()).notes).toEqual([]);
+  });
+
+  test('REQ-MCP-NOTE: stetline_annotate names what the diff does not have', async () => {
+    await openUrl();
+    const result = await client.callTool({
+      name: 'stetline_annotate',
+      arguments: { notes: [{ at: 'missing.ts', body: 'x' }] },
+    });
+    expect(result.isError).toBe(true);
+    expect(JSON.stringify(result.content)).toContain('missing.ts is not a changed file');
+    const both = await client.callTool({
+      name: 'stetline_annotate',
+      arguments: { worktree: '.', branch: 'feature', notes: [] },
+    });
+    expect(both.isError).toBe(true);
+  });
+
   test.todo('REQ-MCP-OPEN: opens the default browser on request');
   test.todo(
     'REQ-MCP-SESSION-BINDING: feedback reaches only the MCP server that opened the Web UI, even when another opens the same working tree',

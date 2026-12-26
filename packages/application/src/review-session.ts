@@ -3,10 +3,12 @@ import { createComment, isUnread, lastAgentReplyAt, locateComment } from '@stetl
 import { formatComment, formatReply } from '@stetline/review';
 import { formatGroupRequest, resolveGrouping, ungroupedRuns } from '@stetline/review';
 import { checkableKeys, markRows, fileProgress, setKeys } from '@stetline/review';
+import { locateNote, resolveNotes } from '@stetline/review';
 import type { Comment, CommentLocation, Reply, ReplyAuthor } from '@stetline/review';
 import type { Elsewhere } from '@stetline/review';
 import type { Progress, Reviewed } from '@stetline/review';
 import type { GroupInput, Grouping, UngroupedRun } from '@stetline/review';
+import type { Note, NoteInput, NoteLocation, Notes } from '@stetline/review';
 
 import type { DiffCache } from './diff-cache';
 import type { Clock, FeedbackSink, LocalRepository, ReviewStore } from './ports';
@@ -29,6 +31,8 @@ export type CommentView = Comment & {
   readonly unread: boolean;
 };
 
+export type NoteView = Note & { readonly location: NoteLocation };
+
 /** There is no comment with the ID in the workspace. */
 export class CommentNotFoundError extends Error {
   override readonly name = 'CommentNotFoundError';
@@ -50,6 +54,9 @@ export class ReviewSession {
   #grouping: Grouping | null;
   /** The workspace the agent was asked to group the changes of and has not since, if any. */
   #groupingAwaited: string | null = null;
+  #notes: Notes | null;
+  /** The workspace the agent was asked for notes on and has not posted any since, if any. */
+  #notesAwaited: string | null = null;
 
   private constructor(
     deps: Dependencies,
@@ -58,6 +65,7 @@ export class ReviewSession {
     reviewed: Reviewed,
     comments: Comment[],
     grouping: Grouping | null,
+    notes: Notes | null,
   ) {
     this.#deps = deps;
     this.#spec = spec;
@@ -65,6 +73,7 @@ export class ReviewSession {
     this.#reviewed = reviewed;
     this.#comments = comments;
     this.#grouping = grouping;
+    this.#notes = notes;
   }
 
   /** Opens a target: loads it and prunes expired data. */
@@ -75,7 +84,8 @@ export class ReviewSession {
     const reviewed = await deps.store.reviewedKeys();
     const comments = await commentsOf(deps, loaded);
     const grouping = await deps.store.grouping(loaded.workspace);
-    const session = new ReviewSession(deps, spec, loaded, reviewed, comments, grouping);
+    const notes = await deps.store.notes(loaded.workspace);
+    const session = new ReviewSession(deps, spec, loaded, reviewed, comments, grouping, notes);
     await session.#touchDisplayed(now);
     return session;
   }
@@ -155,6 +165,27 @@ export class ReviewSession {
     return this.#groupingAwaited === this.#loaded.workspace;
   }
 
+  /**
+   * The agent's notes with lines in the diff, in the order posted, and where they are
+   * (REQ-APP-NOTE-TRACK).
+   */
+  get notes(): readonly NoteView[] {
+    return (this.#notes?.notes ?? []).flatMap((note) => {
+      const location = locateNote(note, this.#loaded.files);
+      return location === null ? [] : [{ ...note, location }];
+    });
+  }
+
+  /** When the agent's notes were posted, or null when there are none. */
+  get notesPostedAt(): number | null {
+    return this.#notes?.postedAt ?? null;
+  }
+
+  /** Whether the agent was asked for notes and has not posted them yet (REQ-APP-GROUP-REQUEST). */
+  get notesAwaited(): boolean {
+    return this.#notesAwaited === this.#loaded.workspace;
+  }
+
   /** The runs of changed lines that no group holds (REQ-APP-GROUP-TRACK). */
   get ungrouped(): readonly UngroupedRun[] {
     return ungroupedRuns(this.#grouping, this.#loaded.files);
@@ -181,8 +212,23 @@ export class ReviewSession {
   }
 
   /**
-   * Asks the agent to group the changes, or to post its grouping again with the lines no group
-   * holds (REQ-APP-GROUP-REQUEST).
+   * Puts the agent's notes in place of the workspace's (REQ-APP-NOTE), read against the target as it
+   * is now, as `group` does. Throws a `NotesError` and keeps the notes there were when one names
+   * something the diff does not have (REQ-APP-NOTE-RESOLVE).
+   */
+  async annotate(inputs: readonly NoteInput[]): Promise<void> {
+    await this.refresh();
+    const resolved = resolveNotes(inputs, this.#loaded.files);
+    const now = await this.#deps.clock.now();
+    const notes = { postedAt: now, notes: resolved };
+    await this.#deps.store.saveNotes(this.#loaded.workspace, notes, now);
+    this.#notes = notes;
+    this.#notesAwaited = null;
+  }
+
+  /**
+   * Asks the agent to group the changes and post its notes on them, or to post both again with the
+   * lines no group holds (REQ-APP-GROUP-REQUEST).
    */
   async requestGrouping(): Promise<void> {
     // The lines it names are read as the agent will read them: from the files as they are now.
@@ -191,6 +237,7 @@ export class ReviewSession {
       formatGroupRequest(this.#grouping, this.ungrouped, this.#elsewhere),
     );
     this.#groupingAwaited = this.#loaded.workspace;
+    this.#notesAwaited = this.#loaded.workspace;
   }
 
   /**
@@ -436,6 +483,7 @@ export class ReviewSession {
     this.#reviewed = await this.#deps.store.reviewedKeys();
     this.#comments = await commentsOf(this.#deps, this.#loaded);
     this.#grouping = await this.#deps.store.grouping(this.#loaded.workspace);
+    this.#notes = await this.#deps.store.notes(this.#loaded.workspace);
     await this.#touchDisplayed(now);
   }
 
@@ -490,6 +538,9 @@ export class ReviewSession {
     }
     if (this.#grouping !== null) {
       await this.#deps.store.touchGrouping(this.#loaded.workspace, now);
+    }
+    if (this.#notes !== null) {
+      await this.#deps.store.touchNotes(this.#loaded.workspace, now);
     }
   }
 }

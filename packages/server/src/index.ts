@@ -3,7 +3,7 @@ import { DiffCache } from '@stetline/application';
 import type { PullRequests, TargetSpec } from '@stetline/application';
 import { GitRepository } from '@stetline/git';
 import { GhPullRequests } from '@stetline/github';
-import type { GroupInput, UngroupedRun } from '@stetline/review';
+import type { GroupInput, NoteInput, UngroupedRun } from '@stetline/review';
 import { SqliteReviewStore } from '@stetline/sqlite';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -22,7 +22,7 @@ export type { BundleInfo } from './bundle';
 export { FeedbackLog } from './feedback-log';
 export type { Feedback, FeedbackRead } from './feedback-log';
 export type { PullRequest, PullRequests, TargetSpec } from '@stetline/application';
-export type { GroupInput, UngroupedRun } from '@stetline/review';
+export type { GroupInput, NoteInput, UngroupedRun } from '@stetline/review';
 export { listRuns } from '@stetline/review';
 
 export type AppServer = {
@@ -53,6 +53,12 @@ export type AppServer = {
    * Returns the runs of changed lines no group holds.
    */
   group(groups: readonly GroupInput[]): Promise<readonly UngroupedRun[]>;
+  /**
+   * Puts the agent's notes on the changes in place of the target's workspace's, read against the
+   * target as it is now, and shows them in open Web UIs (REQ-MCP-NOTE). Throws an error named
+   * `NotesError` that lists the problems when the diff does not have what they name.
+   */
+  annotate(notes: readonly NoteInput[]): Promise<void>;
   /**
    * Opens a target with its base in place of the shown one, and has open Web UIs show it. Throws
    * when it cannot be shown; the shown one then stays.
@@ -249,6 +255,7 @@ export const startAppServer = async (options: ServerOptions): Promise<AppServer>
     feedUrl: `http://${host}${feedPath}`,
     reply: api.reply,
     group: api.group,
+    annotate: api.annotate,
     open: api.open,
     close: async () => {
       closing.abort();

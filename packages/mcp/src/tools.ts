@@ -97,3 +97,33 @@ export const GROUP = {
     },
   },
 } as const;
+
+export const ANNOTATE = {
+  name: 'stetline_annotate',
+  config: {
+    title: 'Post notes on the changes in Stetline',
+    description: [
+      'Shows your notes on the changes under review in Stetline, each above the changed lines it is on, for the reviewer to read with the code. Posting replaces all the notes there were, so post them all together; an empty list removes them. Lines are named by line numbers as the files are now; from then on each note stays on those lines by their identity in history, and is marked as maybe out of date once they change. Notes are independent of the grouping, and are not comments: do not answer a review comment with one.',
+      'What to note, in code other than tests: on every new function (a method or a component too), where it is called from and what it was added for; on every existing function that was changed, what the change is for and how it can affect the places that already use it, or that it does not affect them and why. Look up the callers in the code, those outside the diff included, rather than write from memory. One note may cover functions next to each other that serve one purpose, and a function only moved needs no more than where from and what differs. Put the note of a changed function on its changed lines. On other changes, note only what the reviewer cannot see by reading them, such as what was left as it was on purpose. Leave out tests, imports and generated code.',
+      'How to write: a sentence or three each, without repeating what the code itself, its comments or the group’s summary say. Name other code by file and function, not by line number, as line numbers go out of date. When there is nothing to note, post an empty list. Post again after changing the code, also when only the code that uses the noted lines changed, as nothing marks a note as out of date then.',
+    ].join('\n\n'),
+    inputSchema: {
+      cwd: OPEN.config.inputSchema.cwd,
+      worktree: OPEN.config.inputSchema.worktree,
+      branch: OPEN.config.inputSchema.branch,
+      notes: z
+        .array(
+          z.object({
+            at: z
+              .string()
+              .min(1)
+              .describe(
+                'The changed lines it is on: path:first-last (path:line) for those from new-side line first to last, with the removed lines shown before and between them, or a path for every changed line of the file. The note is shown above the first of them, so start at the comment above a function when that changed too, not between the two. Name a removed file by its path.',
+              ),
+            body: z.string().min(1).describe('The note, in Markdown.'),
+          }),
+        )
+        .describe('All the notes.'),
+    },
+  },
+} as const;
