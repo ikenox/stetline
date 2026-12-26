@@ -513,6 +513,18 @@ describe('Web UI', { timeout: 30_000 }, () => {
     await expect(row('add', 'A2').getAttribute('data-kept')).resolves.toBe('yes');
   });
 
+  test('REQ-WEB-FOLLOW: shows what changed while it was cut off from the app server', async () => {
+    const { port, pathname } = new URL(server.url);
+    await server.close();
+    repo.write({ 'c.ts': ['c1'] });
+    server = await startAppServer({
+      openBrowser: record,
+      cwd: repo.dir,
+      serve: { port: Number(port), token: pathname.replaceAll('/', '') },
+    });
+    await row('add', 'c1').waitFor();
+  });
+
   test('REQ-WEB-FOLLOW: does not read again the sides of a file whose content did not change', async () => {
     repo.write({ 'e.ts': ['const e = 1;'] });
     const keyword = row('add', 'const e').locator('td.text span', { hasText: 'const' });
@@ -801,6 +813,63 @@ describe('Web UI', { timeout: 30_000 }, () => {
     await expect.poll(() => asked).toEqual(['feature..main', 'feature..main', 'feature..other']);
     await expect.poll(() => page.getByLabel('Base').textContent()).toBe('other');
     await expect(link.count()).resolves.toBe(0);
+  });
+
+  test('REQ-WEB-PULL-REQUEST: follows the pull request opened, merged and not looked up after the page was opened', async () => {
+    const opening: PullRequest = {
+      number: 12,
+      title: 'T',
+      url: 'https://example.com/12',
+      state: 'open',
+    };
+    let answer: () => Promise<readonly PullRequest[]> = () => Promise.resolve([]);
+    let asked = 0;
+    await page.close();
+    await server.close();
+    repo.git('remote', 'add', 'origin', 'https://example.com/origin.git');
+    server = await startAppServer({
+      openBrowser: record,
+      cwd: repo.dir,
+      pullRequests: {
+        find: () => {
+          asked += 1;
+          return answer();
+        },
+      },
+    });
+    page = await browser.newPage();
+    await page.clock.install();
+    await page.goto(server.url);
+    await row('add', 'b1').waitFor();
+    await expect.poll(() => asked).toBe(1);
+    const link = page.getByRole('link', { name: /^Pull request/ });
+    await expect(link.count()).resolves.toBe(0);
+    /** Lets time pass in the page until the pull request was looked up again. */
+    const lookedUpAgain = async (ms: number) => {
+      const before = asked;
+      await expect
+        .poll(async () => {
+          await page.clock.runFor(ms);
+          return asked;
+        })
+        .toBeGreaterThan(before);
+    };
+
+    answer = () => Promise.resolve([opening]);
+    await lookedUpAgain(30_000);
+    await expect.poll(() => link.getAttribute('aria-label')).toBe('Pull request #12, open');
+
+    answer = () => Promise.reject(new Error('offline'));
+    await lookedUpAgain(30_000);
+    await lookedUpAgain(30_000);
+    await expect(link.getAttribute('aria-label')).resolves.toBe('Pull request #12, open');
+
+    // Sooner after a change of the review.
+    answer = () => Promise.resolve([{ ...opening, state: 'merged' }]);
+    repo.write({ 'c.ts': ['c1'] });
+    await row('add', 'c1').waitFor();
+    await lookedUpAgain(5000);
+    await expect.poll(() => link.getAttribute('aria-label')).toBe('Pull request #12, merged');
   });
 
   test('REQ-WEB-UNCOMMITTED: says after the pull request that the diff has uncommitted changes, while it has', async () => {

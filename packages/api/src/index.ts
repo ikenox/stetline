@@ -260,6 +260,8 @@ const errors = {
   OUT_OF_RANGE: {},
   /** No comment of the workspace has the ID, e.g. it was deleted. */
   COMMENT_NOT_FOUND: {},
+  /** The pull request cannot be looked up, e.g. without `gh`, signed out of it or offline. */
+  PULL_REQUEST_UNAVAILABLE: {},
 } as const;
 
 /** A call on the review, which opens the default target when none is open yet. */
@@ -293,10 +295,12 @@ export const contract = {
       .output(change),
     reset: onReview.output(review),
     /**
-     * The pull request of the target into the base, or null when there is none or it cannot be
-     * looked up (REQ-WEB-PULL-REQUEST). Asked apart from the review, as looking it up takes long.
+     * The pull request of the target into the base, or null when there is none
+     * (REQ-WEB-PULL-REQUEST). Asked apart from the review, as looking it up takes long.
      */
-    pullRequest: onReview.output(type<PullRequest | null>()),
+    pullRequest: onReview
+      .errors({ PULL_REQUEST_UNAVAILABLE: errors.PULL_REQUEST_UNAVAILABLE })
+      .output(type<PullRequest | null>()),
     /**
      * An event each time the review changes apart from the Web UI's own calls, to read it again.
      * `loaded`: the review was loaded again (REQ-SERVER-WATCH), or the target or the base was
