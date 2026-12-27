@@ -1531,7 +1531,7 @@ describe('Web UI', { timeout: 30_000 }, () => {
     expect(sent().map((feedback) => feedback.text)).toEqual([expect.stringContaining('And this?')]);
   });
 
-  test('REQ-WEB-COMMENT: draws no line again as a comment is started and typed', async () => {
+  test('draws no line again as a comment is started and typed', async () => {
     // Drawing the lines again on each key is what makes typing slow in a large diff. This is
     // checked rather than the time a key takes, which depends on the machine.
     // Highlighting draws the lines once more, so it is waited for first.
