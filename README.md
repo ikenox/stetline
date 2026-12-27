@@ -17,7 +17,7 @@ English | [日本語](README.ja.md)
 
 - Mark lines as reviewed. They stay reviewed until they change.
 - Comment on a line. The comment goes straight to your coding agent, such as Claude Code, and it replies right there.
-- Let the agent sort a large change into groups.
+- Let the agent sort a large change into groups, and mark what you do not need to read.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/review-dark.png">
@@ -49,7 +49,7 @@ npx stetline
 
 ### ✅ Reviewed lines stay reviewed
 
-Stetline tracks each line, not each file. When the code changes, only the changed lines need another look. The page updates by itself, so you can review while the agent is still working.
+Stetline tracks each line, not each file. When the code changes, only the changed lines need another look. What you have reviewed is folded away. The page updates by itself, so you can review while the agent is still working.
 
 ### 💬 Comments reach the agent
 
@@ -57,9 +57,11 @@ Your comment arrives in the session, even while the agent is working. The agent 
 
 ### 🗂️ Large changes, in order
 
-Press a button, and the agent groups the changes by purpose. Each group has a title and a summary. The main changes come first. The agent also notes on the lines what the diff does not show, such as where a new function is used.
+Press a button, and the agent groups the changes by purpose. Each group has a title and a summary. The main changes come first. The agent also notes on the lines what the diff does not show, such as where a new function is used. When it changes the code later, it brings the groups up to date.
 
-You can also ask the agent to mark what you do not need to read, such as code that was only moved.
+### 🤖 Skip what you do not need to read
+
+Ask the agent to mark lines as reviewed for you: "mark the code that was only moved", or "mark all but the core logic". You decide what to skip. Lines the agent marked have a purple bar, and yours a green one, so you can tell them apart. You can clear its marks like your own.
 
 ### 💻 Runs on your machine
 
