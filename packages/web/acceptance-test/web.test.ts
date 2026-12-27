@@ -251,6 +251,26 @@ describe('Web UI', { timeout: 30_000 }, () => {
     await expect.poll(() => pie.getAttribute('aria-label')).toBe('100% reviewed');
   });
 
+  test('REQ-WEB-FILE-NAV: stays at the file chosen as the long one above it is loaded', async () => {
+    // Wrapped lines make a file higher than the room kept for it before it is loaded.
+    const long = Array.from({ length: 200 }, (_, i) => `${i} ${'long words '.repeat(60)}`);
+    repo.write({ 'c.ts': long, 'd.ts': long, 'e.ts': long });
+    const chosen = page.locator('nav.files button', { hasText: 'e.ts' });
+    await chosen.waitFor();
+    await page.reload();
+    await chosen.click();
+    const section = (path: string) =>
+      page.locator('.file-section', { has: page.locator('.file-header', { hasText: path }) });
+    for (const path of ['d.ts', 'e.ts']) {
+      await section(path).locator('tr.add').first().waitFor();
+    }
+    await expect
+      .poll(() =>
+        section('e.ts').evaluate((element) => Math.round(element.getBoundingClientRect().top)),
+      )
+      .toBe(await toolbarBottom());
+  });
+
   test('REQ-WEB-FILE-NAV-LAYOUT: collapses and resizes the sidebar, switches it to the comments, and keeps all on reload', async () => {
     const files = page.locator('nav.files');
     const widthOf = () => files.evaluate((element) => element.getBoundingClientRect().width);

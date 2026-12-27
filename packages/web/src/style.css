@@ -117,6 +117,12 @@
     --agent-tint: rgb(176 131 240 / 15%);
   }
 }
+/* What is scrolled to comes to just below the toolbar, not under it. Nor is what lies under it what
+   the browser keeps in place (scroll anchoring): the end of the file above, there after a jump to a
+   file, would push that file away as it is loaded and grows. */
+html {
+  scroll-padding-top: var(--toolbar-height);
+}
 body {
   margin: 0;
   background: var(--bg);
@@ -593,9 +599,7 @@ button {
 .diffs-footer button:hover {
   background: var(--accent-tint);
 }
-/* A file scrolled to comes to just below the toolbar, not under it. */
 .file-section {
-  scroll-margin-top: var(--toolbar-height);
   /* Solid, as it slides over the file above it when that one is opened or closed; so are the group's
      headers and the footer. */
   background: var(--bg);
@@ -1786,7 +1790,6 @@ tr.flashing td,
   grid-template-columns: auto 1fr auto;
   gap: 8px 10px;
   align-items: start;
-  scroll-margin-top: var(--toolbar-height);
   padding: 16px 16px 16px 13px;
   border-top: 1px solid var(--border);
   border-left: 3px solid var(--band);
