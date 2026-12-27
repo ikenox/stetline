@@ -22,7 +22,7 @@ English | [日本語](README.ja.md)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/review-dark.png">
-  <img alt="A review in Stetline: the agent has sorted the changes into three groups, some lines and one file are marked as reviewed, and the agent has replied under a comment on a line" src="docs/images/review-light.png">
+  <img alt="A review in Stetline: the agent has sorted the changes into three groups, marked some lines as reviewed (purple bar) next to those the reviewer marked (green bar), left a note above a new function, and replied under a comment on a line; a reviewed hunk is folded away" src="docs/images/review-light.png">
 </picture>
 
 ## Quick start

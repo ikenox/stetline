@@ -19,7 +19,7 @@ diff を手元で1行ずつレビューするためのアプリです。自分�
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/review-dark.png">
-  <img alt="Stetline でのレビュー。エージェントが変更を3つのグループに分け、一部の行と1つのファイルがレビュー済みになっていて、行へのコメントの下にエージェントが返信している" src="docs/images/review-light.png">
+  <img alt="Stetline でのレビュー。エージェントが変更を3つのグループに分け、一部の行をレビュー済みにし（紫のバー。緑のバーは自分で付けたもの）、新しい関数の上に注釈を付け、行へのコメントの下に返信している。レビュー済みの hunk は折りたたまれている" src="docs/images/review-light.png">
 </picture>
 
 ## はじめかた
