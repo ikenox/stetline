@@ -4,7 +4,7 @@
 
 # Stetline
 
-Review diffs line by line, on your machine.
+Review diffs line by line, on your machine. Read only what needs your eyes.
 
 [![CI](https://github.com/ikenox/stetline/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/ikenox/stetline/actions/workflows/ci.yml?query=branch%3Amain)
 [![npm](https://img.shields.io/npm/v/stetline)](https://www.npmjs.com/package/stetline)
@@ -15,6 +15,7 @@ English | [日本語](README.ja.md)
 
 </div>
 
+- Review less. Ask the agent to mark what you do not need to read, and look only at the rest.
 - Mark lines as reviewed. They stay reviewed until they change.
 - Comment on a line. The comment goes straight to your coding agent, such as Claude Code, and it replies right there.
 - Let the agent sort a large change into groups.
@@ -47,9 +48,15 @@ npx stetline
 
 ## Features
 
+### 🎯 Less to review
+
+Agents write more code than you can read closely. Ask the agent to mark what you do not need to read, in your own words: "mark the code that was only moved", or "mark all but the core logic". Those lines count as reviewed and are folded away, so what is left is what needs your eyes.
+
+You decide what to skip, and nothing is hidden for good: lines the agent marked have a purple bar, yours a green one, and you can open them and clear the marks at any time.
+
 ### ✅ Reviewed lines stay reviewed
 
-Stetline tracks each line, not each file. When the code changes, only the changed lines need another look. The page updates by itself, so you can review while the agent is still working.
+Stetline tracks each line, not each file. When the code changes, only the changed lines need another look. What you have reviewed is folded away. The page updates by itself, so you can review while the agent is still working.
 
 ### 💬 Comments reach the agent
 
@@ -57,9 +64,7 @@ Your comment arrives in the session, even while the agent is working. The agent 
 
 ### 🗂️ Large changes, in order
 
-Press a button, and the agent groups the changes by purpose. Each group has a title and a summary. The main changes come first. The agent also notes on the lines what the diff does not show, such as where a new function is used.
-
-You can also ask the agent to mark what you do not need to read, such as code that was only moved.
+Press a button, and the agent groups the changes by purpose. Each group has a title and a summary. The main changes come first. The agent also notes on the lines what the diff does not show, such as where a new function is used. When it changes the code later, it brings the groups up to date.
 
 ### 💻 Runs on your machine
 
