@@ -53,58 +53,70 @@ describe('isCheckable / isReviewed', () => {
     expect(file.rows.map(isCheckable)).toEqual([false, true, true, false, true, false, true]);
   });
 
-  test('a row is reviewed when its key is in the set', () => {
-    expect(isReviewed(new Set(['a']), add('a'))).toBe(true);
-    expect(isReviewed(new Set(['a']), add('b'))).toBe(false);
-    expect(isReviewed(new Set(['a']), ctx)).toBe(false);
+  test('a row is reviewed when its key is among the reviewed', () => {
+    expect(isReviewed(new Map([['a', 'user']] as const), add('a'))).toBe(true);
+    expect(isReviewed(new Map([['a', 'user']] as const), add('b'))).toBe(false);
+    expect(isReviewed(new Map([['a', 'user']] as const), ctx)).toBe(false);
   });
 });
 
 describe('setKeys', () => {
   test('adds and removes keys without mutating the input', () => {
-    const original = new Set(['a']);
-    expect([...setKeys(original, ['b'], true)].toSorted()).toEqual(['a', 'b']);
-    expect([...setKeys(original, ['a'], false)]).toEqual([]);
-    expect([...original]).toEqual(['a']);
+    const original = new Map([['a', 'user']] as const);
+    expect([...setKeys(original, ['b'], 'agent').keys()].toSorted()).toEqual(['a', 'b']);
+    expect([...setKeys(original, ['a'], null).keys()]).toEqual([]);
+    expect([...original.keys()]).toEqual(['a']);
+  });
+});
+
+describe('setKeys, by whom', () => {
+  test('keeps who marked a key first, until it is cleared', () => {
+    const byAgent = setKeys(new Map(), ['a'], 'agent');
+    const both = setKeys(byAgent, ['a', 'b'], 'user');
+    expect([...both]).toEqual([
+      ['a', 'agent'],
+      ['b', 'user'],
+    ]);
+    expect(setKeys(setKeys(both, ['a'], null), ['a'], 'user').get('a')).toBe('user');
   });
 });
 
 describe('markRows', () => {
   test('REQ-APP-MARK: marks and clears the change lines of a range', () => {
-    const marked = markRows(new Set(), file, { first: 1, last: 6 }, true);
-    expect([...marked].toSorted()).toEqual(['a', 'b', 'c', 'd']);
-    expect([...markRows(marked, file, { first: 2, last: 4 }, false)].toSorted()).toEqual([
+    const marked = markRows(new Map(), file, { first: 1, last: 6 }, 'user');
+    expect([...marked.keys()].toSorted()).toEqual(['a', 'b', 'c', 'd']);
+    expect([...markRows(marked, file, { first: 2, last: 4 }, null).keys()].toSorted()).toEqual([
       'a',
       'd',
     ]);
   });
 
   test('REQ-APP-MARK: a range of one row marks that row', () => {
-    expect([...markRows(new Set(), file, { first: 1, last: 1 }, true)]).toEqual(['a']);
+    expect([...markRows(new Map(), file, { first: 1, last: 1 }, 'user').keys()]).toEqual(['a']);
   });
 
   test('leaves context and untrackable lines as they are', () => {
-    expect(markRows(new Set(), file, { first: 0, last: 0 }, true).size).toBe(0);
-    expect(markRows(new Set(), file, { first: 5, last: 5 }, true).size).toBe(0);
+    expect(markRows(new Map(), file, { first: 0, last: 0 }, 'user').size).toBe(0);
+    expect(markRows(new Map(), file, { first: 5, last: 5 }, 'user').size).toBe(0);
   });
 
   test('keeps lines that are already in the asked state, without mutating the input', () => {
-    const original = new Set(['a']);
-    expect([...markRows(original, file, { first: 1, last: 2 }, true)].toSorted()).toEqual([
+    const original = new Map([['a', 'user']] as const);
+    expect([...markRows(original, file, { first: 1, last: 2 }, 'user').keys()].toSorted()).toEqual([
       'a',
       'b',
     ]);
-    expect([...original]).toEqual(['a']);
+    expect([...original.keys()]).toEqual(['a']);
   });
 
   test('REQ-APP-MARK: rejects rows outside the file and reversed ranges', () => {
-    expect(() => markRows(new Set(), file, { first: 1, last: 7 }, true)).toThrow(
+    expect(() => markRows(new Map(), file, { first: 1, last: 7 }, 'user')).toThrow(
       RowOutOfRangeError,
     );
-    expect(() => markRows(new Set(), file, { first: -1, last: 2 }, true)).toThrow(
+    expect(() => markRows(new Map(), file, { first: -1, last: 2 }, 'user')).toThrow(
       RowOutOfRangeError,
     );
-    expect(() => markRows(new Set(), file, { first: 3, last: 2 }, true)).toThrow(
+    expect(() => markRows(new Map(), file, { first: 3, last: 2 }, 'user')).toThrow(
       RowOutOfRangeError,
     );
   });
@@ -118,11 +130,15 @@ describe('checkableKeys', () => {
 
 describe('fileProgress / isFileComplete', () => {
   test('REQ-APP-FILE-PROGRESS: counts reviewed, total and untrackable change lines', () => {
-    expect(fileProgress(new Set(['a', 'c']), file)).toEqual({
-      reviewed: 2,
-      total: 4,
-      untrackable: 1,
-    });
+    expect(
+      fileProgress(
+        new Map([
+          ['a', 'user'],
+          ['c', 'agent'],
+        ] as const),
+        file,
+      ),
+    ).toEqual({ reviewed: 2, total: 4, untrackable: 1 });
   });
 
   test('a file is complete only with every line reviewed and none untrackable', () => {

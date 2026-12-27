@@ -6,9 +6,11 @@ import type {
   Group,
   GroupItem,
   Grouping,
+  MarkedBy,
   Notes,
   Reply,
   ReplyAuthor,
+  Reviewed,
 } from '@stetline/review';
 import { createHash } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
@@ -72,6 +74,12 @@ CREATE TABLE IF NOT EXISTS snapshots (
   observed_at INTEGER NOT NULL
 );
 `;
+
+/**
+ * Who marked a line (`MarkedBy`), added to databases of versions that did not record it. Those
+ * versions, which may still write to the same database, only have marks of the reviewer's.
+ */
+const ADD_MARKED_BY = "ALTER TABLE reviewed ADD COLUMN marked_by TEXT NOT NULL DEFAULT 'user'";
 
 /**
  * The workspace of a comment kept by working tree (the tables `comments` and
@@ -210,6 +218,12 @@ export class SqliteReviewStore implements ReviewStore {
     const store = new SqliteReviewStore(db);
     store.#transaction(() => {
       db.exec(SCHEMA);
+      const recordsMarkedBy = db
+        .prepare("SELECT 1 FROM pragma_table_info('reviewed') WHERE name = 'marked_by'")
+        .get();
+      if (recordsMarkedBy === undefined) {
+        db.exec(ADD_MARKED_BY);
+      }
       const migrated = db
         .prepare("INSERT OR IGNORE INTO migrations (name) VALUES ('workspaces')")
         .run();
@@ -224,18 +238,22 @@ export class SqliteReviewStore implements ReviewStore {
     this.#db.close();
   }
 
-  reviewedKeys(): Promise<ReadonlySet<string>> {
-    const rows = this.#db.prepare('SELECT key FROM reviewed').all();
-    return Promise.resolve(new Set(rows.map((row) => String(row['key']))));
+  reviewedKeys(): Promise<Reviewed> {
+    const rows = this.#db.prepare('SELECT key, marked_by FROM reviewed').all();
+    return Promise.resolve(
+      new Map(
+        rows.map((row) => [String(row['key']), row['marked_by'] === 'agent' ? 'agent' : 'user']),
+      ),
+    );
   }
 
-  addReviewed(keys: readonly string[], now: number): Promise<void> {
+  addReviewed(keys: readonly string[], now: number, by: MarkedBy): Promise<void> {
     const insert = this.#db.prepare(
-      'INSERT INTO reviewed (key, last_used) VALUES (?, ?) ON CONFLICT (key) DO NOTHING',
+      'INSERT INTO reviewed (key, last_used, marked_by) VALUES (?, ?, ?) ON CONFLICT (key) DO NOTHING',
     );
     this.#transaction(() => {
       for (const key of keys) {
-        insert.run(key, now);
+        insert.run(key, now, by);
       }
     });
     return Promise.resolve();

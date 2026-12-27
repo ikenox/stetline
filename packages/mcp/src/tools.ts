@@ -250,3 +250,30 @@ export const ANNOTATE = {
     },
   },
 } as const;
+
+export const MARK = {
+  name: 'stetline_mark',
+  config: {
+    title: 'Mark changes as reviewed in Stetline',
+    description: [
+      'Marks changed lines under review in Stetline as reviewed for the reviewer, or as unreviewed again. It is the same mark the reviewer sets: the lines count as reviewed and are folded away, so the reviewer will most likely never read them. Lines are named by line numbers as the files are now; a line that changes afterwards becomes unreviewed again. Either all the items are marked or, when one names what the diff does not have, none.',
+      'Use it only when the reviewer asks you to, in the conversation or in standing instructions, and only for the kind of change they name, such as code that was only moved. Never mark on your own initiative, not even changes you find trivial.',
+      'Check each change against what was asked before marking it, by reading the diff rather than from memory of having written it. For moved code, compare the removed lines with the added ones, and mark both sides; leave unmarked the lines that differ in more than what the reviewer allows, and a move that changes what the code does, such as the order things run in or what a name refers to. When in doubt, leave it unmarked. A range also holds the removed lines shown before and between its lines, so make sure that those qualify too. Then tell the reviewer briefly what you marked, and what you left that they might have expected to be marked.',
+    ].join('\n\n'),
+    inputSchema: z.strictObject({
+      ...target,
+      items: z
+        .array(z.string().min(1))
+        .min(1)
+        .describe(
+          'The changed lines to mark. Each is a path for every changed line of a file, or path:first-last (path:line) for the changed lines from new-side line first to last, with the removed lines shown before and between them. Name lines only removed by the line they are shown before, or by the last line for those that end a file, and a removed file by its path.',
+        ),
+      reviewed: z
+        .boolean()
+        .optional()
+        .describe(
+          'false to mark the lines as unreviewed, such as to take back a mark. Defaults to true.',
+        ),
+    }),
+  },
+} as const;

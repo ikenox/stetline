@@ -12,10 +12,10 @@ import {
   updateGroup,
 } from '@stetline/review';
 import { checkableKeys, markRows, fileProgress, setKeys } from '@stetline/review';
-import { locateNote, resolveNotes } from '@stetline/review';
+import { locateNote, resolveMarked, resolveNotes } from '@stetline/review';
 import type { Comment, CommentLocation, Reply, ReplyAuthor } from '@stetline/review';
 import type { Elsewhere } from '@stetline/review';
-import type { Progress, Reviewed } from '@stetline/review';
+import type { MarkedBy, Progress, Reviewed } from '@stetline/review';
 import type {
   ChangedRun,
   GroupCreation,
@@ -53,6 +53,14 @@ export type CommentView = Comment & {
 };
 
 export type NoteView = Note & { readonly location: NoteLocation };
+
+/** What the agent's marking did, in changed lines. */
+export type MarkedLines = {
+  /** The lines whose state it changed. */
+  readonly changed: number;
+  /** The lines that were in that state already. */
+  readonly unchanged: number;
+};
 
 /** There is no comment with the ID in the workspace. */
 export class CommentNotFoundError extends Error {
@@ -316,14 +324,31 @@ export class ReviewSession {
   ): Promise<void> {
     const file = this.#file(fileIndex);
     await this.#setReviewed(
-      ranges.reduce((marked, range) => markRows(marked, file, range, reviewed), this.#reviewed),
+      ranges.reduce(
+        (marked, range) => markRows(marked, file, range, reviewed ? 'user' : null),
+        this.#reviewed,
+      ),
+      'user',
     );
+  }
+
+  /**
+   * Marks the changed lines the agent names as reviewed, or clears them (REQ-APP-MARK-AGENT), read
+   * against the target as it is now, as `group` does. Throws a `MarkError` and marks nothing when an
+   * item names something the diff does not have.
+   */
+  async markItems(items: readonly string[], reviewed: boolean): Promise<MarkedLines> {
+    await this.refresh();
+    const keys = resolveMarked(items, this.#loaded.files);
+    const changed = [...keys].filter((key) => this.#reviewed.has(key) !== reviewed).length;
+    await this.#setReviewed(setKeys(this.#reviewed, keys, reviewed ? 'agent' : null), 'agent');
+    return { changed, unchanged: keys.size - changed };
   }
 
   /** REQ-APP-RESET: clears the review state of every change line of the target. */
   async reset(): Promise<void> {
     const keys = this.#loaded.files.flatMap((file) => checkableKeys(file.rows));
-    await this.#setReviewed(setKeys(this.#reviewed, keys, false));
+    await this.#setReviewed(setKeys(this.#reviewed, keys, null), 'user');
   }
 
   /**
@@ -575,11 +600,11 @@ export class ReviewSession {
     return file;
   }
 
-  async #setReviewed(next: Reviewed): Promise<void> {
-    const added = [...next].filter((key) => !this.#reviewed.has(key));
-    const removed = [...this.#reviewed].filter((key) => !next.has(key));
+  async #setReviewed(next: Reviewed, by: MarkedBy): Promise<void> {
+    const added = [...next.keys()].filter((key) => !this.#reviewed.has(key));
+    const removed = [...this.#reviewed.keys()].filter((key) => !next.has(key));
     if (added.length > 0) {
-      await this.#deps.store.addReviewed(added, await this.#deps.clock.now());
+      await this.#deps.store.addReviewed(added, await this.#deps.clock.now(), by);
     }
     if (removed.length > 0) {
       await this.#deps.store.removeReviewed(removed);

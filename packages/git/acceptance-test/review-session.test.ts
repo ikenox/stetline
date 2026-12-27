@@ -1444,6 +1444,55 @@ describe('groups of changes', () => {
   });
 });
 
+describe('marks by the agent', () => {
+  test('REQ-APP-MARK-AGENT: the lines named are reviewed as if the reviewer marked them, read as they are now, and can be cleared', async () => {
+    const session = await open();
+    env.repo.write({ 'a.ts': ['top', ...lines('a', 10), 'n1', 'n2'] });
+    expect(await session.markItems(['a.ts:12', 'a.ts:12-13'], true)).toEqual({
+      changed: 2,
+      unchanged: 0,
+    });
+    const reopened = await open();
+    expect(isReviewedAt(reopened, 'a.ts', 'add', 'n1')).toBe(true);
+    expect(isReviewedAt(reopened, 'a.ts', 'add', 'top')).toBe(false);
+    // A line rewritten afterwards is unreviewed, as after a mark of the reviewer's.
+    env.repo.write({ 'a.ts': ['top', ...lines('a', 10), 'n1', 'N2'] });
+    await reopened.refresh();
+    expect(isReviewedAt(reopened, 'a.ts', 'add', 'n1')).toBe(true);
+    expect(isReviewedAt(reopened, 'a.ts', 'add', 'N2')).toBe(false);
+    expect(await reopened.markItems(['a.ts'], false)).toEqual({ changed: 1, unchanged: 2 });
+    expect(isReviewedAt(await open(), 'a.ts', 'add', 'n1')).toBe(false);
+  });
+
+  test('REQ-APP-MARK-AGENT: who marked a line first is kept until it is unreviewed again', async () => {
+    env.repo.commit('add', { 'a.ts': [...lines('a', 10), 'n1', 'n2'] });
+    const session = await open();
+    const markedBy = (shown: ReviewSession) =>
+      shown.files[0]?.rows.flatMap(({ key }) =>
+        key === null ? [] : [shown.reviewed.get(key) ?? null],
+      );
+    await click(session, 'a.ts', 'add', 'n1');
+    // The reviewer's mark stays theirs.
+    await session.markItems(['a.ts'], true);
+    expect(markedBy(session)).toEqual(['user', 'agent']);
+    expect(markedBy(await open())).toEqual(['user', 'agent']);
+    // Cleared and marked again, the line is the reviewer's.
+    await click(session, 'a.ts', 'add', 'n2');
+    await click(session, 'a.ts', 'add', 'n2');
+    expect(markedBy(await open())).toEqual(['user', 'user']);
+  });
+
+  test('REQ-APP-MARK-AGENT: nothing is marked when an item has a problem, and every problem is named', async () => {
+    env.repo.commit('add', { 'a.ts': [...lines('a', 10), 'n1'] });
+    const session = await open();
+    await expect(session.markItems(['a.ts:11', 'b.ts', 'a.ts:1'], true)).rejects.toMatchObject({
+      name: 'MarkError',
+      problems: [expect.stringContaining('b.ts'), expect.stringContaining('a.ts:1')],
+    });
+    expect(isReviewedAt(await open(), 'a.ts', 'add', 'n1')).toBe(false);
+  });
+});
+
 describe('notes on the changes', () => {
   /** The agent's notes in the diff: the lines each is on, and whether it is outdated. */
   const shown = (session: ReviewSession) =>

@@ -429,7 +429,14 @@ describe('placeRows', () => {
 describe('groupProgress', () => {
   test('counts the reviewed and trackable changed lines of each group in a file', () => {
     const grouping = post([leaf('One', ['src/a.ts:1-2']), leaf('Two', ['src/a.ts:4-5'])], files);
-    const progress = groupProgress(groupOfKeys(grouping), new Set(['a2', 'a4']), a);
+    const progress = groupProgress(
+      groupOfKeys(grouping),
+      new Map([
+        ['a2', 'user'],
+        ['a4', 'agent'],
+      ] as const),
+      a,
+    );
     expect([...progress]).toEqual([
       [0, { reviewed: 1, total: 2 }],
       [1, { reviewed: 1, total: 2 }],

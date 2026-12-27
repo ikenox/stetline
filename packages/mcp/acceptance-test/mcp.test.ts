@@ -516,12 +516,13 @@ describe("Stetline's MCP server", () => {
   test.each([
     { name: 'stetline_group', args: { groups: [{ title: 'x', summary: '', items: ['a.ts'] }] } },
     { name: 'stetline_annotate', args: { notes: [] } },
+    { name: 'stetline_mark', args: { items: ['a.ts'] } },
     { name: 'stetline_get_groups', args: {} },
     { name: 'stetline_create_group', args: { title: 'x', summary: '', items: ['a.ts'] } },
     { name: 'stetline_update_group', args: { id: 'x', title: 'x' } },
     { name: 'stetline_delete_group', args: { id: 'x' } },
   ])(
-    'REQ-MCP-GROUP, REQ-MCP-NOTE, REQ-MCP-GET-GROUPS, REQ-MCP-CREATE-GROUP, REQ-MCP-UPDATE-GROUP, REQ-MCP-DELETE-GROUP: $name needs cwd, as an absolute path',
+    'REQ-MCP-GROUP, REQ-MCP-NOTE, REQ-MCP-MARK, REQ-MCP-GET-GROUPS, REQ-MCP-CREATE-GROUP, REQ-MCP-UPDATE-GROUP, REQ-MCP-DELETE-GROUP: $name needs cwd, as an absolute path',
     async ({ name, args }) => {
       for (const given of [args, { ...args, cwd: '.' }]) {
         const result = await client.callTool({ name, arguments: given });
@@ -569,6 +570,51 @@ describe("Stetline's MCP server", () => {
       arguments: { cwd: repo.dir, worktree: '.', branch: 'feature', notes: [] },
     });
     expect(both.isError).toBe(true);
+  });
+
+  test('REQ-MCP-MARK: stetline_mark marks the lines it names as reviewed and back, keeping the base, and says how many', async () => {
+    const api: ApiClient = createORPCClient(
+      new RPCLink({ url: `${await openUrl({ base: 'feature~1' })}rpc` }),
+    );
+    const mark = async (args: Record<string, unknown>) => {
+      const result = await client.callTool({
+        name: 'stetline_mark',
+        arguments: { cwd: repo.dir, ...args },
+      });
+      return { isError: result.isError === true, text: JSON.stringify(result.content) };
+    };
+    // The removed line shown before a.ts:2 goes with it.
+    expect(await mark({ items: ['a.ts:2'] })).toMatchObject({
+      isError: false,
+      text: expect.stringContaining('Marked 2 changed lines as reviewed.'),
+    });
+    const review = await api.review.get();
+    expect(review.base.name).toBe('feature~1');
+    expect(review.files[0]?.progress).toEqual({ reviewed: 2, total: 2 });
+    expect((await mark({ items: ['a.ts'] })).text).toContain(
+      'Marked 0 changed lines as reviewed. 2 already were.',
+    );
+    expect((await mark({ items: ['a.ts'], reviewed: false })).text).toContain(
+      'Marked 2 changed lines as unreviewed.',
+    );
+    expect((await api.review.get()).files[0]?.progress).toEqual({ reviewed: 0, total: 2 });
+  });
+
+  test('REQ-MCP-MARK: stetline_mark names what the diff does not have, and an argument it does not have, marking nothing', async () => {
+    const api: ApiClient = createORPCClient(new RPCLink({ url: `${await openUrl()}rpc` }));
+    for (const { args, problem } of [
+      { args: { items: ['a.ts', 'missing.ts'] }, problem: 'missing.ts is not a changed file' },
+      { args: { items: ['a.ts'], review: false }, problem: 'review' },
+      { args: { items: ['a.ts'], worktree: '.', branch: 'feature' }, problem: 'branch' },
+    ]) {
+      const result = await client.callTool({
+        name: 'stetline_mark',
+        arguments: { cwd: repo.dir, ...args },
+      });
+      expect(result.isError).toBe(true);
+      expect(JSON.stringify(result.content)).toContain(problem);
+    }
+    expect((await api.review.get()).files[0]?.progress.reviewed).toBe(0);
   });
 
   test.todo('REQ-MCP-OPEN: opens the default browser on request');

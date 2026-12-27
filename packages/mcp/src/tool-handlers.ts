@@ -10,6 +10,7 @@ import {
   FEEDBACK_FEED,
   GET_GROUPS,
   GROUP,
+  MARK,
   OPEN,
   REPLY,
   UPDATE_GROUP,
@@ -286,6 +287,23 @@ export const registerTools = (mcp: McpServer, session: ToolSession): RegisteredT
       return { content: [{ type: 'text', text }] };
     } catch (error) {
       return refusal(error, 'NotesError', 'The notes were not taken:');
+    }
+  }),
+
+  mcp.registerTool(MARK.name, MARK.config, async ({ items, reviewed = true, ...input }) => {
+    const app = await appOf(session, input);
+    if (app === undefined) {
+      return TWO_TARGETS;
+    }
+    try {
+      const { changed, unchanged } = await app.mark(items, reviewed);
+      const text = [
+        `Marked ${changed} changed ${changed === 1 ? 'line' : 'lines'} as ${reviewed ? 'reviewed' : 'unreviewed'}.`,
+        ...(unchanged === 0 ? [] : [`${unchanged} already ${unchanged === 1 ? 'was' : 'were'}.`]),
+      ].join(' ');
+      return { content: [{ type: 'text', text }] };
+    } catch (error) {
+      return refusal(error, 'MarkError', 'Nothing was marked:');
     }
   }),
 ];

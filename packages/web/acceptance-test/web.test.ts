@@ -628,6 +628,28 @@ describe('Web UI', { timeout: 30_000 }, () => {
     ).resolves.not.toBe('1');
   });
 
+  test('REQ-WEB-LINE-VISUAL: tells the lines the agent marked from those the reviewer did', async () => {
+    repo.write({ 'e.ts': ['e1', '', 'e2', '', 'e3'] });
+    await row('add', 'e1').click();
+    await page.locator('tr.add.reviewed', { hasText: 'e1' }).waitFor();
+    // The whole block of e2, so that a click clears it.
+    await server.mark(['e.ts:3-4'], true);
+    const gutter = (text: string) => row('add', text).locator('td.comment-gutter');
+    await expect.poll(() => gutter('e2').getAttribute('title')).toBe('Reviewed by the agent');
+    await expect(gutter('e1').getAttribute('title')).resolves.toBe('Reviewed');
+    const bars = await Promise.all(
+      ['e1', 'e2', 'e3'].map((text) =>
+        gutter(text).evaluate((element) => getComputedStyle(element, '::before').backgroundColor),
+      ),
+    );
+    expect(new Set(bars).size).toBe(3);
+    // Cleared and marked again by a click, it is the reviewer's.
+    await row('add', 'e2').click();
+    await expect.poll(() => gutter('e2').getAttribute('title')).toBe('Not reviewed');
+    await row('add', 'e2').click();
+    await expect.poll(() => gutter('e2').getAttribute('title')).toBe('Reviewed');
+  });
+
   test.todo('REQ-WEB-LINE-VISUAL: marks untrackable lines and does not let them be checked');
 
   test('REQ-WEB-FOLLOW: shows the edits as they are made, keeping what was opened or closed by hand', async () => {
@@ -646,6 +668,29 @@ describe('Web UI', { timeout: 30_000 }, () => {
     repo.write({ 'c.ts': ['c1', 'c2'] });
     await row('add', 'c2').waitFor({ timeout: 10_000 });
     await expect(row('add', 'A2').getAttribute('data-kept')).resolves.toBe('yes');
+  });
+
+  test('REQ-WEB-FOLLOW, REQ-MCP-MARK: shows the lines the agent marks in a file already shown, and clears them', async () => {
+    repo.write({ 'e.ts': ['e1', '', 'e2'] });
+    await row('add', 'e2').waitFor();
+    const reviewed = page.locator('tr.add.reviewed', { hasText: /e[12]/ });
+    await expect(reviewed.count()).resolves.toBe(0);
+    // Not all of the hunk, so that its rows stay on the page.
+    await server.mark(['e.ts:1'], true);
+    await expect.poll(() => reviewed.count()).toBe(1);
+    await expect(reviewed.textContent()).resolves.toContain('e1');
+    await expect.poll(() => fileProgress('e.ts')).toBe('1/3');
+    await server.mark(['e.ts:1'], false);
+    await expect.poll(() => reviewed.count()).toBe(0);
+    // Marked one after another, all of them show.
+    await server.mark(['e.ts:1'], true);
+    await server.mark(['a.ts:2'], true);
+    await server.mark(['e.ts:1'], false);
+    await server.mark(['e.ts:3'], true);
+    await expect.poll(() => reviewed.allTextContents()).toEqual([expect.stringContaining('e2')]);
+    // A file all marked collapses, as when the reviewer marks it.
+    await server.mark(['e.ts'], true);
+    await row('add', 'e2').waitFor({ state: 'detached' });
   });
 
   test('REQ-WEB-FOLLOW: shows what changed while it was cut off from the app server', async () => {

@@ -34,12 +34,12 @@ describe('SqliteReviewStore', () => {
     const first = SqliteReviewStore.open(path);
     const second = SqliteReviewStore.open(path);
     try {
-      await first.addReviewed(['a'], 1);
-      await second.addReviewed(['b'], 1);
+      await first.addReviewed(['a'], 1, 'user');
+      await second.addReviewed(['b'], 1, 'user');
       await first.removeReviewed(['a']);
-      await second.addReviewed(['c'], 1);
-      expect([...(await first.reviewedKeys())].toSorted()).toEqual(['b', 'c']);
-      expect([...(await second.reviewedKeys())].toSorted()).toEqual(['b', 'c']);
+      await second.addReviewed(['c'], 1, 'user');
+      expect([...(await first.reviewedKeys()).keys()].toSorted()).toEqual(['b', 'c']);
+      expect([...(await second.reviewedKeys()).keys()].toSorted()).toEqual(['b', 'c']);
     } finally {
       first.close();
       second.close();
@@ -48,12 +48,12 @@ describe('SqliteReviewStore', () => {
 
   test('REQ-SQLITE-PERSIST: data survive closing and opening again', async () => {
     const store = SqliteReviewStore.open(path);
-    await store.addReviewed(['a'], 1);
+    await store.addReviewed(['a'], 1, 'user');
     await store.observeSnapshot('/w', { tree: 't', head: 'h' }, 1);
     store.close();
     const reopened = SqliteReviewStore.open(path);
     try {
-      expect([...(await reopened.reviewedKeys())]).toEqual(['a']);
+      expect([...(await reopened.reviewedKeys()).keys()]).toEqual(['a']);
       expect(await reopened.snapshots('/w')).toHaveLength(1);
     } finally {
       reopened.close();
@@ -62,7 +62,7 @@ describe('SqliteReviewStore', () => {
 
   test('REQ-SQLITE-COMPATIBLE: a database grown by a newer version stays usable and keeps what it added', async () => {
     const store = SqliteReviewStore.open(path);
-    await store.addReviewed(['a'], 1);
+    await store.addReviewed(['a'], 1, 'user');
     await store.saveComment('/w', comment('1'), 1);
     store.close();
 
@@ -75,9 +75,9 @@ describe('SqliteReviewStore', () => {
     newer.close();
 
     const older = SqliteReviewStore.open(path);
-    await older.addReviewed(['b'], 2);
+    await older.addReviewed(['b'], 2, 'user');
     await older.saveComment('/w', { ...comment('1'), body: 'edited' }, 2);
-    expect([...(await older.reviewedKeys())].toSorted()).toEqual(['a', 'b']);
+    expect([...(await older.reviewedKeys()).keys()].toSorted()).toEqual(['a', 'b']);
     expect((await older.comments('/w')).map((c) => c.body)).toEqual(['edited']);
     older.close();
 

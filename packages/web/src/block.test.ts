@@ -13,7 +13,7 @@ const rowsOf = (...lines: string[]): Row[] =>
       oldLine: null,
       newLine: null,
       checkable: kind !== 'context',
-      reviewed: false,
+      markedBy: null,
       trackable: true,
       anchor: null,
     };
