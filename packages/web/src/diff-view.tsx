@@ -441,23 +441,28 @@ const wholeHunk = (hunk: Hunk): RowRange => ({
 
 /** A file's diff in the unified layout: two line-number columns, the sign and the text. */
 export const DiffView = (props: Props) => {
+  // Worked out once for the file rather than for each of its rows, which look theirs up in them.
+  const comments = createMemo(() => props.comments);
+  const notes = createMemo(() => props.notes);
   /**
    * The rows of the comment being written, which stay the same as its text is typed: what depends
-   * on them, down to every row of the file, is not worked out again on each key.
+   * on them, down to every row of the file, is not worked out again on each key. A signal rather
+   * than a memo, as every row would be checked again each time a memo runs, changed or not.
    */
-  const draftRows = createMemo(() => props.draft?.rows, undefined, {
+  const [draftRows, setDraftRows] = createSignal<RowRange | undefined>(undefined, {
     equals: (a, b) => a?.first === b?.first && a?.last === b?.last,
   });
+  createComputed(() => setDraftRows(props.draft?.rows));
   const threadsEndingAt = (row: number) =>
-    props.comments.filter(
+    comments().filter(
       (comment) => comment.location.kind === 'current' && comment.location.lastRow === row,
     );
-  const notesStartingAt = (row: number) => props.notes.filter((note) => note.firstRow === row);
-  const outdated = () => props.comments.filter((comment) => comment.location.kind === 'outdated');
-  const unresolved = () => props.comments.filter((comment) => !comment.resolved).length;
+  const notesStartingAt = (row: number) => notes().filter((note) => note.firstRow === row);
+  const outdated = () => comments().filter((comment) => comment.location.kind === 'outdated');
+  const unresolved = () => comments().filter((comment) => !comment.resolved).length;
   /** The unresolved threads on the hunks of a run, hidden with them while it is closed. */
   const unresolvedIn = (run: ReviewedRun) =>
-    props.comments.filter(
+    comments().filter(
       ({ location, resolved }) =>
         !resolved &&
         location.kind === 'current' &&
@@ -543,7 +548,7 @@ export const DiffView = (props: Props) => {
   });
   // A thread jumped to is opened with its hunk (REQ-WEB-COMMENT-JUMP).
   createEffect(() => {
-    const location = props.comments.find((comment) => comment.id === jumpingTo())?.location;
+    const location = comments().find((comment) => comment.id === jumpingTo())?.location;
     if (location?.kind !== 'current') {
       return;
     }
@@ -659,7 +664,7 @@ export const DiffView = (props: Props) => {
   };
   /** The rows of the thread just jumped to, flashed with it. */
   const flashed = createMemo((): RowRange | undefined => {
-    const location = props.comments.find((comment) => comment.id === flashingThread())?.location;
+    const location = comments().find((comment) => comment.id === flashingThread())?.location;
     return location?.kind === 'current'
       ? { first: location.firstRow, last: location.lastRow }
       : undefined;
