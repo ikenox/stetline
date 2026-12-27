@@ -1,3 +1,4 @@
+import { isAbsolute } from 'node:path';
 import { z } from 'zod';
 
 // The MCP tools' names, descriptions and arguments: the contract Stetline's MCP server
@@ -123,17 +124,29 @@ export const GROUP = {
   },
 } as const;
 
+/**
+ * The target of the tools that read or change single groups. `cwd` has no default: an agent working
+ * in another working tree than the MCP server was started in would read or change the groups of the
+ * wrong one, and be answered as if all were well.
+ */
+const target = {
+  cwd: z
+    .string()
+    .refine(isAbsolute, 'Give an absolute path.')
+    .describe(
+      'The directory you work in, as an absolute path: its working tree is the target when neither worktree nor branch is given, and its repository is where branch is looked up.',
+    ),
+  worktree: OPEN.config.inputSchema.worktree,
+  branch: OPEN.config.inputSchema.branch,
+};
+
 export const GET_GROUPS = {
   name: 'stetline_get_groups',
   config: {
     title: 'Read the groups of changes in Stetline',
     description:
       'Returns the grouping of the changes under review in Stetline as it is now, as JSON: `groups`, in order, each with its ID, title, summary and the changed lines it holds, by the line numbers of the files as they are now (none when they are not in the diff any more); and `ungrouped`, the changed lines no group holds, also those written since the grouping was posted. `groups` is null when none were posted. Use it before stetline_update_group when you do not have the IDs or the contents of the groups at hand, such as when another session posted them.',
-    inputSchema: z.strictObject({
-      cwd: OPEN.config.inputSchema.cwd,
-      worktree: OPEN.config.inputSchema.worktree,
-      branch: OPEN.config.inputSchema.branch,
-    }),
+    inputSchema: z.strictObject({ ...target }),
   },
 } as const;
 
@@ -154,9 +167,7 @@ export const CREATE_GROUP = {
     description:
       'Adds one group to the grouping of the changes under review in Stetline, and leaves the other groups as they are, except that lines another group holds move to the new one. Use it after changing the code when the new lines serve a purpose no group has; otherwise put them in a group there is with stetline_update_group. How to group is in the description of stetline_group. The result gives the ID of each group and lists the changed lines no group holds.',
     inputSchema: z.strictObject({
-      cwd: OPEN.config.inputSchema.cwd,
-      worktree: OPEN.config.inputSchema.worktree,
-      branch: OPEN.config.inputSchema.branch,
+      ...target,
       ...group.shape,
       before: groupId
         .optional()
@@ -174,9 +185,7 @@ export const UPDATE_GROUP = {
       'Use it once you have changed code whose changes were grouped: put the new lines in the group of the flow they are part of, and change its summary when what it says is no longer right. Do so once a round of changes is done and before you end your turn, not after each edit. When the groups no longer fit the changes, post them all again with stetline_group, which gives them new IDs.',
     ].join('\n\n'),
     inputSchema: z.strictObject({
-      cwd: OPEN.config.inputSchema.cwd,
-      worktree: OPEN.config.inputSchema.worktree,
-      branch: OPEN.config.inputSchema.branch,
+      ...target,
       id: groupId,
       title: group.shape.title.optional(),
       summary: group.shape.summary.optional(),
@@ -211,12 +220,7 @@ export const DELETE_GROUP = {
     title: 'Remove a group of changes in Stetline',
     description:
       'Removes one group of the changes under review in Stetline. Its lines are then in no group, so first move those still in the diff to another group with stetline_update_group. The result gives the ID of each group left and lists the changed lines no group holds.',
-    inputSchema: z.strictObject({
-      cwd: OPEN.config.inputSchema.cwd,
-      worktree: OPEN.config.inputSchema.worktree,
-      branch: OPEN.config.inputSchema.branch,
-      id: groupId,
-    }),
+    inputSchema: z.strictObject({ ...target, id: groupId }),
   },
 } as const;
 

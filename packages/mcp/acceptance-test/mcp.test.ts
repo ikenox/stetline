@@ -401,7 +401,10 @@ describe("Stetline's MCP server", () => {
       new RPCLink({ url: `${await openUrl({ base: 'feature~1' })}rpc` }),
     );
     const read = async () => {
-      const result = await client.callTool({ name: 'stetline_get_groups', arguments: {} });
+      const result = await client.callTool({
+        name: 'stetline_get_groups',
+        arguments: { cwd: repo.dir },
+      });
       const [first] = z.array(z.object({ text: z.string() })).parse(result.content);
       return z
         .object({
@@ -423,7 +426,7 @@ describe("Stetline's MCP server", () => {
       });
       const id = before.groups[0]?.id ?? '';
       const call = async (name: string, args: Record<string, unknown>) => {
-        const result = await client.callTool({ name, arguments: args });
+        const result = await client.callTool({ name, arguments: { cwd: repo.dir, ...args } });
         return { isError: result.isError === true, text: JSON.stringify(result.content) };
       };
       const updated = await call('stetline_update_group', {
@@ -486,10 +489,26 @@ describe("Stetline's MCP server", () => {
     }
   });
 
+  test.each([
+    { name: 'stetline_get_groups', args: {} },
+    { name: 'stetline_create_group', args: { title: 'x', summary: '', items: ['a.ts'] } },
+    { name: 'stetline_update_group', args: { id: 'x', title: 'x' } },
+    { name: 'stetline_delete_group', args: { id: 'x' } },
+  ])(
+    'REQ-MCP-GET-GROUPS, REQ-MCP-CREATE-GROUP, REQ-MCP-UPDATE-GROUP, REQ-MCP-DELETE-GROUP: $name needs cwd, as an absolute path',
+    async ({ name, args }) => {
+      for (const given of [args, { ...args, cwd: '.' }]) {
+        const result = await client.callTool({ name, arguments: given });
+        expect(result.isError).toBe(true);
+        expect(JSON.stringify(result.content)).toContain('cwd');
+      }
+    },
+  );
+
   test('REQ-MCP-GET-GROUPS: says when there is no grouping', async () => {
     const result = await client.callTool({
       name: 'stetline_get_groups',
-      arguments: { worktree: other },
+      arguments: { cwd: other },
     });
     expect(result.isError).not.toBe(true);
     expect(JSON.stringify(result.content)).toContain('groups\\": null');
