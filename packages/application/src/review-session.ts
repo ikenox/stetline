@@ -221,12 +221,12 @@ export class ReviewSession {
    * Puts the agent's grouping in place of the workspace's (REQ-APP-GROUP): loads the target again,
    * so that the agent's line numbers are read against the target as it is now, and resolves the
    * grouping against that diff (REQ-APP-GROUP-RESOLVE). Throws a `GroupingError` and keeps the
-   * grouping there was when it names something the diff does not have. Returns the runs of changed
-   * lines no group holds.
+   * grouping there was when it names something the diff does not have. Returns the changed lines
+   * named for a group that a later one has.
    */
-  async group(groups: readonly GroupInput[]): Promise<readonly ChangedRun[]> {
+  async group(groups: readonly GroupInput[]): Promise<readonly MovedLines[]> {
     await this.refresh();
-    const grouping = resolveGrouping(groups, this.#loaded.files, this.#deps.newId);
+    const { grouping, moved } = resolveGrouping(groups, this.#loaded.files, this.#deps.newId);
     await this.#deps.store.saveGrouping(
       this.#loaded.workspace,
       grouping,
@@ -234,7 +234,7 @@ export class ReviewSession {
     );
     this.#grouping = grouping;
     this.#groupingAwaited = null;
-    return this.ungrouped;
+    return moved;
   }
 
   /** Adds a group to the workspace's grouping, or starts one with it (REQ-APP-GROUP-EDIT). */
