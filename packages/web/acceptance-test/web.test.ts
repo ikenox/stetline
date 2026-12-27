@@ -251,6 +251,26 @@ describe('Web UI', { timeout: 30_000 }, () => {
     await expect.poll(() => pie.getAttribute('aria-label')).toBe('100% reviewed');
   });
 
+  test('REQ-WEB-FILE-NAV: stays at the file chosen as the long one above it is loaded', async () => {
+    // Wrapped lines make a file higher than the room kept for it before it is loaded.
+    const long = Array.from({ length: 200 }, (_, i) => `${i} ${'long words '.repeat(60)}`);
+    repo.write({ 'c.ts': long, 'd.ts': long, 'e.ts': long });
+    const chosen = page.locator('nav.files button', { hasText: 'e.ts' });
+    await chosen.waitFor();
+    await page.reload();
+    await chosen.click();
+    const section = (path: string) =>
+      page.locator('.file-section', { has: page.locator('.file-header', { hasText: path }) });
+    for (const path of ['d.ts', 'e.ts']) {
+      await section(path).locator('tr.add').first().waitFor();
+    }
+    await expect
+      .poll(() =>
+        section('e.ts').evaluate((element) => Math.round(element.getBoundingClientRect().top)),
+      )
+      .toBe(await toolbarBottom());
+  });
+
   test('REQ-WEB-FILE-NAV-LAYOUT: collapses and resizes the sidebar, switches it to the comments, and keeps all on reload', async () => {
     const files = page.locator('nav.files');
     const widthOf = () => files.evaluate((element) => element.getBoundingClientRect().width);
@@ -1529,6 +1549,32 @@ describe('Web UI', { timeout: 30_000 }, () => {
     await page.getByLabel('Comment', { exact: true }).press('ControlOrMeta+Enter');
     await page.locator('tr.comment', { hasText: 'And this?' }).waitFor();
     expect(sent().map((feedback) => feedback.text)).toEqual([expect.stringContaining('And this?')]);
+  });
+
+  test('draws no line again as a comment is started and typed', async () => {
+    // Drawing the lines again on each key is what makes typing slow in a large diff. This is
+    // checked rather than the time a key takes, which depends on the machine.
+    // Highlighting draws the lines once more, so it is waited for first.
+    for (const text of ['A2', 'b1']) {
+      await row('add', text).locator('td.text span[style]').first().waitFor();
+    }
+    await row('del', 'a2').locator('td.text span[style]').first().waitFor();
+    await page.evaluate(() => {
+      document.body.dataset['redrawn'] = '0';
+      new MutationObserver((mutations) => {
+        const redrawn = mutations.filter(
+          ({ target }) => target instanceof Element && target.closest('td.text') !== null,
+        );
+        const before = Number(document.body.dataset['redrawn']);
+        document.body.dataset['redrawn'] = String(before + redrawn.length);
+      }).observe(document.body, { subtree: true, childList: true });
+    });
+    await row('add', 'A2').hover();
+    await commentOn(row('add', 'A2')).click();
+    const box = page.getByLabel('Comment', { exact: true });
+    await box.pressSequentially('why?');
+    expect(await box.inputValue()).toBe('why?');
+    expect(await page.locator('body').getAttribute('data-redrawn')).toBe('0');
   });
 
   test("REQ-WEB-COMMENT-THREAD: shows replies under the comment, sends the reviewer's and shows the agent's at once", async () => {

@@ -769,6 +769,28 @@ export const App = () => {
     notifications.notify(arrived);
     flashReplies(arrived.map(({ comment, reply }) => ({ id: comment.id, at: reply.at })));
   };
+  /**
+   * Leaves the files out of the view as they are laid out now, until the returned function is
+   * called: they keep their height, and only one scrolled to is laid out. For while the width of
+   * the diffs keeps changing, when laying out every loaded line each time would make it stutter.
+   */
+  const freezeOutOfView = (): (() => void) => {
+    const heights = [...sections.keys()].flatMap((element) => {
+      const { top, bottom, height } = element.getBoundingClientRect();
+      const inView = bottom > 0 && top < window.innerHeight;
+      return element instanceof HTMLElement && !inView ? [{ element, height }] : [];
+    });
+    for (const { element, height } of heights) {
+      element.style.setProperty('contain-intrinsic-height', `${height}px`);
+      element.style.setProperty('content-visibility', 'auto');
+    }
+    return () => {
+      for (const { element } of heights) {
+        element.style.removeProperty('content-visibility');
+        element.style.removeProperty('contain-intrinsic-height');
+      }
+    };
+  };
   /** Resizes the file list while its edge is dragged. */
   const startResize = (event: PointerEvent & { readonly currentTarget: HTMLElement }) => {
     event.preventDefault();
@@ -776,7 +798,9 @@ export const App = () => {
     handle.setPointerCapture(event.pointerId);
     const left = handle.parentElement?.getBoundingClientRect().left ?? 0;
     const move = (moved: PointerEvent) => layout.resize(moved.clientX - left);
+    const unfreeze = freezeOutOfView();
     const stop = () => {
+      unfreeze();
       handle.removeEventListener('pointermove', move);
       handle.removeEventListener('pointerup', stop);
       handle.removeEventListener('pointercancel', stop);
