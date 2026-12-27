@@ -1237,6 +1237,18 @@ describe('Web UI', { timeout: 30_000 }, () => {
     await core.locator('tr.fold button').click();
     await core.locator('tr.foreign', { hasText: 'new' }).click();
     await expect(ungrouped.getAttribute('class')).resolves.not.toContain('reviewed');
+    // Once the lines of the first group are not in the diff, it is not shown, until they are back.
+    const numbers = async () => [
+      await nav.locator('.group-number').allTextContents(),
+      await page.locator('.group-header .group-number').allTextContents(),
+    ];
+    repo.write({ 'a.ts': lines('a', 10) });
+    await expect.poll(numbers).toEqual([['2'], ['2']]);
+    repo.write({ 'a.ts': ['a1', 'A2', ...lines('a', 10).slice(2)] });
+    await expect.poll(numbers).toEqual([
+      ['1', '2'],
+      ['1', '2'],
+    ]);
   });
 
   test("REQ-WEB-GROUP: under a group, a hunk header and the pie toggle only the group's lines, also of a generated file not shown", async () => {

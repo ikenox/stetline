@@ -443,7 +443,11 @@ const GroupNav = (props: {
   return (
     <nav class="files grouped">
       <For each={props.grouping.groups}>
-        {(group, index) => <GroupItem group={group} index={index()} />}
+        {(group, index) => (
+          <Show when={group.files.length > 0}>
+            <GroupItem group={group} index={index()} />
+          </Show>
+        )}
       </For>
       <Show when={props.grouping.ungrouped.length > 0}>
         <div class="group ungrouped">

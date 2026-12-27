@@ -308,6 +308,7 @@ describe('loading the review again', () => {
         store,
         feedback: { send: () => Promise.resolve() },
         clock: { now: () => Promise.resolve(Date.now()) },
+        newId: () => crypto.randomUUID(),
       },
       undefined,
       {

@@ -77,6 +77,16 @@ export interface ReviewStore {
   grouping(workspace: string): Promise<Grouping | null>;
   /** Puts a grouping in place of the workspace's, and records that it was used now. */
   saveGrouping(workspace: string, grouping: Grouping, now: number): Promise<void>;
+  /**
+   * Puts what `change` makes of the workspace's grouping in its place (null removes it), and returns
+   * it, as one atomic step: what another session stores meanwhile is never lost. When `change`
+   * throws, the grouping stays as it was.
+   */
+  updateGrouping(
+    workspace: string,
+    change: (grouping: Grouping | null) => Grouping | null,
+    now: number,
+  ): Promise<Grouping | null>;
   /** Records that the workspace's grouping was used (displayed) now. */
   touchGrouping(workspace: string, now: number): Promise<void>;
 

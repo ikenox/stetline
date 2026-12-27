@@ -26,13 +26,23 @@ import type { CommentView, Dependencies, PullRequests, TargetSpec } from '@stetl
 import { MainlineUnknownError } from '@stetline/git';
 import type { DisplayedFile, DisplayedHunk } from '@stetline/lineage';
 import {
+  filesOfGroup,
   groupOfKeys,
   groupProgress,
   InvalidRangeError,
   placeRows,
   RowOutOfRangeError,
 } from '@stetline/review';
-import type { GroupInput, Group as StoredGroup, NoteInput, UngroupedRun } from '@stetline/review';
+import type {
+  ChangedRun,
+  GroupCreation,
+  GroupPatch,
+  GroupInput,
+  Group as StoredGroup,
+  ListedGroup,
+  MovedLines,
+  NoteInput,
+} from '@stetline/review';
 import { createHash } from 'node:crypto';
 
 import type { Watcher } from './working-tree-watcher';
@@ -173,6 +183,16 @@ const toComment = (comment: CommentView, files: readonly DisplayedFile[]): Comme
   };
 };
 
+/** The grouping of a target's workspace as the agent reads it. */
+export type AgentGrouping = {
+  /** The groups in order, or null when none were posted. */
+  readonly groups: readonly ListedGroup[] | null;
+  /** The runs of changed lines no group holds. */
+  readonly ungrouped: readonly ChangedRun[];
+  /** The changed lines that a change of one group took from the others. */
+  readonly moved: readonly MovedLines[];
+};
+
 /**
  * The agent's grouping as it falls on the diff shown (REQ-WEB-GROUP): each group with the files it
  * has lines in now, first those its items named, in their order, and then any other
@@ -187,11 +207,8 @@ const toGrouping = (session: ReviewSession): Grouping | null => {
   const groupOf = groupOfKeys(grouping);
   const perFile = files.map((file) => groupProgress(groupOf, reviewed, file));
   const toGroup = (group: StoredGroup, index: number): Group => {
-    const order = [
-      ...group.items.map((item) => fileAt(files, item.path)),
-      ...files.map((_file, file) => file),
-    ];
-    const groupFiles = [...new Set(order)].flatMap((file) => {
+    const groupFiles = filesOfGroup(group, files).flatMap((held) => {
+      const file = files.indexOf(held);
       const progress = perFile[file]?.get(index);
       return progress === undefined ? [] : [{ file, progress }];
     });
@@ -465,19 +482,46 @@ export const createReviewApi = (
     return true;
   };
 
-  /**
-   * Puts the agent's grouping in place of the workspace's (REQ-MCP-GROUP), and has open Web UIs
-   * show it. Throws a `GroupingError` naming the problems when the diff does not have what it
-   * names. Returns the runs of changed lines no group holds.
-   */
-  const group = async (groups: readonly GroupInput[]): Promise<readonly UngroupedRun[]> => {
+  /** Does something for the agent that loads the target again, and answers the grouping after it. */
+  const withGrouping = async (
+    action: (reviewing: ReviewSession) => Promise<readonly MovedLines[] | void>,
+  ): Promise<AgentGrouping> => {
     try {
-      return await serially(async () => (await loaded()).group(groups));
+      return await serially(async () => {
+        const reviewing = await loaded();
+        const moved = (await action(reviewing)) ?? [];
+        return { groups: reviewing.listedGroups, ungrouped: reviewing.ungrouped, moved };
+      });
     } finally {
-      // Posting loads the target again, whether the grouping is taken or not.
+      // The target is loaded again, whether the action succeeds or not.
       changes.publish('review', { kind: 'loaded' });
     }
   };
+
+  /**
+   * Puts the agent's grouping in place of the workspace's (REQ-MCP-GROUP), and has open Web UIs
+   * show it. Throws a `GroupingError` naming the problems when the diff does not have what it
+   * names.
+   */
+  const group = (groups: readonly GroupInput[]): Promise<AgentGrouping> =>
+    withGrouping(async (reviewing) => {
+      await reviewing.group(groups);
+    });
+
+  /** Adds a group to the workspace's grouping (REQ-MCP-CREATE-GROUP), as `group` posts it. */
+  const createGroup = (input: GroupCreation): Promise<AgentGrouping> =>
+    withGrouping((reviewing) => reviewing.createGroup(input));
+
+  /** Changes a group of the workspace's grouping (REQ-MCP-UPDATE-GROUP), as `group` posts it. */
+  const updateGroup = (id: string, patch: GroupPatch): Promise<AgentGrouping> =>
+    withGrouping((reviewing) => reviewing.updateGroup(id, patch));
+
+  /** Removes a group from the workspace's grouping (REQ-MCP-DELETE-GROUP). */
+  const deleteGroup = (id: string): Promise<AgentGrouping> =>
+    withGrouping((reviewing) => reviewing.deleteGroup(id));
+
+  /** The workspace's grouping, by the lines as they are now (REQ-MCP-GET-GROUPS). */
+  const getGroups = (): Promise<AgentGrouping> => withGrouping((reviewing) => reviewing.refresh());
 
   /**
    * Puts the agent's notes in place of the workspace's (REQ-MCP-NOTE), and has open Web UIs show
@@ -621,6 +665,10 @@ export const createReviewApi = (
     router,
     reply,
     group,
+    createGroup,
+    updateGroup,
+    deleteGroup,
+    getGroups,
     annotate,
     open,
     /**

@@ -32,6 +32,7 @@ type Env = {
     store: SqliteReviewStore;
     feedback: RecordingFeedback;
     clock: ManualClock;
+    newId: () => string;
     local: TestRepository;
   };
   base: string;
@@ -52,6 +53,7 @@ const setup = (): Env => {
       store: SqliteReviewStore.open(':memory:'),
       feedback: new RecordingFeedback(),
       clock: new ManualClock(),
+      newId: () => crypto.randomUUID(),
       local: new TestRepository(nodeRunner, repo.dir),
     },
   };
@@ -1256,6 +1258,105 @@ describe('groups of changes', () => {
     expect(ungrouped).toEqual([{ path: 'a.ts', newLines: [12, 12], oldLines: null, shown: null }]);
   });
 
+  test('REQ-APP-GROUP-EDIT: an update adds lines written since and a group, and keeps the rest, also after reopening', async () => {
+    env.repo.commit('add', { 'a.ts': [...lines('a', 10), 'n1', 'n2'] });
+    const session = await open();
+    await session.group(two);
+    const [top, bottom] = session.grouping?.groups ?? [];
+    env.repo.write({ 'a.ts': ['first', ...lines('a', 10), 'n1', 'between', 'n2'] });
+    expect(await session.updateGroup(top?.id ?? '', { addItems: ['a.ts:13'] })).toEqual([]);
+    expect(session.ungrouped).toEqual([
+      { path: 'a.ts', newLines: [1, 1], oldLines: null, shown: null },
+    ]);
+    await session.createGroup({ title: 'First', summary: '', items: ['a.ts:1'], before: top?.id });
+    const reopened = await open();
+    expect(reopened.grouping?.groups.map((group) => group.title)).toEqual([
+      'First',
+      'Top',
+      'Bottom',
+    ]);
+    expect(reopened.grouping?.groups[2]).toEqual(bottom);
+    expect(groupAt(reopened, 'a.ts', 'add', 'n1')).toBe('Top');
+    expect(groupAt(reopened, 'a.ts', 'add', 'between')).toBe('Top');
+  });
+
+  test('REQ-APP-GROUP-EDIT: a group with no line in the diff shown stays through an update, and holds its lines again', async () => {
+    env.repo.commit('one', { 'a.ts': [...lines('a', 10), 'n1'] });
+    env.repo.commit('two', { 'a.ts': [...lines('a', 10), 'n1', 'n2'] });
+    await (await open()).group(two);
+    const narrow = await open({ ...WORKTREE, base: 'HEAD~1' });
+    const id = narrow.grouping?.groups[1]?.id ?? '';
+    expect(narrow.listedGroups?.map((group) => group.items)).toEqual([[], ['a.ts']]);
+    await narrow.updateGroup(id, { summary: 'n2' });
+    expect(groupAt(await open(), 'a.ts', 'add', 'n1')).toBe('Top');
+  });
+
+  test('REQ-APP-GROUP-EDIT: lines taken from another group are reported', async () => {
+    env.repo.commit('add', { 'a.ts': [...lines('a', 10), 'n1', 'n2', 'n3'] });
+    const session = await open();
+    await session.group(two);
+    const moved = await session.updateGroup(session.grouping?.groups[0]?.id ?? '', {
+      addItems: ['a.ts'],
+    });
+    expect(moved).toMatchObject([{ from: 'Bottom', runs: [{ path: 'a.ts', newLines: [12, 12] }] }]);
+  });
+
+  test('REQ-APP-GROUP-EDIT: a group removed leaves its lines in none, and the last one leaves no grouping', async () => {
+    env.repo.commit('add', { 'a.ts': [...lines('a', 10), 'n1', 'n2'] });
+    const session = await open();
+    await session.group(two);
+    const [top, bottom] = session.grouping?.groups ?? [];
+    await session.deleteGroup(top?.id ?? '');
+    expect(groupAt(await open(), 'a.ts', 'add', 'n1')).toBeNull();
+    expect(groupAt(await open(), 'a.ts', 'add', 'n2')).toBe('Bottom');
+    await session.deleteGroup(bottom?.id ?? '');
+    expect(session.grouping).toBeNull();
+    expect((await open()).grouping).toBeNull();
+  });
+
+  test('REQ-APP-GROUP-EDIT: updates by several sessions at once are all kept', async () => {
+    env.repo.commit('add', { 'a.ts': [...lines('a', 10), 'n1', 'n2'] });
+    const session = await open();
+    await session.group(two);
+    const [top, bottom] = session.grouping?.groups ?? [];
+    const another = await open();
+    await Promise.all([
+      session.updateGroup(top?.id ?? '', { summary: 'first' }),
+      another.updateGroup(bottom?.id ?? '', { summary: 'second' }),
+    ]);
+    expect((await open()).grouping?.groups.map((group) => group.summary)).toEqual([
+      'first',
+      'second',
+    ]);
+  });
+
+  test('REQ-APP-GROUP-EDIT: an update made for an earlier grouping is refused, and the grouping stays', async () => {
+    env.repo.commit('add', { 'a.ts': [...lines('a', 10), 'n1', 'n2'] });
+    const session = await open();
+    await session.group(two);
+    const id = session.grouping?.groups[0]?.id ?? '';
+    // Another session posts the whole again.
+    await (await open()).group(two);
+    await expect(session.updateGroup(id, { title: 'Stale' })).rejects.toMatchObject({
+      name: 'GroupingError',
+    });
+    expect((await open()).grouping?.groups.map((group) => group.title)).toEqual(['Top', 'Bottom']);
+  });
+
+  test('REQ-APP-GROUP-READ: reads the groups by the lines as they are now', async () => {
+    env.repo.commit('add', { 'a.ts': [...lines('a', 10), 'n1', 'n2'] });
+    const session = await open();
+    expect(session.listedGroups).toBeNull();
+    await session.group(two);
+    env.repo.write({ 'a.ts': ['first', ...lines('a', 10), 'n1', 'n2'] });
+    await session.refresh();
+    expect(session.listedGroups).toMatchObject([
+      { title: 'Top', summary: 'n1 and n2', items: ['a.ts:12'] },
+      { title: 'Bottom', items: ['a.ts:13'] },
+    ]);
+    expect(session.ungrouped).toMatchObject([{ path: 'a.ts', newLines: [1, 1] }]);
+  });
+
   test('REQ-APP-GROUP-TRACK: lines stay in their group through commits, edits elsewhere and renames', async () => {
     env.repo.write({ 'a.ts': [...lines('a', 10), 'n1', 'n2'] });
     await (await open()).group(two);
@@ -1282,7 +1383,7 @@ describe('groups of changes', () => {
     expect(groupAt(session, 'a.ts', 'add', 'between')).toBe('All');
   });
 
-  test('REQ-APP-GROUP-REQUEST: asks the agent for a grouping and notes, and to post them again with the lines in no group', async () => {
+  test('REQ-APP-GROUP-REQUEST: asks the agent for a grouping and notes, and to bring them up to date with the lines in no group', async () => {
     env.repo.commit('add', { 'a.ts': [...lines('a', 10), 'n1', 'n2'] });
     const session = await open();
     expect(session.groupingAwaited).toBe(false);
@@ -1305,9 +1406,13 @@ describe('groups of changes', () => {
     await session.requestGrouping();
     const [ask, ...rest] = env.deps.feedback.sent.at(-1)?.split('\n') ?? [];
     expect(ask).toMatch(
-      /^The reviewer asks you to post the grouping .* again with stetline_group, .* with stetline_annotate\.$/,
+      /^The reviewer asks you to bring the grouping .* up to date with stetline_update_group and stetline_create_group, .* again with stetline_annotate\.$/,
     );
     expect(rest).toEqual(['These changed lines are in no group now:', '- a.ts:12']);
+    // An update ends the wait as posting does.
+    const id = session.grouping?.groups[0]?.id ?? '';
+    await session.updateGroup(id, { addItems: ['a.ts:12'] });
+    expect(session.groupingAwaited).toBe(false);
   });
 });
 

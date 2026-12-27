@@ -1,6 +1,6 @@
 import type { Comment, Reply } from './comments';
 import { listRuns } from './grouping';
-import type { Grouping, UngroupedRun } from './grouping';
+import type { Grouping, ChangedRun } from './grouping';
 import { quoteDiff, quotePath } from './quote';
 
 // The messages sent to the agent session for a comment and for the reviewer's reply to it
@@ -119,13 +119,13 @@ export const formatReply = (comment: Comment, reply: Reply, place?: Elsewhere): 
  */
 export const formatGroupRequest = (
   grouping: Grouping | null,
-  ungrouped: readonly UngroupedRun[],
+  ungrouped: readonly ChangedRun[],
   place?: Elsewhere,
 ): string => {
   const ask =
     grouping === null
       ? `The reviewer asks you to group the changes under review in Stetline${elsewhereOf(place)} with stetline_group, and to post your notes on them with stetline_annotate.`
-      : `The reviewer asks you to post the grouping of the changes under review in Stetline${elsewhereOf(place)} again with stetline_group, and your notes on them with stetline_annotate.`;
+      : `The reviewer asks you to bring the grouping of the changes under review in Stetline${elsewhereOf(place)} up to date with stetline_update_group and stetline_create_group, or to post it again with stetline_group if the groups no longer fit, and to post your notes on them again with stetline_annotate.`;
   if (grouping === null || ungrouped.length === 0) {
     return ask;
   }

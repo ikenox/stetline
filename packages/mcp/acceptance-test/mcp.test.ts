@@ -368,10 +368,17 @@ describe("Stetline's MCP server", () => {
     );
     const result = await client.callTool({
       name: 'stetline_group',
-      arguments: { groups: [{ title: 'Core', summary: '**A2**', items: ['a.ts:2'] }] },
+      arguments: {
+        cwd: repo.dir,
+        groups: [{ title: 'Core', summary: '**A2**', items: ['a.ts:2'] }],
+      },
     });
     expect(result.isError).not.toBe(true);
     expect(JSON.stringify(result.content)).toContain('Every changed line is in a group.');
+    // It asks the agent to keep the groups up to date from then on.
+    expect(JSON.stringify(result.content)).toMatch(
+      /When you change the code .* with stetline_update_group/,
+    );
     const review = await api.review.get();
     expect(review.base.name).toBe('feature~1');
     expect(review.grouping?.groups).toMatchObject([
@@ -385,11 +392,134 @@ describe("Stetline's MCP server", () => {
     const before = (await api.review.get()).grouping;
     const result = await client.callTool({
       name: 'stetline_group',
-      arguments: { groups: [{ title: 'Missing', summary: '', items: ['missing.ts'] }] },
+      arguments: {
+        cwd: repo.dir,
+        groups: [{ title: 'Missing', summary: '', items: ['missing.ts'] }],
+      },
     });
     expect(result.isError).toBe(true);
     expect(JSON.stringify(result.content)).toContain('missing.ts is not a changed file');
     expect((await api.review.get()).grouping).toEqual(before);
+  });
+
+  test('REQ-MCP-GET-GROUPS, REQ-MCP-CREATE-GROUP, REQ-MCP-UPDATE-GROUP, REQ-MCP-DELETE-GROUP: the groups are read and changed by their IDs, keeping the base', async () => {
+    const api: ApiClient = createORPCClient(
+      new RPCLink({ url: `${await openUrl({ base: 'feature~1' })}rpc` }),
+    );
+    const read = async () => {
+      const result = await client.callTool({
+        name: 'stetline_get_groups',
+        arguments: { cwd: repo.dir },
+      });
+      const [first] = z.array(z.object({ text: z.string() })).parse(result.content);
+      return z
+        .object({
+          groups: z.array(z.object({ id: z.string(), title: z.string(), items: z.unknown() })),
+          ungrouped: z.array(z.string()),
+        })
+        .parse(JSON.parse(first?.text ?? ''));
+    };
+    await client.callTool({
+      name: 'stetline_group',
+      arguments: { cwd: repo.dir, groups: [{ title: 'Core', summary: '', items: ['a.ts'] }] },
+    });
+    repo.write({ 'a.ts': ['a1', 'A2', 'a3', 'a4'] });
+    try {
+      const before = await read();
+      expect(before).toMatchObject({
+        groups: [{ title: 'Core', items: ['a.ts:2'] }],
+        ungrouped: ['a.ts:4'],
+      });
+      const id = before.groups[0]?.id ?? '';
+      const call = async (name: string, args: Record<string, unknown>) => {
+        const result = await client.callTool({ name, arguments: { cwd: repo.dir, ...args } });
+        return { isError: result.isError === true, text: JSON.stringify(result.content) };
+      };
+      const updated = await call('stetline_update_group', {
+        id,
+        title: 'Center',
+        add_items: ['a.ts:4'],
+        file_order: [{ file: 'a.ts' }],
+      });
+      expect(updated.isError).toBe(false);
+      expect(updated.text).toContain('Every changed line is in a group.');
+      expect(updated.text).toContain(`- ${id}: Center`);
+      const created = await call('stetline_create_group', {
+        title: 'New',
+        summary: '',
+        items: ['a.ts:4'],
+        before: id,
+      });
+      expect(created.isError).toBe(false);
+      expect(created.text).toContain('Moved here from \\"Center\\":\\n- a.ts:4');
+      const review = await api.review.get();
+      expect(review.base.name).toBe('feature~1');
+      expect(review.grouping?.groups.map((group) => group.title)).toEqual(['New', 'Center']);
+      expect((await read()).groups).toMatchObject([{ items: ['a.ts:4'] }, { items: ['a.ts:2'] }]);
+      expect(await call('stetline_delete_group', { id })).toMatchObject({
+        isError: false,
+        text: expect.stringContaining('- a.ts:2'),
+      });
+      expect((await api.review.get()).grouping?.groups).toMatchObject([{ title: 'New' }]);
+      const [left] = (await read()).groups;
+      // What the tool does not have is not passed over.
+      const misspelled = await call('stetline_update_group', { id: left?.id, items: ['a.ts:2'] });
+      expect(misspelled).toMatchObject({ isError: true, text: expect.stringContaining('items') });
+      // A group whose lines all moved stays, and is told from the others.
+      const emptied = await call('stetline_create_group', {
+        title: 'All',
+        summary: '',
+        items: ['a.ts'],
+      });
+      expect(emptied.text).toContain(`- ${left?.id}: New (no changed lines now)`);
+      await call('stetline_delete_group', { id: (await read()).groups[1]?.id });
+      // The group is gone: nothing can be done with it, and what is there stays.
+      for (const refused of [
+        await call('stetline_update_group', { id, title: 'x' }),
+        await call('stetline_create_group', {
+          title: 'x',
+          summary: '',
+          items: ['a.ts'],
+          before: id,
+        }),
+        await call('stetline_delete_group', { id }),
+      ]) {
+        expect(refused).toMatchObject({
+          isError: true,
+          text: expect.stringContaining('there is no group with this ID'),
+        });
+      }
+      expect((await read()).groups).toMatchObject([{ title: 'New' }]);
+    } finally {
+      repo.write({ 'a.ts': ['a1', 'A2', 'a3'] });
+    }
+  });
+
+  test.each([
+    { name: 'stetline_group', args: { groups: [{ title: 'x', summary: '', items: ['a.ts'] }] } },
+    { name: 'stetline_annotate', args: { notes: [] } },
+    { name: 'stetline_get_groups', args: {} },
+    { name: 'stetline_create_group', args: { title: 'x', summary: '', items: ['a.ts'] } },
+    { name: 'stetline_update_group', args: { id: 'x', title: 'x' } },
+    { name: 'stetline_delete_group', args: { id: 'x' } },
+  ])(
+    'REQ-MCP-GROUP, REQ-MCP-NOTE, REQ-MCP-GET-GROUPS, REQ-MCP-CREATE-GROUP, REQ-MCP-UPDATE-GROUP, REQ-MCP-DELETE-GROUP: $name needs cwd, as an absolute path',
+    async ({ name, args }) => {
+      for (const given of [args, { ...args, cwd: '.' }]) {
+        const result = await client.callTool({ name, arguments: given });
+        expect(result.isError).toBe(true);
+        expect(JSON.stringify(result.content)).toContain('cwd');
+      }
+    },
+  );
+
+  test('REQ-MCP-GET-GROUPS: says when there is no grouping', async () => {
+    const result = await client.callTool({
+      name: 'stetline_get_groups',
+      arguments: { cwd: other },
+    });
+    expect(result.isError).not.toBe(true);
+    expect(JSON.stringify(result.content)).toContain('groups\\": null');
   });
 
   test('REQ-MCP-NOTE: stetline_annotate shows the notes on their lines, keeping the base, and an empty list removes them', async () => {
@@ -398,13 +528,13 @@ describe("Stetline's MCP server", () => {
     );
     const result = await client.callTool({
       name: 'stetline_annotate',
-      arguments: { notes: [{ at: 'a.ts:2', body: 'Read by **b**' }] },
+      arguments: { cwd: repo.dir, notes: [{ at: 'a.ts:2', body: 'Read by **b**' }] },
     });
     expect(result.isError).not.toBe(true);
     const review = await api.review.get();
     expect(review.base.name).toBe('feature~1');
     expect(review.notes).toMatchObject([{ body: 'Read by **b**', file: 0, outdated: false }]);
-    await client.callTool({ name: 'stetline_annotate', arguments: { notes: [] } });
+    await client.callTool({ name: 'stetline_annotate', arguments: { cwd: repo.dir, notes: [] } });
     expect((await api.review.get()).notes).toEqual([]);
   });
 
@@ -412,13 +542,13 @@ describe("Stetline's MCP server", () => {
     await openUrl();
     const result = await client.callTool({
       name: 'stetline_annotate',
-      arguments: { notes: [{ at: 'missing.ts', body: 'x' }] },
+      arguments: { cwd: repo.dir, notes: [{ at: 'missing.ts', body: 'x' }] },
     });
     expect(result.isError).toBe(true);
     expect(JSON.stringify(result.content)).toContain('missing.ts is not a changed file');
     const both = await client.callTool({
       name: 'stetline_annotate',
-      arguments: { worktree: '.', branch: 'feature', notes: [] },
+      arguments: { cwd: repo.dir, worktree: '.', branch: 'feature', notes: [] },
     });
     expect(both.isError).toBe(true);
   });

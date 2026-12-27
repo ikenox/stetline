@@ -178,7 +178,7 @@ describe('comments', () => {
 
 describe('groupings', () => {
   const grouping = (title: string) => ({
-    groups: [{ title, summary: 's', groups: [], items: [{ path: 'a.ts', keys: ['k'] }] }],
+    groups: [{ id: title, title, summary: 's', items: [{ path: 'a.ts', keys: ['k'] }] }],
   });
 
   test('replaces the grouping of a workspace, apart from the others', async () => {
@@ -188,6 +188,32 @@ describe('groupings', () => {
     await store.saveGrouping('w2', grouping('other'), 2);
     expect(await store.grouping('w1')).toEqual(grouping('second'));
     expect(await store.grouping('w2')).toEqual(grouping('other'));
+  });
+
+  test('updates a grouping from what is stored, and keeps it when the change throws', async () => {
+    await store.saveGrouping('w1', grouping('first'), 1);
+    const updated = await store.updateGrouping(
+      'w1',
+      (stored) => ({ groups: [...(stored?.groups ?? []), ...grouping('second').groups] }),
+      2,
+    );
+    expect(updated?.groups.map((group) => group.title)).toEqual(['first', 'second']);
+    expect(await store.grouping('w1')).toEqual(updated);
+    await expect(
+      store.updateGrouping(
+        'w1',
+        () => {
+          throw new Error('refused');
+        },
+        3,
+      ),
+    ).rejects.toThrow('refused');
+    expect(await store.grouping('w1')).toEqual(updated);
+    expect(await store.updateGrouping('none', (stored) => stored ?? grouping('new'), 3)).toEqual(
+      grouping('new'),
+    );
+    expect(await store.updateGrouping('w1', () => null, 4)).toBeNull();
+    expect(await store.grouping('w1')).toBeNull();
   });
 
   test('reads a stored grouping of another shape as none', async () => {
@@ -201,6 +227,31 @@ describe('groupings', () => {
       .run('w', JSON.stringify({ groups: [{ title: 't', summary: '', groups: [] }] }), 1);
     other.close();
     expect(await onFile.grouping('w')).toBeNull();
+    onFile.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  test('gives the groups stored without an ID, as by an earlier version, one that stays until another grouping is stored', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'stetline-store-'));
+    const path = join(dir, 'stetline.db');
+    const onFile = SqliteReviewStore.open(path);
+    const other = new DatabaseSync(path);
+    const storeWithoutIds = (summary: string) => {
+      const group = { title: 't', summary, items: [{ path: 'a.ts', keys: ['k'] }] };
+      other
+        .prepare(
+          'INSERT OR REPLACE INTO workspace_groupings (workspace, grouping, last_used) VALUES (?, ?, ?)',
+        )
+        .run('w', JSON.stringify({ groups: [group, group] }), 1);
+    };
+    const ids = async () => (await onFile.grouping('w'))?.groups.map((group) => group.id) ?? [];
+    storeWithoutIds('first');
+    const first = await ids();
+    expect(new Set(first).size).toBe(2);
+    expect(await ids()).toEqual(first);
+    storeWithoutIds('second');
+    expect((await ids()).some((id) => first.includes(id))).toBe(false);
+    other.close();
     onFile.close();
     rmSync(dir, { recursive: true, force: true });
   });

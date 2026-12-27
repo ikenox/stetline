@@ -221,6 +221,7 @@ const deps = {
   local,
   feedback: { send: () => Promise.resolve() },
   clock: { now: () => Promise.resolve((time += 1000)) },
+  newId: () => crypto.randomUUID(),
 };
 const session = await ReviewSession.open(deps, { target: { kind: 'worktree' } });
 /** Rows `first ..= last` of a file, by the kind and text of the first and last. */
