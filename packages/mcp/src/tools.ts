@@ -86,6 +86,22 @@ export const REPLY = {
   },
 } as const;
 
+/**
+ * The target of the tools for groups and notes. `cwd` has no default: an agent working in another
+ * working tree than the MCP server was started in would read or change those of the wrong one, and
+ * could be answered as if all were well.
+ */
+const target = {
+  cwd: z
+    .string()
+    .refine(isAbsolute, 'Give an absolute path.')
+    .describe(
+      'The directory you work in, as an absolute path: its working tree is the target when neither worktree nor branch is given, and its repository is where branch is looked up.',
+    ),
+  worktree: OPEN.config.inputSchema.worktree,
+  branch: OPEN.config.inputSchema.branch,
+};
+
 /** A group as the agent posts it (REQ-MCP-GROUP). */
 const group = z.object({
   title: z.string().min(1).describe('What the group does, stated as what is now true.'),
@@ -111,9 +127,7 @@ export const GROUP = {
       'How to group: first, in one group, the production code at the center of the change, all that has to be read together to follow it, across files: from where it is entered, through the functions called, to the conditions and the helpers. Order from upstream to downstream, both the groups and the items in each: if change A calls, reads or otherwise uses changes B and C, A comes before B and C, so that the reviewer knows what B and C are for on reaching them; do not put B and C first because A is built on them. Then the changes that only follow from it (callers merely adapted to a new signature, types threaded through), then docs and the completely mechanical ones (generated files, imports, formatting, renames). Do not split one purpose finely: a function extracted or a small addition along the way goes in the group of the flow it is part of, and a group is split only where each part can be read without going back and forth. When the branch serves several independent purposes, put the groups of one purpose after another, a purpose that uses what another adds before that other. Keep tests with the code they test when they are few enough not to bury it; otherwise give them a group of their own after that code, though they call it. Name whole files where a file belongs to one group, and line ranges only to split a file between groups. Leave no changed line ungrouped: name removed lines by the line they are shown before, or by the last line for those that end a file. After changing the code, bring the grouping up to date with stetline_update_group and stetline_create_group; post the whole again only when the groups no longer fit the changes.',
     ].join('\n\n'),
     inputSchema: {
-      cwd: OPEN.config.inputSchema.cwd,
-      worktree: OPEN.config.inputSchema.worktree,
-      branch: OPEN.config.inputSchema.branch,
+      ...target,
       groups: z
         .array(group)
         .min(1)
@@ -123,22 +137,6 @@ export const GROUP = {
     },
   },
 } as const;
-
-/**
- * The target of the tools that read or change single groups. `cwd` has no default: an agent working
- * in another working tree than the MCP server was started in would read or change the groups of the
- * wrong one, and be answered as if all were well.
- */
-const target = {
-  cwd: z
-    .string()
-    .refine(isAbsolute, 'Give an absolute path.')
-    .describe(
-      'The directory you work in, as an absolute path: its working tree is the target when neither worktree nor branch is given, and its repository is where branch is looked up.',
-    ),
-  worktree: OPEN.config.inputSchema.worktree,
-  branch: OPEN.config.inputSchema.branch,
-};
 
 export const GET_GROUPS = {
   name: 'stetline_get_groups',
@@ -150,8 +148,8 @@ export const GET_GROUPS = {
   },
 } as const;
 
-// The schemas of the tools below are strict: an argument misspelled, or meant for another of them,
-// would otherwise be dropped, and the call answered as done.
+// The schemas of the tools for single groups are strict: an argument misspelled, or meant for
+// another of them, would otherwise be dropped, and the call answered as done.
 
 const groupId = z
   .string()
@@ -235,9 +233,7 @@ export const ANNOTATE = {
       'How to write: a sentence or three each, without repeating what the code itself, its comments or the group’s summary say. Name other code by file and function, not by line number, as line numbers go out of date. When there is nothing to note, post an empty list. Post again after changing the code, also when only the code that uses the noted lines changed, as nothing marks a note as out of date then.',
     ].join('\n\n'),
     inputSchema: {
-      cwd: OPEN.config.inputSchema.cwd,
-      worktree: OPEN.config.inputSchema.worktree,
-      branch: OPEN.config.inputSchema.branch,
+      ...target,
       notes: z
         .array(
           z.object({

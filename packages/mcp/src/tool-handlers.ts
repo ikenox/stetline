@@ -43,16 +43,15 @@ export type ToolSession = {
 const appOf = async (
   session: ToolSession,
   input: {
-    readonly cwd?: string | undefined;
+    readonly cwd: string;
     readonly worktree?: string | undefined;
     readonly branch?: string | undefined;
   },
 ): Promise<AppServer | undefined> => {
-  const { worktree, branch } = input;
+  const { cwd, worktree, branch } = input;
   if (worktree !== undefined && branch !== undefined) {
     return undefined;
   }
-  const cwd = resolve(session.startedIn, input.cwd ?? '.');
   const spec: TargetSpec = {
     target: branch === undefined ? { kind: 'worktree' } : { kind: 'branch', name: branch },
     home: cwd,
