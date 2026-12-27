@@ -4,6 +4,7 @@ import type {
   FileSummary,
   Group,
   Grouping,
+  MarkedBy,
   Note,
   PullRequest,
   Review,
@@ -583,8 +584,8 @@ export const App = () => {
   const [state, setState] = createStore<{ review?: Review }>({});
   const review = () => state.review;
   const [diffs, setDiffs] = createStore<Record<string, Loaded | undefined>>({});
-  // Whether each loaded row is reviewed, apart from the rows so that a toggle touches one flag.
-  const [reviewed, setReviewed] = createStore<Record<string, boolean[] | undefined>>({});
+  // Who marked each loaded row reviewed, apart from the rows so that a toggle touches one entry.
+  const [reviewed, setReviewed] = createStore<Record<string, (MarkedBy | null)[] | undefined>>({});
   const [error, setError] = createSignal<string>();
   /** The file at the top of the view, by index, highlighted in the file list. */
   const [current, setCurrent] = createSignal(0);
@@ -816,7 +817,7 @@ export const App = () => {
   const putDiff = (key: string, version: string, diff: FileDiff) => {
     setReviewed(
       key,
-      diff.rows.map((row) => row.reviewed),
+      diff.rows.map((row) => row.markedBy),
     );
     setDiffs(key, { version, diff });
   };
@@ -840,18 +841,27 @@ export const App = () => {
   /** How many reviews were taken in: a review taken in after another is newer. */
   let taken = 0;
   /**
+   * How many times lines were marked apart from this page's own calls, and how many of those the
+   * rows shown have. Counted, as lines may be marked again while the rows are being read.
+   */
+  let marksMade = 0;
+  let marksShown = 0;
+  /**
    * Shows a review a call returned (REQ-WEB-FOLLOW). The loaded files whose diff changed are loaded
-   * again first, and then the review and their rows change at once, so that the page never shows
-   * the files of one load with the rows of another. Files kept from the last load stay as they
-   * are. A review taken in later wins over this one.
+   * again first, or all of them when lines were marked elsewhere, and then the review and their
+   * rows change at once, so that the page never shows the files of one load with the rows of
+   * another. Files kept from the last load stay as they are. A review taken in later wins over this
+   * one.
    */
   const show = async (next: Review): Promise<void> => {
     const mine = ++taken;
+    const marks = marksMade;
+    const rereadsMarks = marks !== marksShown;
     notifyArrivals(next.comments);
     const changed = next.files.flatMap((summary) => {
       const key = fileKey(summary);
       const loaded = diffs[key];
-      return loaded !== undefined && loaded.version !== summary.version
+      return loaded !== undefined && (rereadsMarks || loaded.version !== summary.version)
         ? [{ key, version: summary.version }]
         : [];
     });
@@ -880,12 +890,22 @@ export const App = () => {
         }
       }
       for (const { key, version, result } of fetched) {
-        if (result.isSuccess) {
+        if (!result.isSuccess) {
+          continue;
+        }
+        if (diffs[key]?.version === version) {
+          // The same rows: only which are reviewed can differ.
+          setReviewed(
+            key,
+            result.data.rows.map((row) => row.markedBy),
+          );
+        } else {
           putDiff(key, version, result.data);
         }
       }
       setState('review', reconcile(next));
     });
+    marksShown = marks;
     setError(undefined);
   };
 
@@ -921,7 +941,7 @@ export const App = () => {
           continue;
         }
         for (let row = change.first; row <= change.last; row++) {
-          setReviewed(key, row, change.reviewed);
+          setReviewed(key, row, change.reviewed ? 'user' : null);
         }
       }
     });
@@ -1197,7 +1217,8 @@ export const App = () => {
       openInList(comment.id);
     }
   };
-  const isRowReviewed = (key: string, row: number) => reviewed[key]?.[row] ?? false;
+  const rowMarkedBy = (key: string, row: number) => reviewed[key]?.[row] ?? null;
+  const isRowReviewed = (key: string, row: number) => rowMarkedBy(key, row) !== null;
 
   /**
    * Files opened or closed by hand, with whether they were reviewed then. A file is collapsed
@@ -1414,6 +1435,7 @@ export const App = () => {
               diff={loaded()?.diff}
               version={loaded()?.version}
               isReviewed={(row) => isRowReviewed(key, row)}
+              isMarkedByAgent={(row) => rowMarkedBy(key, row) === 'agent'}
               collapsed={isCollapsed(id, key, place)}
               withheld={isWithheld(key)}
               onReveal={() => reveal(key)}
@@ -1468,11 +1490,15 @@ export const App = () => {
           throw error;
         }
         if (missed) {
+          marksMade++;
           await run(() => api.review.get());
         }
         for await (const change of changes) {
+          if (change.kind === 'marked') {
+            marksMade++;
+          }
           await run(() => api.review.get());
-          if (change.kind === 'loaded') {
+          if (change.kind !== 'comments') {
             pullRequestRepeater.hasten();
           }
         }

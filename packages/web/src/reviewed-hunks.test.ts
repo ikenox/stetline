@@ -24,7 +24,7 @@ const diffOf = (...hunks: string[][]): FileDiff => {
         oldLine: null,
         newLine: null,
         checkable: kind !== 'context',
-        reviewed: false,
+        markedBy: null,
         trackable,
         anchor: trackable ? line : null,
       };

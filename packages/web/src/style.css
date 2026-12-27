@@ -52,10 +52,12 @@
   --flash: rgb(9 105 218 / 30%);
   --reviewed: #1a7f37;
   /* The bars of change lines (REQ-WEB-LINE-VISUAL): a bright yellow for what is left, which stands
-     out, and a dark green once reviewed. Apart in lightness as well as in hue, so that they stay
-     apart without telling red from green. */
+     out, and a dark green once reviewed, or a purple when it was the agent that marked them.
+     What is left is apart from both in lightness as well as in hue, so that it stays apart without
+     telling red from green. */
   --unreviewed: #eac54f;
   --reviewed-bar: #116329;
+  --agent-reviewed-bar: #6a5dbd;
   --additions: #1a7f37;
   --deletions: #d1242f;
   /* Buttons (`.button`): a quiet one by default, and a filled one for what a form is for. */
@@ -100,6 +102,7 @@
     --reviewed: #57ab5a;
     --unreviewed: #daaa3f;
     --reviewed-bar: #2b6a30;
+    --agent-reviewed-bar: #7265b8;
     --additions: #57ab5a;
     --deletions: #e5534b;
     --button-bg: #373e47;
@@ -663,7 +666,7 @@ td {
 }
 /*
  * The left edge of a row: a change line's bar (REQ-WEB-LINE-VISUAL), a dark green once reviewed
- * and a bright yellow while not, rounded at each block's ends. Close to the edge, about as far
+ * (a purple by the agent) and a bright yellow while not, rounded at each block's ends. Close to the edge, about as far
  * from the file list's border as the blocks' bars are apart. The comment button lies over it and
  * the line numbers while shown.
  */
@@ -698,6 +701,9 @@ tr.block-last {
 }
 tr.checkable.reviewed {
   --bar: var(--reviewed-bar);
+}
+tr.checkable.reviewed.by-agent {
+  --bar: var(--agent-reviewed-bar);
 }
 td.line {
   padding: 0 2px 0 6px;

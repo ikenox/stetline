@@ -31,6 +31,8 @@ export type Target =
       readonly unpushed: boolean;
     };
 
+export type MarkedBy = 'user' | 'agent';
+
 export type Row = {
   readonly kind: 'context' | 'add' | 'del';
   readonly text: string;
@@ -38,7 +40,11 @@ export type Row = {
   readonly newLine: number | null;
   /** Whether the row is a change line whose review state can be toggled. */
   readonly checkable: boolean;
-  readonly reviewed: boolean;
+  /**
+   * Who marked the row reviewed: the reviewer, or the agent for them (REQ-APP-MARK-AGENT); `null`
+   * while it is not reviewed.
+   */
+  readonly markedBy: MarkedBy | null;
   /** Whether the line could be tracked; untrackable change lines cannot be checked. */
   readonly trackable: boolean;
   /**
@@ -91,7 +97,9 @@ export type FileSummary = {
 /** A file's diff: its hunks and rows, loaded when the file is shown. */
 export type FileDiff = { readonly hunks: readonly Hunk[]; readonly rows: readonly Row[] };
 
-/** Rows `first ..= last` of a file whose review state a call changed to `reviewed`. */
+/**
+ * Rows `first ..= last` of a file whose review state a call of the reviewer's changed to `reviewed`.
+ */
 export type RowChange = {
   /** The version of the file the rows are of. */
   readonly version: string;
@@ -308,10 +316,11 @@ export const contract = {
     /**
      * An event each time the review changes apart from the Web UI's own calls, to read it again.
      * `loaded`: the review was loaded again (REQ-SERVER-WATCH), or the target or the base was
-     * opened anew, so its files and rows may have changed. `comments`: only the comments changed,
-     * e.g. the agent replied.
+     * opened anew, so its files and rows may have changed. `marked`: it was loaded again and the
+     * agent marked lines, so which rows are reviewed may have changed also in files whose version
+     * did not. `comments`: only the comments changed, e.g. the agent replied.
      */
-    changes: oc.output(eventIterator(z.object({ kind: z.enum(['loaded', 'comments']) }))),
+    changes: oc.output(eventIterator(z.object({ kind: z.enum(['loaded', 'marked', 'comments']) }))),
   },
   comments: {
     /** Adds a comment, sent to the agent at once or, with `pending`, kept to send later. */

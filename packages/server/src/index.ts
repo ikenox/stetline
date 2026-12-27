@@ -1,6 +1,6 @@
 import { RPCHandler } from '@orpc/server/fetch';
 import { DiffCache } from '@stetline/application';
-import type { PullRequests, TargetSpec } from '@stetline/application';
+import type { MarkedLines, PullRequests, TargetSpec } from '@stetline/application';
 import { GitRepository } from '@stetline/git';
 import { GhPullRequests } from '@stetline/github';
 import type { GroupCreation, GroupInput, GroupPatch, NoteInput } from '@stetline/review';
@@ -24,7 +24,7 @@ export { findPullRequestTarget } from './pull-request-target';
 export type { FromPullRequest } from './pull-request-target';
 export { FeedbackLog } from './feedback-log';
 export type { Feedback, FeedbackRead } from './feedback-log';
-export type { PullRequest, PullRequests, TargetSpec } from '@stetline/application';
+export type { MarkedLines, PullRequest, PullRequests, TargetSpec } from '@stetline/application';
 export type { GroupCreation, GroupInput, GroupPatch, NoteInput } from '@stetline/review';
 export { formatRun, listRuns } from '@stetline/review';
 export type { AgentGrouping } from './review-api';
@@ -72,6 +72,12 @@ export type AppServer = {
    * `NotesError` that lists the problems when the diff does not have what they name.
    */
   annotate(notes: readonly NoteInput[]): Promise<void>;
+  /**
+   * Marks the changed lines the items name as reviewed, or clears them, read against the target as
+   * it is now, and shows it in open Web UIs (REQ-MCP-MARK). Throws an error named `MarkError` that
+   * lists the problems when the diff does not have what they name.
+   */
+  mark(items: readonly string[], reviewed: boolean): Promise<MarkedLines>;
   /**
    * Opens a target with its base in place of the shown one, and has open Web UIs show it. Throws
    * when it cannot be shown; the shown one then stays.
@@ -274,6 +280,7 @@ export const startAppServer = async (options: ServerOptions): Promise<AppServer>
     deleteGroup: api.deleteGroup,
     getGroups: api.getGroups,
     annotate: api.annotate,
+    mark: api.mark,
     open: api.open,
     close: async () => {
       closing.abort();

@@ -1,7 +1,10 @@
 import type { DisplayedFile, ReviewKey, Row } from '@stetline/lineage';
 
-/** The set of reviewed review keys. */
-export type Reviewed = ReadonlySet<ReviewKey>;
+/** Who marked a line as reviewed: the reviewer, or the agent for them (REQ-APP-MARK-AGENT). */
+export type MarkedBy = 'user' | 'agent';
+
+/** The reviewed review keys, each with who marked it. */
+export type Reviewed = ReadonlyMap<ReviewKey, MarkedBy>;
 
 export type Progress = {
   /** Trackable change lines that are reviewed. */
@@ -25,14 +28,21 @@ export const isCheckable = (row: Row): row is Row & { readonly key: ReviewKey } 
 export const isReviewed = (reviewed: Reviewed, row: Row): boolean =>
   row.key !== null && reviewed.has(row.key);
 
-/** Returns `reviewed` with `keys` set to `on`. */
-export const setKeys = (reviewed: Reviewed, keys: Iterable<ReviewKey>, on: boolean): Reviewed => {
-  const next = new Set(reviewed);
+/**
+ * Returns `reviewed` with `keys` marked by `by`, or cleared when it is null. A key already marked
+ * stays with who marked it first.
+ */
+export const setKeys = (
+  reviewed: Reviewed,
+  keys: Iterable<ReviewKey>,
+  by: MarkedBy | null,
+): Reviewed => {
+  const next = new Map(reviewed);
   for (const key of keys) {
-    if (on) {
-      next.add(key);
-    } else {
+    if (by === null) {
       next.delete(key);
+    } else if (!next.has(key)) {
+      next.set(key, by);
     }
   }
   return next;
@@ -47,21 +57,21 @@ const rowAt = (file: DisplayedFile, index: number): Row => {
 };
 
 /**
- * Marks the change lines among rows `first ..= last` of a file as reviewed, or clears them
- * (REQ-APP-MARK). Context and untrackable lines are left as they are.
+ * Marks the change lines among rows `first ..= last` of a file as reviewed by `by`, or clears them
+ * when it is null (REQ-APP-MARK). Context and untrackable lines are left as they are.
  */
 export const markRows = (
   reviewed: Reviewed,
   file: DisplayedFile,
   range: { readonly first: number; readonly last: number },
-  on: boolean,
+  by: MarkedBy | null,
 ): Reviewed => {
   if (range.first > range.last) {
     throw new RowOutOfRangeError(`rows ${range.first}..${range.last} are not a range`);
   }
   rowAt(file, range.first);
   rowAt(file, range.last);
-  return setKeys(reviewed, checkableKeys(file.rows.slice(range.first, range.last + 1)), on);
+  return setKeys(reviewed, checkableKeys(file.rows.slice(range.first, range.last + 1)), by);
 };
 
 /** Keys of the checkable change lines among `rows`. */

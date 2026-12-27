@@ -30,17 +30,52 @@ const comment = (id: string, body = 'b'): Comment => ({
 
 describe('reviewed keys', () => {
   test('adds, removes and lists keys', async () => {
-    await store.addReviewed(['a', 'b'], 1);
+    await store.addReviewed(['a', 'b'], 1, 'user');
     await store.removeReviewed(['a', 'missing']);
-    expect([...(await store.reviewedKeys())]).toEqual(['b']);
+    expect([...(await store.reviewedKeys()).keys()]).toEqual(['b']);
   });
 
   test('adding a key again keeps its time; touching moves it', async () => {
-    await store.addReviewed(['a', 'b'], 1);
-    await store.addReviewed(['a'], 100);
+    await store.addReviewed(['a', 'b'], 1, 'user');
+    await store.addReviewed(['a'], 100, 'user');
     await store.touchReviewed(['b'], 100);
     await store.prune(50);
-    expect([...(await store.reviewedKeys())]).toEqual(['b']);
+    expect([...(await store.reviewedKeys()).keys()]).toEqual(['b']);
+  });
+
+  test("records who marked a key first, until it is cleared; those of a database without it are the user's", async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'stetline-sqlite-'));
+    const path = join(dir, 'state.db');
+    const old = new DatabaseSync(path);
+    old.exec('CREATE TABLE reviewed (key TEXT PRIMARY KEY, last_used INTEGER NOT NULL)');
+    old.exec("INSERT INTO reviewed (key, last_used) VALUES ('old', 1)");
+    old.close();
+    const opened = SqliteReviewStore.open(path);
+    const db = new DatabaseSync(path);
+    try {
+      await opened.addReviewed(['a', 'b'], 1, 'agent');
+      await opened.addReviewed(['a', 'old', 'c'], 2, 'user');
+      await opened.removeReviewed(['b']);
+      await opened.addReviewed(['b'], 3, 'user');
+      await opened.addReviewed(['c'], 3, 'agent');
+      // An earlier version, which does not know who marks, still writes to it.
+      db.exec("INSERT INTO reviewed (key, last_used) VALUES ('earlier', 3)");
+      // Opening it again adds nothing.
+      SqliteReviewStore.open(path).close();
+      expect(await opened.reviewedKeys()).toEqual(
+        new Map([
+          ['a', 'agent'],
+          ['b', 'user'],
+          ['c', 'user'],
+          ['earlier', 'user'],
+          ['old', 'user'],
+        ]),
+      );
+    } finally {
+      db.close();
+      opened.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 

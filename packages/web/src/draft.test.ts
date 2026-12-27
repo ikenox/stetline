@@ -11,7 +11,7 @@ const rowsOf = (...anchors: (string | null)[]): Row[] =>
     oldLine: null,
     newLine: null,
     checkable: true,
-    reviewed: false,
+    markedBy: null,
     trackable: anchor !== null,
     anchor,
   }));

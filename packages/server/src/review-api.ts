@@ -22,7 +22,13 @@ import {
   ReviewSession,
   TargetUnavailableError,
 } from '@stetline/application';
-import type { CommentView, Dependencies, PullRequests, TargetSpec } from '@stetline/application';
+import type {
+  CommentView,
+  Dependencies,
+  MarkedLines,
+  PullRequests,
+  TargetSpec,
+} from '@stetline/application';
 import { MainlineUnknownError } from '@stetline/git';
 import type { DisplayedFile, DisplayedHunk } from '@stetline/lineage';
 import {
@@ -42,6 +48,7 @@ import type {
   ListedGroup,
   MovedLines,
   NoteInput,
+  Reviewed,
 } from '@stetline/review';
 import { createHash } from 'node:crypto';
 
@@ -121,18 +128,18 @@ const toFileDiff = (session: ReviewSession, file: DisplayedFile): FileDiff => ({
     oldLine: row.oldLine,
     newLine: row.newLine,
     checkable: row.key !== null,
-    reviewed: row.key !== null && session.reviewed.has(row.key),
+    markedBy: row.key === null ? null : (session.reviewed.get(row.key) ?? null),
     trackable: row.trackable,
     anchor: row.anchor,
   })),
 });
 
-/** The runs of rows of a file whose review state differs between two reviewed sets. */
+/** The runs of rows of a file whose review state differs between two states. */
 const rowChanges = (
   versionOf: VersionOf,
   file: DisplayedFile,
-  before: ReadonlySet<string>,
-  after: ReadonlySet<string>,
+  before: Reviewed,
+  after: Reviewed,
 ): RowChange[] => {
   const changes: RowChange[] = [];
   file.rows.forEach((row, rowIndex) => {
@@ -297,7 +304,9 @@ export const createReviewApi = (
   let spec = initial;
   let current: ReviewSession | undefined;
   /** Tells open Web UIs that the review changed apart from their own calls. */
-  const changes = new EventPublisher<{ review: { readonly kind: 'loaded' | 'comments' } }>();
+  const changes = new EventPublisher<{
+    review: { readonly kind: 'loaded' | 'marked' | 'comments' };
+  }>();
   /** Watches what the review is loaded from, once one is. */
   let watcher: Watcher | undefined;
   /** Why the pull request could not be looked up last, or undefined when it could. */
@@ -441,7 +450,7 @@ export const createReviewApi = (
     errors: { readonly OUT_OF_RANGE: Raise },
     apply: (reviewing: ReviewSession) => Promise<void>,
   ): Promise<ReviewChange> => {
-    const before = new Set(reviewing.reviewed);
+    const before = reviewing.reviewed;
     await inRange(errors, () => apply(reviewing));
     const file = reviewing.files[fileIndex];
     return {
@@ -534,6 +543,20 @@ export const createReviewApi = (
     } finally {
       // Posting loads the target again, whether the notes are taken or not.
       changes.publish('review', { kind: 'loaded' });
+    }
+  };
+
+  /**
+   * Marks the changed lines the agent names as reviewed, or clears them (REQ-MCP-MARK), and has open
+   * Web UIs show it. Throws a `MarkError` naming the problems when the diff does not have what the
+   * items name.
+   */
+  const mark = async (items: readonly string[], reviewed: boolean): Promise<MarkedLines> => {
+    try {
+      return await serially(async () => (await loaded()).markItems(items, reviewed));
+    } finally {
+      // Marking loads the target again, whether the lines are marked or not.
+      changes.publish('review', { kind: 'marked' });
     }
   };
 
@@ -671,6 +694,7 @@ export const createReviewApi = (
     deleteGroup,
     getGroups,
     annotate,
+    mark,
     open,
     /**
      * Releases what the API holds apart from the HTTP server, so that closing an app server

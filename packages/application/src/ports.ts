@@ -1,6 +1,14 @@
 import type { Ancestry, Commit, SnapshotRecord, SnapshotRef } from '@stetline/lineage';
 import type { EdgeDiff, ReviewKey } from '@stetline/lineage';
-import type { Comment, Grouping, Notes, Reply, ReplyAuthor } from '@stetline/review';
+import type {
+  Comment,
+  Grouping,
+  MarkedBy,
+  Notes,
+  Reply,
+  ReplyAuthor,
+  Reviewed,
+} from '@stetline/review';
 
 export type CommandResult = {
   readonly exitCode: number;
@@ -27,10 +35,13 @@ export interface CommandRunner {
  * belong to one; `worktree` is a working tree's root, for data that belong to one working tree.
  */
 export interface ReviewStore {
-  /** The review keys marked as reviewed. */
-  reviewedKeys(): Promise<ReadonlySet<ReviewKey>>;
-  /** Marks keys as reviewed, keeping the time of keys that already are. */
-  addReviewed(keys: readonly ReviewKey[], now: number): Promise<void>;
+  /** The review keys marked as reviewed, with who marked each. */
+  reviewedKeys(): Promise<Reviewed>;
+  /**
+   * Marks keys as reviewed, recording who did. Keys that already are keep their time and who marked
+   * them first.
+   */
+  addReviewed(keys: readonly ReviewKey[], now: number, by: MarkedBy): Promise<void>;
   removeReviewed(keys: readonly ReviewKey[]): Promise<void>;
   /** Records that reviewed keys were used (displayed) now. */
   touchReviewed(keys: readonly ReviewKey[], now: number): Promise<void>;

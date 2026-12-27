@@ -250,3 +250,29 @@ export const ANNOTATE = {
     },
   },
 } as const;
+
+export const MARK = {
+  name: 'stetline_mark',
+  config: {
+    title: 'Mark changes as reviewed in Stetline',
+    description: [
+      'Marks changed lines under review in Stetline as reviewed for the reviewer, or as unreviewed again. It is the same mark the reviewer sets: the lines count as reviewed and are folded away, so the reviewer will most likely never read them. Lines are named by line numbers as the files are now; a line that changes afterwards becomes unreviewed again. Either all the items are marked or, when one names what the diff does not have, none.',
+      'Use it only when the reviewer asks you to, in the conversation or in standing instructions. What to mark and what to leave is up to them: go by what they say, and by what you know of their preferences and the project’s. A range also holds the removed lines shown before and between its lines. Then tell the reviewer briefly what you marked and what you left.',
+    ].join('\n\n'),
+    inputSchema: z.strictObject({
+      ...target,
+      items: z
+        .array(z.string().min(1))
+        .min(1)
+        .describe(
+          'The changed lines to mark. Each is a path for every changed line of a file, or path:first-last (path:line) for the changed lines from new-side line first to last, with the removed lines shown before and between them. Name lines only removed by the line they are shown before, or by the last line for those that end a file, and a removed file by its path.',
+        ),
+      reviewed: z
+        .boolean()
+        .optional()
+        .describe(
+          'false to mark the lines as unreviewed, such as to take back a mark. Defaults to true.',
+        ),
+    }),
+  },
+} as const;

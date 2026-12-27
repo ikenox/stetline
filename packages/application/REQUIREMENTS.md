@@ -28,6 +28,7 @@ What is reviewed is decided by base and target. B is the commit that base points
 ## Checking as reviewed
 
 - **REQ-APP-MARK**: Given a range of lines of a file (a single line is fine), the changed lines in it can be marked reviewed or unreviewed together. The checked state is saved and remains after reopening. A range stays within one file.
+- **REQ-APP-MARK-AGENT**: The agent can mark changed lines reviewed or unreviewed for the reviewer, by files and ranges named and read as in REQ-APP-GROUP-RESOLVE. It is the same checked state as the reviewer's own, with the same effect everywhere: the reviewer hands the look at those lines to the agent, and need not look at them again. Who marked a line is kept with it: whoever did first, until it is unreviewed again. When a file or a range has a problem, nothing is marked and every problem is named.
 - **REQ-APP-UNTRACKABLE**: A line whose identity cannot be determined from history is "untrackable" and cannot be checked. It is not rescued by guessing; a line that has not been looked at never appears reviewed. Lines become untrackable in the following cases.
   - A whole target, when the history of base was rewritten so that the base-side commits no longer form a single line of history
   - A file whose needed diff cannot be obtained from the source

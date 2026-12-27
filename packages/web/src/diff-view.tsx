@@ -43,6 +43,8 @@ type Props = ThreadActions & {
   readonly version: string | undefined;
   /** Whether a row is reviewed now (the rows carry the state they were loaded with). */
   readonly isReviewed: (row: number) => boolean;
+  /** Whether a row is reviewed and it was the agent that marked it. */
+  readonly isMarkedByAgent: (row: number) => boolean;
   /**
    * The threads of this file: on its rows, and outdated ones written on it, which are shown at
    * its top (REQ-WEB-COMMENT-OUTDATED).
@@ -770,6 +772,7 @@ export const DiffView = (props: Props) => {
             classList={{
               [row().kind]: true,
               reviewed: props.isReviewed(index()),
+              'by-agent': props.isMarkedByAgent(index()),
               untrackable: !row().trackable,
               checkable: row().checkable,
               // Another group's line, opened from its fold: shown, but not toggled from here.
@@ -807,9 +810,11 @@ export const DiffView = (props: Props) => {
                   ? undefined
                   : !row().trackable
                     ? 'Not tracked'
-                    : props.isReviewed(index())
-                      ? 'Reviewed'
-                      : 'Not reviewed'
+                    : props.isMarkedByAgent(index())
+                      ? 'Reviewed by the agent'
+                      : props.isReviewed(index())
+                        ? 'Reviewed'
+                        : 'Not reviewed'
               }
             >
               {row().checkable && !row().trackable ? '?' : ''}

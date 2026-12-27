@@ -105,7 +105,7 @@ describe('review API', () => {
     await server.close();
     server = await startAppServer({ openBrowser: () => undefined, cwd: repo.dir });
     api = createORPCClient(new RPCLink({ url: `${server.url}rpc` }));
-    expect((await api.review.file({ version })).rows[row]?.reviewed).toBe(true);
+    expect((await api.review.file({ version })).rows[row]?.markedBy).toBe('user');
   });
 
   test('rejects a mark outside the file or with a reversed range', async () => {

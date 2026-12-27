@@ -59,6 +59,8 @@ Your comment arrives in the session, even while the agent is working. The agent 
 
 Press a button, and the agent groups the changes by purpose. Each group has a title and a summary. The main changes come first. The agent also notes on the lines what the diff does not show, such as where a new function is used.
 
+You can also ask the agent to mark what you do not need to read, such as code that was only moved.
+
 ### 💻 Runs on your machine
 
 Stetline listens only on `127.0.0.1`. It does not change your index, branches or working tree.
@@ -89,7 +91,7 @@ Add Stetline as an MCP server:
 { "mcpServers": { "stetline": { "command": "npx", "args": ["stetline", "mcp"] } } }
 ```
 
-The agent can open a review, group the changes and reply to comments. Your comments do not reach the agent yet: for now, that works only in Claude Code.
+The agent can open a review, group the changes, mark lines as reviewed and reply to comments. Your comments do not reach the agent yet: for now, that works only in Claude Code.
 
 ## More
 
