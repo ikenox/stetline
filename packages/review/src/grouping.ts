@@ -94,48 +94,61 @@ const resolveGroup = (
 /**
  * Resolves a grouping the agent posted against the displayed diff (REQ-APP-GROUP-RESOLVE): each item
  * becomes the review keys of the changed lines it names, and from then on it is those keys alone.
- * `newId` gives each group its ID.
+ * `newId` gives each group its ID. A line named for several groups is in the last of them; `moved`
+ * tells those lines. Naming one twice is no mistake to refuse: a merge that keeps the changes of both
+ * sides can leave two copies of a line with one birth, so one key, and a range may hold both.
  * Throws a `GroupingError` naming every problem, so that a grouping is taken whole or not at all.
  */
 export const resolveGrouping = (
-  groups: readonly GroupInput[],
+  inputs: readonly GroupInput[],
   files: readonly DisplayedFile[],
   newId: () => string,
-): Grouping => {
+): { readonly grouping: Grouping; readonly moved: readonly MovedLines[] } => {
   const problems: string[] = [];
-  if (groups.length === 0) {
+  if (inputs.length === 0) {
     problems.push('The grouping has no groups.');
   }
-  const grouping = { groups: groups.map((group) => resolveGroup(group, files, problems, newId)) };
-  const holder = new Map<ReviewKey, number>();
-  grouping.groups.forEach((group, index) => {
-    for (const item of group.items) {
-      for (const key of item.keys) {
-        const other = holder.get(key);
-        if (other === index) {
-          problems.push(`${item.path}: a changed line is named twice in "${group.title}".`);
-        } else if (other !== undefined) {
-          const title = grouping.groups[other]?.title ?? '';
-          problems.push(`${item.path}: a changed line is in both "${title}" and "${group.title}".`);
-        }
-        holder.set(key, index);
-      }
-    }
-  });
+  const named = { groups: inputs.map((group) => resolveGroup(group, files, problems, newId)) };
   refuseIfAny(problems);
-  return grouping;
+  const holder = groupOfKeys(named);
+  const groups = named.groups.map((group, index) => {
+    const held = new Set<ReviewKey>();
+    const items = group.items.map((item) => ({
+      ...item,
+      keys: item.keys.filter((key) => {
+        const isNew = holder.get(key) === index && !held.has(key);
+        held.add(key);
+        return isNew;
+      }),
+    }));
+    return { ...group, items: items.filter((item) => item.keys.length > 0) };
+  });
+  const moved = named.groups.flatMap(({ title, items }, index) => {
+    const keys = new Set(items.flatMap((item) => item.keys));
+    return linesFrom(title, files, (key) => keys.has(key) && holder.get(key) !== index);
+  });
+  return { grouping: { groups }, moved };
 };
 
-/** The file of the displayed diff an item has lines in; undefined when they are not in it. */
-const fileOfItems = (
+/**
+ * The files of the displayed diff an item has lines in, the one it was posted for first. There can be
+ * several, as copies of a line with one birth may be in two files.
+ */
+const filesOfItems = (
   files: readonly DisplayedFile[],
-): ((item: GroupItem) => DisplayedFile | undefined) => {
-  const fileOf = new Map(
-    files.flatMap((file) => checkableKeys(file.rows).map((key) => [key, file] as const)),
-  );
+): ((item: GroupItem) => readonly DisplayedFile[]) => {
+  const filesOf = new Map<ReviewKey, DisplayedFile[]>();
+  for (const file of files) {
+    for (const key of new Set(checkableKeys(file.rows))) {
+      filesOf.set(key, [...(filesOf.get(key) ?? []), file]);
+    }
+  }
   return (item) => {
-    const shown = item.keys.find((key) => fileOf.has(key));
-    return shown === undefined ? undefined : fileOf.get(shown);
+    const shown = new Set(item.keys.flatMap((key) => filesOf.get(key) ?? []));
+    const posted = fileAt(files, item.path);
+    return posted !== undefined && shown.has(posted)
+      ? [...new Set([posted, ...shown])]
+      : [...shown];
   };
 };
 
@@ -143,10 +156,7 @@ const fileOfItems = (
 export const filesOfGroup = (
   group: Group,
   files: readonly DisplayedFile[],
-): readonly DisplayedFile[] => {
-  const fileOf = fileOfItems(files);
-  return [...new Set(group.items.flatMap((item) => fileOf(item) ?? []))];
-};
+): readonly DisplayedFile[] => [...new Set(group.items.flatMap(filesOfItems(files)))];
 
 /**
  * Puts the lines of an item in the group `id`, out of the group each was in. Those of a file the
@@ -158,7 +168,7 @@ const assign = (
   added: GroupItem,
   files: readonly DisplayedFile[],
 ): readonly Group[] => {
-  const fileOf = fileOfItems(files);
+  const filesOf = filesOfItems(files);
   const named = new Set(added.keys);
   return groups.map((group) => {
     if (group.id !== id) {
@@ -173,8 +183,8 @@ const assign = (
     if (keys.length === 0) {
       return group;
     }
-    const file = fileOf(added);
-    const last = group.items.findLastIndex((item) => fileOf(item) === file);
+    const [file] = filesOf(added);
+    const last = group.items.findLastIndex((item) => filesOf(item)[0] === file);
     const items = [...group.items];
     items.splice(last === -1 ? items.length : last + 1, 0, { ...added, keys });
     return { ...group, items };
@@ -188,10 +198,11 @@ const moveFile = (
   files: readonly DisplayedFile[],
   problems: string[],
 ): Group => {
-  const fileOf = fileOfItems(files);
+  const filesOf = filesOfItems(files);
+  const isIn = (item: GroupItem, file: DisplayedFile) => filesOf(item).includes(file);
   const inGroup = (name: string): DisplayedFile | undefined => {
     const file = fileAt(files, name);
-    if (file !== undefined && group.items.some((item) => fileOf(item) === file)) {
+    if (file !== undefined && group.items.some((item) => isIn(item, file))) {
       return file;
     }
     const [, withoutLines] = /^(.+):\d+(?:-\d+)?$/.exec(name) ?? [];
@@ -212,9 +223,13 @@ const moveFile = (
     problems.push(`${path}: a file cannot be put before itself.`);
     return group;
   }
-  const others = group.items.filter((item) => fileOf(item) !== moved);
-  const at = next === undefined ? others.length : others.findIndex((item) => fileOf(item) === next);
-  others.splice(at, 0, ...group.items.filter((item) => fileOf(item) === moved));
+  const others = group.items.filter((item) => !isIn(item, moved));
+  const at = next === undefined ? others.length : others.findIndex((item) => isIn(item, next));
+  if (at === -1) {
+    problems.push(`${path}: it has the same lines as ${before}, so they cannot be put apart.`);
+    return group;
+  }
+  others.splice(at, 0, ...group.items.filter((item) => isIn(item, moved)));
   return { ...group, items: others };
 };
 
@@ -442,6 +457,16 @@ export type MovedLines = {
   readonly runs: readonly ChangedRun[];
 };
 
+/** The changed lines of the diff that `left` is true of, as those that left a group; none without any. */
+const linesFrom = (
+  from: string,
+  files: readonly DisplayedFile[],
+  left: (key: ReviewKey) => boolean,
+): readonly MovedLines[] => {
+  const runs = files.flatMap((file) => runsOf(file, (row) => isCheckable(row) && left(row.key)));
+  return runs.length === 0 ? [] : [{ from, runs }];
+};
+
 /** The changed lines of the diff that are in another group after a change of the grouping. */
 export const movedLines = (
   before: Grouping | null,
@@ -456,15 +481,9 @@ export const movedLines = (
     );
   const from = holders(before);
   const to = holders(after);
-  return (before?.groups ?? []).flatMap(({ id, title }) => {
-    const runs = files.flatMap((file) =>
-      runsOf(
-        file,
-        (row) => isCheckable(row) && from.get(row.key) === id && (to.get(row.key) ?? id) !== id,
-      ),
-    );
-    return runs.length === 0 ? [] : [{ from: title, runs }];
-  });
+  return (before?.groups ?? []).flatMap(({ id, title }) =>
+    linesFrom(title, files, (key) => from.get(key) === id && (to.get(key) ?? id) !== id),
+  );
 };
 
 /** A group as the agent reads it (REQ-APP-GROUP-READ). */

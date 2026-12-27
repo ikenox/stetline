@@ -120,6 +120,7 @@ const written = async (
   done: string,
   refusedAs: string,
   write: () => Promise<AgentGrouping>,
+  movedFrom: (title: string) => string = (title) => `Moved here from "${title}":`,
   after: readonly string[] = [],
 ) => {
   try {
@@ -128,7 +129,7 @@ const written = async (
       ...(ungrouped.length === 0
         ? [`${done} Every changed line is in a group.`]
         : [`${done} These changed lines are in no group:`, ...listRuns(ungrouped)]),
-      ...moved.flatMap(({ from, runs }) => ['', `Moved here from "${from}":`, ...listRuns(runs)]),
+      ...moved.flatMap(({ from, runs }) => ['', movedFrom(from), ...listRuns(runs)]),
       '',
       ...(groups === null
         ? ['There are no groups now.']
@@ -216,10 +217,13 @@ export const registerTools = (mcp: McpServer, session: ToolSession): RegisteredT
     if (app === undefined) {
       return TWO_TARGETS;
     }
-    return written('Grouped.', 'The grouping was not taken:', () => app.group(groups), [
-      '',
-      KEEP_UP_TO_DATE,
-    ]);
+    return written(
+      'Grouped.',
+      'The grouping was not taken:',
+      () => app.group(groups),
+      (title) => `Named for "${title}", but in a later group that names the same lines:`,
+      ['', KEEP_UP_TO_DATE],
+    );
   }),
 
   mcp.registerTool(GET_GROUPS.name, GET_GROUPS.config, async (input) => {

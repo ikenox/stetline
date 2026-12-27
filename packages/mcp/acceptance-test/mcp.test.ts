@@ -387,6 +387,24 @@ describe("Stetline's MCP server", () => {
     expect(review.grouping?.ungroupedLines).toBe(0);
   });
 
+  test('REQ-MCP-GROUP: stetline_group puts a line named for two groups in the later one, and says so', async () => {
+    const result = await client.callTool({
+      name: 'stetline_group',
+      arguments: {
+        cwd: repo.dir,
+        groups: [
+          { title: 'One', summary: '', items: ['a.ts:2'] },
+          { title: 'Two', summary: '', items: ['a.ts'] },
+        ],
+      },
+    });
+    expect(result.isError).not.toBe(true);
+    const text = JSON.stringify(result.content);
+    expect(text).toContain('Named for \\"One\\", but in a later group');
+    expect(text).toContain('- a.ts:2');
+    expect(text).toContain(': One (no changed lines now)');
+  });
+
   test('REQ-MCP-GROUP: stetline_group names what the diff does not have, and keeps the grouping there was', async () => {
     const api: ApiClient = createORPCClient(new RPCLink({ url: `${await openUrl()}rpc` }));
     const before = (await api.review.get()).grouping;

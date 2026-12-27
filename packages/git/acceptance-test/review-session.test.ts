@@ -1254,8 +1254,36 @@ describe('groups of changes', () => {
   test('REQ-APP-GROUP-RESOLVE: the changed lines no group holds are reported', async () => {
     env.repo.commit('add', { 'a.ts': [...lines('a', 10), 'n1', 'n2'] });
     const session = await open();
-    const ungrouped = await session.group([{ title: 'Top', summary: '', items: ['a.ts:11'] }]);
-    expect(ungrouped).toEqual([{ path: 'a.ts', newLines: [12, 12], oldLines: null, shown: null }]);
+    await session.group([{ title: 'Top', summary: '', items: ['a.ts:11'] }]);
+    expect(session.ungrouped).toEqual([
+      { path: 'a.ts', newLines: [12, 12], oldLines: null, shown: null },
+    ]);
+  });
+
+  test('REQ-APP-GROUP-RESOLVE: two copies of a line that a merge kept from both sides count as one line', async () => {
+    const { repo } = env;
+    repo.commit('line', { 'm.ts': ['attr', 'end'] });
+    repo.git('checkout', '--quiet', '-b', 'side');
+    const side = repo.commit('side', { 'm.ts': ['s1', 's2', 'attr', 'end'] });
+    repo.git('checkout', '--quiet', 'feature');
+    repo.commit('ours', { 'm.ts': ['attr', 'f1', 'f2', 'end'] });
+    // Each parent has the line at another of the two copies, so both are born in the first commit.
+    repo.git('merge', '--quiet', '--no-commit', '--strategy=ours', side);
+    repo.commit('merge', { 'm.ts': ['attr', 'f1', 'f2', 's1', 's2', 'attr', 'end'] });
+    const session = await open();
+    expect(await session.group([{ title: 'All', summary: '', items: ['m.ts'] }])).toEqual([]);
+    expect(session.ungrouped).toEqual([]);
+    const moved = await session.group([
+      { title: 'Ours', summary: '', items: ['m.ts:1-3'] },
+      { title: 'Theirs', summary: '', items: ['m.ts:4-7'] },
+    ]);
+    expect(moved).toMatchObject([
+      { from: 'Ours', runs: [{ newLines: [1, 1] }, { newLines: [6, 6] }] },
+    ]);
+    expect(session.listedGroups).toMatchObject([
+      { title: 'Ours', items: ['m.ts:2-3'] },
+      { title: 'Theirs', items: ['m.ts:1', 'm.ts:4-7'] },
+    ]);
   });
 
   test('REQ-APP-GROUP-EDIT: an update adds lines written since and a group, and keeps the rest, also after reopening', async () => {

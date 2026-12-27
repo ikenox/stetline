@@ -189,7 +189,10 @@ export type AgentGrouping = {
   readonly groups: readonly ListedGroup[] | null;
   /** The runs of changed lines no group holds. */
   readonly ungrouped: readonly ChangedRun[];
-  /** The changed lines that a change of one group took from the others. */
+  /**
+   * The changed lines that went to another group: named for a later group as well, when the whole
+   * was posted, or taken by the change of one group.
+   */
   readonly moved: readonly MovedLines[];
 };
 
@@ -504,9 +507,7 @@ export const createReviewApi = (
    * names.
    */
   const group = (groups: readonly GroupInput[]): Promise<AgentGrouping> =>
-    withGrouping(async (reviewing) => {
-      await reviewing.group(groups);
-    });
+    withGrouping((reviewing) => reviewing.group(groups));
 
   /** Adds a group to the workspace's grouping (REQ-MCP-CREATE-GROUP), as `group` posts it. */
   const createGroup = (input: GroupCreation): Promise<AgentGrouping> =>

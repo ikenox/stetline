@@ -64,7 +64,14 @@ const files = [a, b, gone];
 /** Posts a grouping whose groups get the IDs g1, g2 and so on. */
 const post = (groups: readonly GroupInput[], shown: readonly DisplayedFile[]): Grouping => {
   let count = 0;
-  return resolveGrouping(groups, shown, () => `g${++count}`);
+  return resolveGrouping(groups, shown, () => `g${++count}`).grouping;
+};
+
+const must = <T>(value: T | undefined): T => {
+  if (value === undefined) {
+    throw new Error('missing');
+  }
+  return value;
 };
 
 const leaf = (title: string, items: string[]): GroupInput => ({ title, summary: '', items });
@@ -148,7 +155,6 @@ describe('resolveGrouping', () => {
       'src/a.ts:5-4: lines 5-4 are not a range.',
       'src/gone.ts:1: the lines hold no changed line of the diff (name a removed file by its path alone).',
       'Empty: the group is empty.',
-      'src/a.ts: a changed line is in both "One" and "Two".',
     ]);
   });
 
@@ -156,8 +162,57 @@ describe('resolveGrouping', () => {
     expect(() => post([], files)).toThrow(GroupingError);
   });
 
-  test('REQ-APP-GROUP-RESOLVE: a line named twice in one group is refused', () => {
-    expect(() => post([leaf('One', ['src/a.ts', 'src/a.ts:2'])], files)).toThrow('named twice');
+  test('REQ-APP-GROUP-RESOLVE: a line named twice in one group is in it once', () => {
+    const { groups } = post([leaf('One', ['src/a.ts:2', 'src/a.ts'])], files);
+    expect(groups[0]?.items.map((item) => item.keys)).toEqual([
+      ['d2', 'a2'],
+      ['a4', 'a5'],
+    ]);
+  });
+
+  test('REQ-APP-GROUP-RESOLVE: a line named for several groups is in the last, and is told', () => {
+    const { grouping, moved } = resolveGrouping(
+      [leaf('One', ['src/a.ts']), leaf('Two', ['src/a.ts:4']), leaf('Three', ['src/a.ts:4-5'])],
+      files,
+      () => 'id',
+    );
+    expect(grouping.groups.map((group) => group.items.flatMap((item) => item.keys))).toEqual([
+      ['d2', 'a2'],
+      [],
+      ['a4', 'a5'],
+    ]);
+    expect(moved.map(({ from, runs }) => [from, ...runs.map(formatRun)])).toEqual([
+      ['One', 'src/a.ts:4-5'],
+      ['Two', 'src/a.ts:4'],
+    ]);
+  });
+
+  test('REQ-APP-GROUP-RESOLVE: copies of a line with one key are one line, also in two files', () => {
+    const copies = makeFile('x.ts', [
+      row('add', 'same', null, 1),
+      row('add', 'x', null, 2),
+      row('add', 'same', null, 3),
+    ]);
+    const other = makeFile('y.ts', [row('add', 'same', null, 1)]);
+    const shown = [copies, other];
+    const one = post([leaf('One', ['x.ts'])], shown);
+    expect(one.groups[0]?.items).toEqual([{ path: 'x.ts', keys: ['same', 'x'] }]);
+    expect(ungroupedRuns(one, shown)).toEqual([]);
+    expect(filesOfGroup(must(one.groups[0]), shown).map((file) => file.path)).toEqual([
+      'x.ts',
+      'y.ts',
+    ]);
+    // Posted for y.ts, that file comes first.
+    const split = post([leaf('X', ['x.ts']), leaf('Y', ['y.ts'])], shown);
+    expect(filesOfGroup(must(split.groups[1]), shown).map((file) => file.path)).toEqual([
+      'y.ts',
+      'x.ts',
+    ]);
+    expect(
+      problemsOf(() =>
+        updateGroup(split, 'g2', { fileOrder: [{ file: 'x.ts', before: 'y.ts' }] }, shown),
+      ),
+    ).toEqual(['x.ts: it has the same lines as y.ts, so they cannot be put apart.']);
   });
 });
 
