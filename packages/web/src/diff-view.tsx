@@ -441,6 +441,13 @@ const wholeHunk = (hunk: Hunk): RowRange => ({
 
 /** A file's diff in the unified layout: two line-number columns, the sign and the text. */
 export const DiffView = (props: Props) => {
+  /**
+   * The rows of the comment being written, which stay the same as its text is typed: what depends
+   * on them, down to every row of the file, is not worked out again on each key.
+   */
+  const draftRows = createMemo(() => props.draft?.rows, undefined, {
+    equals: (a, b) => a?.first === b?.first && a?.last === b?.last,
+  });
   const threadsEndingAt = (row: number) =>
     props.comments.filter(
       (comment) => comment.location.kind === 'current' && comment.location.lastRow === row,
@@ -494,10 +501,7 @@ export const DiffView = (props: Props) => {
       }
       return before.diff === diff && allMarked(diff)
         ? before
-        : {
-            diff,
-            runs: reviewedRuns(diff, props.isReviewed, props.section?.owns, props.draft?.rows),
-          };
+        : { diff, runs: reviewedRuns(diff, props.isReviewed, props.section?.owns, draftRows()) };
     },
     { diff: undefined, runs: [] },
   );
@@ -557,7 +561,7 @@ export const DiffView = (props: Props) => {
           props.version,
           threadsEndingAt,
           notesStartingAt,
-          props.draft?.rows?.last,
+          draftRows()?.last,
           props.section,
           (fold) => opened().has(fold),
           runs(),
@@ -665,7 +669,7 @@ export const DiffView = (props: Props) => {
     return range !== undefined && row >= range.first && row <= range.last;
   };
   const inComposing = (row: number) => {
-    const rows = props.draft?.rows;
+    const rows = draftRows();
     return rows !== undefined && row >= rows.first && row <= rows.last;
   };
   const oldSide = createHighlighted(() =>
@@ -764,7 +768,8 @@ export const DiffView = (props: Props) => {
   );
 
   const RowLine = (line: { readonly index: () => number }) => {
-    const index = line.index;
+    // Most changes to the lines leave a row where it is: its code is then not drawn again.
+    const index = createMemo(line.index);
     return (
       <Show when={props.diff?.rows[index()]}>
         {(row) => (

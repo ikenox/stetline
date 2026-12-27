@@ -1531,6 +1531,32 @@ describe('Web UI', { timeout: 30_000 }, () => {
     expect(sent().map((feedback) => feedback.text)).toEqual([expect.stringContaining('And this?')]);
   });
 
+  test('REQ-WEB-COMMENT: draws no line again as a comment is started and typed', async () => {
+    // Drawing the lines again on each key is what makes typing slow in a large diff. This is
+    // checked rather than the time a key takes, which depends on the machine.
+    // Highlighting draws the lines once more, so it is waited for first.
+    for (const text of ['A2', 'b1']) {
+      await row('add', text).locator('td.text span[style]').first().waitFor();
+    }
+    await row('del', 'a2').locator('td.text span[style]').first().waitFor();
+    await page.evaluate(() => {
+      document.body.dataset['redrawn'] = '0';
+      new MutationObserver((mutations) => {
+        const redrawn = mutations.filter(
+          ({ target }) => target instanceof Element && target.closest('td.text') !== null,
+        );
+        const before = Number(document.body.dataset['redrawn']);
+        document.body.dataset['redrawn'] = String(before + redrawn.length);
+      }).observe(document.body, { subtree: true, childList: true });
+    });
+    await row('add', 'A2').hover();
+    await commentOn(row('add', 'A2')).click();
+    const box = page.getByLabel('Comment', { exact: true });
+    await box.pressSequentially('why?');
+    expect(await box.inputValue()).toBe('why?');
+    expect(await page.locator('body').getAttribute('data-redrawn')).toBe('0');
+  });
+
   test("REQ-WEB-COMMENT-THREAD: shows replies under the comment, sends the reviewer's and shows the agent's at once", async () => {
     const id = await writeComment(row('add', 'A2'), 'Why rename a2?');
     const thread = page.getByRole('group', { name: 'Comment thread' });
