@@ -1740,7 +1740,7 @@ tr.flashing td,
   align-items: flex-start;
   width: 100%;
   /* Its background, when it is the one being read, reaches the line above it. */
-  padding: 8px 12px;
+  padding: 10px 12px 4px;
   border: none;
   background: none;
   font-weight: 600;
@@ -1759,6 +1759,10 @@ tr.flashing td,
 .files.grouped .group-title.active .group-number {
   background: var(--agent);
   color: var(--bg);
+}
+/* With the padding of the last file, as much space as above the title. */
+.files.grouped .group-children {
+  padding-bottom: 6px;
 }
 /* The files are under the group's title, past its number. */
 .files.grouped .group-children .file {
