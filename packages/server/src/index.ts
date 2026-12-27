@@ -3,7 +3,7 @@ import { DiffCache } from '@stetline/application';
 import type { PullRequests, TargetSpec } from '@stetline/application';
 import { GitRepository } from '@stetline/git';
 import { GhPullRequests } from '@stetline/github';
-import type { GroupInput, NoteInput, UngroupedRun } from '@stetline/review';
+import type { GroupCreation, GroupInput, GroupPatch, NoteInput } from '@stetline/review';
 import { SqliteReviewStore } from '@stetline/sqlite';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -14,6 +14,7 @@ import { readFeed } from './feedback-feed';
 import { FeedbackLog } from './feedback-log';
 import { nodeCommandRunner } from './node-command-runner';
 import { createReviewApi } from './review-api';
+import type { AgentGrouping } from './review-api';
 import { ensureBuilt, serveBuilt } from './web-built';
 import type { WebUi } from './web-dev';
 import { watchWorkingTree } from './working-tree-watcher';
@@ -24,8 +25,9 @@ export type { FromPullRequest } from './pull-request-target';
 export { FeedbackLog } from './feedback-log';
 export type { Feedback, FeedbackRead } from './feedback-log';
 export type { PullRequest, PullRequests, TargetSpec } from '@stetline/application';
-export type { GroupInput, NoteInput, UngroupedRun } from '@stetline/review';
-export { listRuns } from '@stetline/review';
+export type { GroupCreation, GroupInput, GroupPatch, NoteInput } from '@stetline/review';
+export { formatRun, listRuns } from '@stetline/review';
+export type { AgentGrouping } from './review-api';
 
 export type AppServer = {
   /** The Web UI's URL, including the per-launch token. */
@@ -52,9 +54,18 @@ export type AppServer = {
    * Puts the agent's grouping of the changes in place of the target's workspace's, resolved
    * against the target as it is now, and shows it in open Web UIs (REQ-MCP-GROUP). Throws an
    * error named `GroupingError` that lists the problems when the diff does not have what it names.
-   * Returns the runs of changed lines no group holds.
    */
-  group(groups: readonly GroupInput[]): Promise<readonly UngroupedRun[]>;
+  group(groups: readonly GroupInput[]): Promise<AgentGrouping>;
+  /**
+   * Adds a group to the grouping of the target's workspace (REQ-MCP-CREATE-GROUP), changes one
+   * (REQ-MCP-UPDATE-GROUP) or removes one (REQ-MCP-DELETE-GROUP), and shows it in open Web UIs.
+   * Each throws an error named `GroupingError` as `group` does.
+   */
+  createGroup(input: GroupCreation): Promise<AgentGrouping>;
+  updateGroup(id: string, patch: GroupPatch): Promise<AgentGrouping>;
+  deleteGroup(id: string): Promise<AgentGrouping>;
+  /** The grouping of the target's workspace, by the lines as they are now (REQ-MCP-GET-GROUPS). */
+  getGroups(): Promise<AgentGrouping>;
   /**
    * Puts the agent's notes on the changes in place of the target's workspace's, read against the
    * target as it is now, and shows them in open Web UIs (REQ-MCP-NOTE). Throws an error named
@@ -166,6 +177,7 @@ export const startAppServer = async (options: ServerOptions): Promise<AppServer>
       store,
       feedback,
       clock: { now: () => Promise.resolve(Date.now()) },
+      newId: () => crypto.randomUUID(),
       diffCache: new DiffCache(),
     },
     options.spec,
@@ -257,6 +269,10 @@ export const startAppServer = async (options: ServerOptions): Promise<AppServer>
     feedUrl: `http://${host}${feedPath}`,
     reply: api.reply,
     group: api.group,
+    createGroup: api.createGroup,
+    updateGroup: api.updateGroup,
+    deleteGroup: api.deleteGroup,
+    getGroups: api.getGroups,
     annotate: api.annotate,
     open: api.open,
     close: async () => {

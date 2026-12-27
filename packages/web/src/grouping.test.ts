@@ -54,6 +54,11 @@ describe('groupedEntries', () => {
     expect(entries.get('f:4:r')).toEqual({ kind: 'file', file: 4, place: 'rest' });
   });
 
+  test('REQ-WEB-GROUP: leaves out a group without lines in the diff, the others keeping their numbers', () => {
+    const some: Grouping = { ...grouping, groups: [group('Gone', []), group('Core', [0])] };
+    expect([...groupedEntries(some, 1).keys()]).toEqual(['g:1', 'f:0:g1', 'u', 'f:1:u', 'f:3:u']);
+  });
+
   test('has no ungrouped or rest header when there is nothing under it', () => {
     const all: Grouping = { ...grouping, ungrouped: [], ungroupedLines: 0 };
     expect([...groupedEntries(all, 3).keys()]).not.toContain('u');

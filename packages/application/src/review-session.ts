@@ -1,13 +1,30 @@
 import type { DisplayedFile } from '@stetline/lineage';
 import { createComment, isUnread, lastAgentReplyAt, locateComment } from '@stetline/review';
 import { formatComment, formatReply } from '@stetline/review';
-import { formatGroupRequest, resolveGrouping, ungroupedRuns } from '@stetline/review';
+import {
+  createGroup,
+  deleteGroup,
+  formatGroupRequest,
+  listGroups,
+  movedLines,
+  resolveGrouping,
+  ungroupedRuns,
+  updateGroup,
+} from '@stetline/review';
 import { checkableKeys, markRows, fileProgress, setKeys } from '@stetline/review';
 import { locateNote, resolveNotes } from '@stetline/review';
 import type { Comment, CommentLocation, Reply, ReplyAuthor } from '@stetline/review';
 import type { Elsewhere } from '@stetline/review';
 import type { Progress, Reviewed } from '@stetline/review';
-import type { GroupInput, Grouping, UngroupedRun } from '@stetline/review';
+import type {
+  ChangedRun,
+  GroupCreation,
+  GroupInput,
+  Grouping,
+  GroupPatch,
+  ListedGroup,
+  MovedLines,
+} from '@stetline/review';
 import type { Note, NoteInput, NoteLocation, Notes } from '@stetline/review';
 
 import type { DiffCache } from './diff-cache';
@@ -20,6 +37,10 @@ export type Dependencies = {
   readonly store: ReviewStore;
   readonly feedback: FeedbackSink;
   readonly clock: Clock;
+  /**
+   * An ID never given before, for a group: an update by the ID of a group since replaced must fail.
+   */
+  readonly newId: () => string;
   readonly local: LocalRepository;
   /** Caches edge diffs between sessions. */
   readonly diffCache?: DiffCache;
@@ -186,8 +207,13 @@ export class ReviewSession {
     return this.#notesAwaited === this.#loaded.workspace;
   }
 
+  /** The groups with the lines each holds now (REQ-APP-GROUP-READ), or null without a grouping. */
+  get listedGroups(): readonly ListedGroup[] | null {
+    return this.#grouping === null ? null : listGroups(this.#grouping, this.#loaded.files);
+  }
+
   /** The runs of changed lines that no group holds (REQ-APP-GROUP-TRACK). */
-  get ungrouped(): readonly UngroupedRun[] {
+  get ungrouped(): readonly ChangedRun[] {
     return ungroupedRuns(this.#grouping, this.#loaded.files);
   }
 
@@ -198,9 +224,9 @@ export class ReviewSession {
    * grouping there was when it names something the diff does not have. Returns the runs of changed
    * lines no group holds.
    */
-  async group(groups: readonly GroupInput[]): Promise<readonly UngroupedRun[]> {
+  async group(groups: readonly GroupInput[]): Promise<readonly ChangedRun[]> {
     await this.refresh();
-    const grouping = resolveGrouping(groups, this.#loaded.files);
+    const grouping = resolveGrouping(groups, this.#loaded.files, this.#deps.newId);
     await this.#deps.store.saveGrouping(
       this.#loaded.workspace,
       grouping,
@@ -209,6 +235,45 @@ export class ReviewSession {
     this.#grouping = grouping;
     this.#groupingAwaited = null;
     return this.ungrouped;
+  }
+
+  /** Adds a group to the workspace's grouping, or starts one with it (REQ-APP-GROUP-EDIT). */
+  createGroup(input: GroupCreation): Promise<readonly MovedLines[]> {
+    return this.#editGrouping((grouping) =>
+      createGroup(grouping, input, this.#loaded.files, this.#deps.newId),
+    );
+  }
+
+  /** Changes a group of the workspace's grouping by what the patch names (REQ-APP-GROUP-EDIT). */
+  updateGroup(id: string, patch: GroupPatch): Promise<readonly MovedLines[]> {
+    return this.#editGrouping((grouping) => updateGroup(grouping, id, patch, this.#loaded.files));
+  }
+
+  /** Removes a group from the workspace's grouping (REQ-APP-GROUP-EDIT). */
+  deleteGroup(id: string): Promise<readonly MovedLines[]> {
+    return this.#editGrouping((grouping) => deleteGroup(grouping, id));
+  }
+
+  /**
+   * Edits the grouping as it is now, read against the target as it is now, as `group` does. When
+   * `edit` throws a `GroupingError`, the grouping stays as it was. Returns the changed lines that
+   * went from one group to another.
+   */
+  async #editGrouping(
+    edit: (grouping: Grouping | null) => Grouping | null,
+  ): Promise<readonly MovedLines[]> {
+    await this.refresh();
+    let before: Grouping | null = null;
+    this.#grouping = await this.#deps.store.updateGrouping(
+      this.#loaded.workspace,
+      (stored) => {
+        before = stored;
+        return edit(stored);
+      },
+      await this.#deps.clock.now(),
+    );
+    this.#groupingAwaited = null;
+    return movedLines(before, this.#grouping, this.#loaded.files);
   }
 
   /**

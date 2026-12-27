@@ -1,9 +1,19 @@
 import type { McpServer, RegisteredTool } from '@modelcontextprotocol/sdk/server/mcp.js';
-import { findPullRequestTarget, listRuns } from '@stetline/server';
-import type { AppServer, TargetSpec } from '@stetline/server';
+import { findPullRequestTarget, formatRun, listRuns } from '@stetline/server';
+import type { AgentGrouping, AppServer, TargetSpec } from '@stetline/server';
 import { resolve } from 'node:path';
 
-import { ANNOTATE, FEEDBACK_FEED, GROUP, OPEN, REPLY } from './tools';
+import {
+  ANNOTATE,
+  CREATE_GROUP,
+  DELETE_GROUP,
+  FEEDBACK_FEED,
+  GET_GROUPS,
+  GROUP,
+  OPEN,
+  REPLY,
+  UPDATE_GROUP,
+} from './tools';
 
 /** What the tools work on: the MCP server's own state, which outlives a reload of the tools. */
 export type ToolSession = {
@@ -103,6 +113,44 @@ const refusal = (error: unknown, name: string, says: string) => {
   };
 };
 
+/**
+ * The result of a tool that writes the grouping: the lines in no group, those taken from other
+ * groups, and the groups by ID.
+ */
+const written = async (
+  done: string,
+  refusedAs: string,
+  write: () => Promise<AgentGrouping>,
+  after: readonly string[] = [],
+) => {
+  try {
+    const { groups, ungrouped, moved } = await write();
+    const lines = [
+      ...(ungrouped.length === 0
+        ? [`${done} Every changed line is in a group.`]
+        : [`${done} These changed lines are in no group:`, ...listRuns(ungrouped)]),
+      ...moved.flatMap(({ from, runs }) => ['', `Moved here from "${from}":`, ...listRuns(runs)]),
+      '',
+      ...(groups === null
+        ? ['There are no groups now.']
+        : [
+            'The groups, by ID:',
+            ...groups.map(
+              ({ id, title, items }) =>
+                `- ${id}: ${title}${items.length === 0 ? ' (no changed lines now)' : ''}`,
+            ),
+          ]),
+      ...after,
+    ];
+    return { content: [{ type: 'text' as const, text: lines.join('\n') }] };
+  } catch (error) {
+    return refusal(error, 'GroupingError', refusedAs);
+  }
+};
+
+/** What the agent is asked for once it posted a grouping: nothing else asks it after an edit. */
+const KEEP_UP_TO_DATE = `When you change the code under review from now on, bring the groups up to date with ${UPDATE_GROUP.name} and ${CREATE_GROUP.name}, without being asked: once a round of changes is done and before you end your turn, not after each edit.`;
+
 /** Registers Stetline's tools on `mcp`, working on `session`; removing them undoes it. */
 export const registerTools = (mcp: McpServer, session: ToolSession): RegisteredTool[] => [
   mcp.registerTool(OPEN.name, OPEN.config, async (input) => {
@@ -169,16 +217,56 @@ export const registerTools = (mcp: McpServer, session: ToolSession): RegisteredT
     if (app === undefined) {
       return TWO_TARGETS;
     }
-    try {
-      const ungrouped = await app.group(groups);
-      const text =
-        ungrouped.length === 0
-          ? 'Grouped. Every changed line is in a group.'
-          : ['Grouped. These changed lines are in no group:', ...listRuns(ungrouped)].join('\n');
-      return { content: [{ type: 'text', text }] };
-    } catch (error) {
-      return refusal(error, 'GroupingError', 'The grouping was not taken:');
+    return written('Grouped.', 'The grouping was not taken:', () => app.group(groups), [
+      '',
+      KEEP_UP_TO_DATE,
+    ]);
+  }),
+
+  mcp.registerTool(GET_GROUPS.name, GET_GROUPS.config, async (input) => {
+    const app = await appOf(session, input);
+    if (app === undefined) {
+      return TWO_TARGETS;
     }
+    const { groups, ungrouped } = await app.getGroups();
+    const text = JSON.stringify({ groups, ungrouped: ungrouped.map(formatRun) }, null, 2);
+    return { content: [{ type: 'text', text }] };
+  }),
+
+  mcp.registerTool(
+    CREATE_GROUP.name,
+    CREATE_GROUP.config,
+    async ({ title, summary, items, before, ...input }) => {
+      const app = await appOf(session, input);
+      if (app === undefined) {
+        return TWO_TARGETS;
+      }
+      return written('Created.', 'The group was not created:', () =>
+        app.createGroup({ title, summary, items, before }),
+      );
+    },
+  ),
+
+  mcp.registerTool(
+    UPDATE_GROUP.name,
+    UPDATE_GROUP.config,
+    async ({ id, title, summary, add_items: addItems, file_order: fileOrder, ...input }) => {
+      const app = await appOf(session, input);
+      if (app === undefined) {
+        return TWO_TARGETS;
+      }
+      return written('Updated.', 'The group was not changed:', () =>
+        app.updateGroup(id, { title, summary, addItems, fileOrder }),
+      );
+    },
+  ),
+
+  mcp.registerTool(DELETE_GROUP.name, DELETE_GROUP.config, async ({ id, ...input }) => {
+    const app = await appOf(session, input);
+    if (app === undefined) {
+      return TWO_TARGETS;
+    }
+    return written('Deleted.', 'The group was not deleted:', () => app.deleteGroup(id));
   }),
 
   mcp.registerTool(ANNOTATE.name, ANNOTATE.config, async ({ notes, ...input }) => {

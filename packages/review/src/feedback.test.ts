@@ -172,10 +172,10 @@ describe('formatGroupRequest', () => {
     );
   });
 
-  test('REQ-APP-GROUP-REQUEST: asks to post the grouping and the notes again, with the lines in no group', () => {
+  test('REQ-APP-GROUP-REQUEST: asks to update the grouping and to post the notes again, with the lines in no group', () => {
     expect(formatGroupRequest(grouping, [run(1), run(3)])).toBe(
       [
-        'The reviewer asks you to post the grouping of the changes under review in Stetline again with stetline_group, and your notes on them with stetline_annotate.',
+        'The reviewer asks you to bring the grouping of the changes under review in Stetline up to date with stetline_update_group and stetline_create_group, or to post it again with stetline_group if the groups no longer fit, and to post your notes on them again with stetline_annotate.',
         'These changed lines are in no group now:',
         '- a.ts:1',
         '- a.ts:3',

@@ -1,7 +1,16 @@
 import type { ReviewStore } from '@stetline/application';
 import { observeWorkingTree } from '@stetline/lineage';
 import type { SnapshotRecord, SnapshotRef } from '@stetline/lineage';
-import type { Comment, GroupItem, Grouping, Notes, Reply, ReplyAuthor } from '@stetline/review';
+import type {
+  Comment,
+  Group,
+  GroupItem,
+  Grouping,
+  Notes,
+  Reply,
+  ReplyAuthor,
+} from '@stetline/review';
+import { createHash } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -129,16 +138,37 @@ const isItem = (value: unknown): value is GroupItem =>
   Array.isArray(value['keys']) &&
   value['keys'].every((key) => typeof key === 'string');
 
+/** A grouping as stored: versions before the IDs of groups store none. */
+type StoredGrouping = {
+  readonly groups: readonly (Omit<Group, 'id'> & { readonly id?: string })[];
+};
+
+/**
+ * Gives an ID to each group stored without one, made of what is stored: the same at every read, and
+ * another once such a version stores another grouping.
+ */
+const withIds = (stored: StoredGrouping): Grouping => ({
+  groups: stored.groups.map((group, index) => ({
+    ...group,
+    id:
+      group.id ??
+      createHash('sha256')
+        .update(JSON.stringify([index, group]))
+        .digest('hex'),
+  })),
+});
+
 /**
  * Whether a stored grouping has the shape this version reads; one of another shape (e.g. of an
  * earlier development version) is not read, so that it cannot keep the review from opening.
  */
-const isGrouping = (value: unknown): value is Grouping =>
+const isGrouping = (value: unknown): value is StoredGrouping =>
   isRecord(value) &&
   Array.isArray(value['groups']) &&
   value['groups'].every(
     (group) =>
       isRecord(group) &&
+      (group['id'] === undefined || typeof group['id'] === 'string') &&
       typeof group['title'] === 'string' &&
       typeof group['summary'] === 'string' &&
       Array.isArray(group['items']) &&
@@ -368,22 +398,29 @@ export class SqliteReviewStore implements ReviewStore {
   }
 
   grouping(workspace: string): Promise<Grouping | null> {
-    const row = this.#db
-      .prepare('SELECT grouping FROM workspace_groupings WHERE workspace = ?')
-      .get(workspace);
-    const grouping: unknown = row === undefined ? null : JSON.parse(String(row['grouping']));
-    return Promise.resolve(isGrouping(grouping) ? grouping : null);
+    return Promise.resolve(this.#grouping(workspace));
   }
 
   saveGrouping(workspace: string, grouping: Grouping, now: number): Promise<void> {
-    this.#db
-      .prepare(
-        `INSERT INTO workspace_groupings (workspace, grouping, last_used) VALUES (?, ?, ?)
-         ON CONFLICT (workspace) DO UPDATE
-           SET grouping = excluded.grouping, last_used = excluded.last_used`,
-      )
-      .run(workspace, JSON.stringify(grouping), now);
+    this.#saveGrouping(workspace, grouping, now);
     return Promise.resolve();
+  }
+
+  // Async, so that what `change` throws rejects the promise.
+  async updateGrouping(
+    workspace: string,
+    change: (grouping: Grouping | null) => Grouping | null,
+    now: number,
+  ): Promise<Grouping | null> {
+    return this.#transaction(() => {
+      const grouping = change(this.#grouping(workspace));
+      if (grouping === null) {
+        this.#db.prepare('DELETE FROM workspace_groupings WHERE workspace = ?').run(workspace);
+      } else {
+        this.#saveGrouping(workspace, grouping, now);
+      }
+      return grouping;
+    });
   }
 
   touchGrouping(workspace: string, now: number): Promise<void> {
@@ -491,6 +528,24 @@ export class SqliteReviewStore implements ReviewStore {
       .prepare('SELECT seq, tree, head, observed_at FROM snapshots WHERE worktree = ? ORDER BY seq')
       .all(worktree)
       .map(toSnapshot);
+  }
+
+  #grouping(workspace: string): Grouping | null {
+    const row = this.#db
+      .prepare('SELECT grouping FROM workspace_groupings WHERE workspace = ?')
+      .get(workspace);
+    const grouping: unknown = row === undefined ? null : JSON.parse(String(row['grouping']));
+    return isGrouping(grouping) ? withIds(grouping) : null;
+  }
+
+  #saveGrouping(workspace: string, grouping: Grouping, now: number): void {
+    this.#db
+      .prepare(
+        `INSERT INTO workspace_groupings (workspace, grouping, last_used) VALUES (?, ?, ?)
+         ON CONFLICT (workspace) DO UPDATE
+           SET grouping = excluded.grouping, last_used = excluded.last_used`,
+      )
+      .run(workspace, JSON.stringify(grouping), now);
   }
 
   #transaction<T>(body: () => T): T {

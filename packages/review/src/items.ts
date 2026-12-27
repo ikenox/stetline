@@ -19,7 +19,7 @@ const isChange = (row: Row): boolean => row.kind !== 'context';
  * The file of the displayed diff at `path`: the file that has it as its path now, or else the one
  * that had it before a move. A path can be both, when one file moved away and another moved in.
  */
-const fileAt = (files: readonly DisplayedFile[], path: string): DisplayedFile | undefined =>
+export const fileAt = (files: readonly DisplayedFile[], path: string): DisplayedFile | undefined =>
   files.find((file) => file.path === path || file.newPath === path) ??
   files.find((file) => file.oldPath === path);
 

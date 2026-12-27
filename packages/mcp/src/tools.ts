@@ -106,8 +106,8 @@ export const GROUP = {
   config: {
     title: 'Group the changes in Stetline',
     description: [
-      'Shows the changes under review in Stetline in groups, in order, each with a title, a Markdown summary and the files and line ranges it holds. Posting replaces the grouping there was; the reviewer’s progress is kept, as it is per line. Lines are named by line numbers as the files are now; from then on each group holds those lines by their identity in history, and a changed line no group holds is shown as ungrouped, also one written after posting. The result lists the changed lines no group holds; lines that cannot be tracked are left out, as they cannot be grouped.',
-      'How to group: first, in one group, the production code at the center of the change, all that has to be read together to follow it, across files: from where it is entered, through the functions called, to the conditions and the helpers. Order from upstream to downstream, both the groups and the items in each: if change A calls, reads or otherwise uses changes B and C, A comes before B and C, so that the reviewer knows what B and C are for on reaching them; do not put B and C first because A is built on them. Then the changes that only follow from it (callers merely adapted to a new signature, types threaded through), then docs and the completely mechanical ones (generated files, imports, formatting, renames). Do not split one purpose finely: a function extracted or a small addition along the way goes in the group of the flow it is part of, and a group is split only where each part can be read without going back and forth. When the branch serves several independent purposes, put the groups of one purpose after another, a purpose that uses what another adds before that other. Keep tests with the code they test when they are few enough not to bury it; otherwise give them a group of their own after that code, though they call it. Name whole files where a file belongs to one group, and line ranges only to split a file between groups. Leave no changed line ungrouped: name removed lines by the line they are shown before, or by the last line for those that end a file. Post again after changing the code, so that new lines and the summaries stay right.',
+      'Shows the changes under review in Stetline in groups, in order, each with a title, a Markdown summary and the files and line ranges it holds. Posting replaces the grouping there was; the reviewer’s progress is kept, as it is per line. Lines are named by line numbers as the files are now; from then on each group holds those lines by their identity in history, and a changed line no group holds is shown as ungrouped, also one written after posting. The result gives the ID of each group and lists the changed lines no group holds; lines that cannot be tracked are left out, as they cannot be grouped.',
+      'How to group: first, in one group, the production code at the center of the change, all that has to be read together to follow it, across files: from where it is entered, through the functions called, to the conditions and the helpers. Order from upstream to downstream, both the groups and the items in each: if change A calls, reads or otherwise uses changes B and C, A comes before B and C, so that the reviewer knows what B and C are for on reaching them; do not put B and C first because A is built on them. Then the changes that only follow from it (callers merely adapted to a new signature, types threaded through), then docs and the completely mechanical ones (generated files, imports, formatting, renames). Do not split one purpose finely: a function extracted or a small addition along the way goes in the group of the flow it is part of, and a group is split only where each part can be read without going back and forth. When the branch serves several independent purposes, put the groups of one purpose after another, a purpose that uses what another adds before that other. Keep tests with the code they test when they are few enough not to bury it; otherwise give them a group of their own after that code, though they call it. Name whole files where a file belongs to one group, and line ranges only to split a file between groups. Leave no changed line ungrouped: name removed lines by the line they are shown before, or by the last line for those that end a file. After changing the code, bring the grouping up to date with stetline_update_group and stetline_create_group; post the whole again only when the groups no longer fit the changes.',
     ].join('\n\n'),
     inputSchema: {
       cwd: OPEN.config.inputSchema.cwd,
@@ -120,6 +120,103 @@ export const GROUP = {
           'The groups, in reading order, upstream first, as the description of the tool says.',
         ),
     },
+  },
+} as const;
+
+export const GET_GROUPS = {
+  name: 'stetline_get_groups',
+  config: {
+    title: 'Read the groups of changes in Stetline',
+    description:
+      'Returns the grouping of the changes under review in Stetline as it is now, as JSON: `groups`, in order, each with its ID, title, summary and the changed lines it holds, by the line numbers of the files as they are now (none when they are not in the diff any more); and `ungrouped`, the changed lines no group holds, also those written since the grouping was posted. `groups` is null when none were posted. Use it before stetline_update_group when you do not have the IDs or the contents of the groups at hand, such as when another session posted them.',
+    inputSchema: z.strictObject({
+      cwd: OPEN.config.inputSchema.cwd,
+      worktree: OPEN.config.inputSchema.worktree,
+      branch: OPEN.config.inputSchema.branch,
+    }),
+  },
+} as const;
+
+// The schemas of the tools below are strict: an argument misspelled, or meant for another of them,
+// would otherwise be dropped, and the call answered as done.
+
+const groupId = z
+  .string()
+  .min(1)
+  .describe(
+    'The ID of the group, as the results of stetline_group and stetline_get_groups give it.',
+  );
+
+export const CREATE_GROUP = {
+  name: 'stetline_create_group',
+  config: {
+    title: 'Add a group of changes in Stetline',
+    description:
+      'Adds one group to the grouping of the changes under review in Stetline, and leaves the other groups as they are, except that lines another group holds move to the new one. Use it after changing the code when the new lines serve a purpose no group has; otherwise put them in a group there is with stetline_update_group. How to group is in the description of stetline_group. The result gives the ID of each group and lists the changed lines no group holds.',
+    inputSchema: z.strictObject({
+      cwd: OPEN.config.inputSchema.cwd,
+      worktree: OPEN.config.inputSchema.worktree,
+      branch: OPEN.config.inputSchema.branch,
+      ...group.shape,
+      before: groupId
+        .optional()
+        .describe('The ID of the group to put it before. Without it, the group goes last.'),
+    }),
+  },
+} as const;
+
+export const UPDATE_GROUP = {
+  name: 'stetline_update_group',
+  config: {
+    title: 'Change a group of changes in Stetline',
+    description: [
+      'Changes one group of the changes under review in Stetline. Give only what changes: whatever you leave out stays as it is. The result gives the ID of each group and lists the changed lines no group holds.',
+      'Use it once you have changed code whose changes were grouped: put the new lines in the group of the flow they are part of, and change its summary when what it says is no longer right. Do so once a round of changes is done and before you end your turn, not after each edit. When the groups no longer fit the changes, post them all again with stetline_group, which gives them new IDs.',
+    ].join('\n\n'),
+    inputSchema: z.strictObject({
+      cwd: OPEN.config.inputSchema.cwd,
+      worktree: OPEN.config.inputSchema.worktree,
+      branch: OPEN.config.inputSchema.branch,
+      id: groupId,
+      title: group.shape.title.optional(),
+      summary: group.shape.summary.optional(),
+      add_items: z
+        .array(z.string().min(1))
+        .optional()
+        .describe(
+          'Changed lines to put in the group, named as the items of stetline_group. All the lines named move to this group, also those another group holds, which the result lists; so name line ranges in a file split between groups. The lines of a file new to the group are shown last.',
+        ),
+      file_order: z
+        .array(
+          z.strictObject({
+            file: z.string().min(1).describe('The path of the file to move.'),
+            before: z
+              .string()
+              .min(1)
+              .optional()
+              .describe('The path of the file to put it before. Without it, the file goes last.'),
+          }),
+        )
+        .optional()
+        .describe(
+          'Files of the group to move in the order they are read in, one after the other, once add_items are in. Files not named keep their order.',
+        ),
+    }),
+  },
+} as const;
+
+export const DELETE_GROUP = {
+  name: 'stetline_delete_group',
+  config: {
+    title: 'Remove a group of changes in Stetline',
+    description:
+      'Removes one group of the changes under review in Stetline. Its lines are then in no group, so first move those still in the diff to another group with stetline_update_group. The result gives the ID of each group left and lists the changed lines no group holds.',
+    inputSchema: z.strictObject({
+      cwd: OPEN.config.inputSchema.cwd,
+      worktree: OPEN.config.inputSchema.worktree,
+      branch: OPEN.config.inputSchema.branch,
+      id: groupId,
+    }),
   },
 } as const;
 

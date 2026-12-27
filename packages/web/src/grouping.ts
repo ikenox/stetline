@@ -31,7 +31,8 @@ export type GroupedEntry =
 /**
  * The entries of the grouped view, by key, in the order they are shown: each group followed by
  * the files it has lines in, in the agent's order; then the files with lines in no group; then
- * the other files. A file with lines in several places is shown in each.
+ * the other files. A file with lines in several places is shown in each. A group without lines in
+ * the diff is left out, and the others keep their numbers.
  */
 export const groupedEntries = (
   grouping: Grouping,
@@ -44,6 +45,9 @@ export const groupedEntries = (
     entries.set(`f:${file}:${placeKey(place)}`, { kind: 'file', file, place });
   };
   grouping.groups.forEach((group, index) => {
+    if (group.files.length === 0) {
+      return;
+    }
     entries.set(`g:${index}`, { kind: 'group', group, index });
     for (const { file } of group.files) {
       add(file, index);
