@@ -20,6 +20,8 @@ const engine = (
     feedError?: string;
     /** Which reads of the feed fail, counted from 0. */
     failingReads?: readonly number[];
+    /** Holds back the answer to each read of the feed until it resolves. */
+    holdRead?: () => Promise<void>;
     /** How many times the server answers that nothing is open before it answers the feed. */
     unopened?: number;
     /** How many times connecting fails before it succeeds. */
@@ -83,13 +85,15 @@ const engine = (
     }
     return { value: { content: [], isError: true } };
   });
-  on('http.fetch', (_, e) => {
+  on('http.fetch', async (_, e) => {
     const url = new globalThis.URL(e.url);
     reads.push(url);
+    const index = reads.length - 1;
+    await options.holdRead?.();
     if (options.feedError !== undefined) {
       return { deny: options.feedError };
     }
-    if (options.failingReads?.includes(reads.length - 1) === true) {
+    if (options.failingReads?.includes(index) === true) {
       return { deny: 'connection refused' };
     }
     const feedback = options.feedback ?? [];
@@ -341,6 +345,38 @@ test('REQ-PLUGIN-SUBMIT, REQ-PLUGIN-ERROR: a feed URL gone with its app server i
   expect(seen.calls.filter((call) => call.tool === 'stetline_feedback_feed')).toHaveLength(2);
   expect(seen.reads[2]?.searchParams.get('after')).toBe('log.1');
   expect(seen.submitted).toEqual(['a comment']);
+});
+
+test('REQ-PLUGIN-ERROR: reads cut off by sleeps of the computer are read again, without a failure written', async ($, on) => {
+  const clock = mock.clock(on);
+  let asleep = true;
+  const seen = engine(on, {
+    failingReads: [0, 1, 2],
+    feedback: ['a comment'],
+    holdRead: async () => {
+      if (asleep) {
+        await clock.sleep(60_000);
+      }
+    },
+  });
+  await start($);
+  // Each read starts in a short wake, and fails in the next one.
+  await clock.advance(3 * 60_000 + 3000);
+  expect(seen.reads.length).toBeGreaterThanOrEqual(3);
+  asleep = false;
+  await clock.advance(60_000 + 1000);
+  expect(seen.logs).toEqual([]);
+  expect(seen.statuses.filter((status) => status !== undefined)).toEqual([]);
+  expect(seen.submitted).toEqual(['a comment']);
+});
+
+test('REQ-PLUGIN-ERROR: a feed that does not answer within the timeout while the computer is awake is written', async ($, on) => {
+  const clock = mock.clock(on);
+  const seen = engine(on, { feedError: 'timed out', holdRead: () => clock.sleep(40_000) });
+  await start($);
+  await clock.advance(42_000);
+  expect(seen.logs.length).toBe(1);
+  expect(seen.logs[0]).toContain('timed out');
 });
 
 test('REQ-PLUGIN-ERROR: a server it cannot connect to is connected again, and the recovery is written', async ($, on) => {

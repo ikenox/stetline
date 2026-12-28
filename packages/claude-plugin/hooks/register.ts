@@ -13,6 +13,12 @@ const SERVER = 'stetline';
 const WAIT_SECONDS = 25;
 const READ_TIMEOUT_MS = (WAIT_SECONDS + 15) * 1000;
 
+/**
+ * A read that fails after longer than this spanned a sleep of the computer: awake, its timeout
+ * would have ended it sooner.
+ */
+const SLEPT_MS = READ_TIMEOUT_MS + 5000;
+
 const textOf = (result: { readonly content: readonly { readonly type: string }[] }): string => {
   for (const block of result.content) {
     if (block.type === 'text' && 'text' in block && typeof block.text === 'string') {
@@ -215,6 +221,7 @@ export const register: Register = (on) => {
         query.set('after', cursor);
       }
       let answer: FeedbackRead;
+      const startedAt = await $.clock.now();
       try {
         const response = await $.http.fetch(`${feed}?${query.toString()}`, {
           timeoutMs: READ_TIMEOUT_MS,
@@ -228,8 +235,10 @@ export const register: Register = (on) => {
         feed = undefined;
         // A URL kept from an earlier read may be gone with its app server (started again, or
         // closed), and is asked for again on the next tick; only one just asked for that cannot
-        // be read is a failure.
-        if (isAsked) {
+        // be read is a failure. Nor is a read that spanned a sleep of the computer one: a sleeping
+        // Mac wakes for a few seconds now and then, long enough to ask for the URL and start a read
+        // that the next stretch of sleep cuts off.
+        if (isAsked && (await $.clock.now()) - startedAt <= SLEPT_MS) {
           throw error;
         }
         return;
