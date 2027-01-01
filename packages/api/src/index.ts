@@ -33,6 +33,9 @@ export type Target =
 
 export type MarkedBy = 'user' | 'agent';
 
+/** An editor lines can be opened in (REQ-WEB-EDITOR). */
+export type Editor = z.infer<typeof editor>;
+
 export type Row = {
   readonly kind: 'context' | 'add' | 'del';
   readonly text: string;
@@ -238,6 +241,7 @@ export type Review = {
 /** What a mark changed: the review after it, and the rows whose state changed. */
 export type ReviewChange = { readonly review: Review; readonly changes: readonly RowChange[] };
 
+const editor = z.enum(['vscode', 'cursor', 'zed']);
 const review = type<Review>();
 const change = type<ReviewChange>();
 const fileDiff = type<FileDiff>();
@@ -274,6 +278,10 @@ const errors = {
   COMMENT_NOT_FOUND: {},
   /** The pull request cannot be looked up, e.g. without `gh`, signed out of it or offline. */
   PULL_REQUEST_UNAVAILABLE: {},
+  /** No default editor is set to open lines in (REQ-WEB-EDITOR-DEFAULT). */
+  NO_DEFAULT_EDITOR: {},
+  /** The editor could not be started, e.g. its command is not installed. */
+  EDITOR_UNAVAILABLE: {},
 } as const;
 
 /** A call on the review, which opens the default target when none is open yet. */
@@ -391,6 +399,22 @@ export const contract = {
      * UI (REQ-SERVER-OPEN-LINK). Only `http:` and `https:` URLs.
      */
     open: oc.input(z.object({ url: z.url({ protocol: /^https?$/ }) })),
+  },
+  editor: {
+    /** The default editor to open lines in, or null when none is set (REQ-WEB-EDITOR-DEFAULT). */
+    getDefault: oc.output(type<Editor | null>()),
+    /** Sets the default editor to open lines in, for the repository. */
+    setDefault: oc.input(z.object({ editor })),
+    /**
+     * Opens a file of a working tree target in an editor, or without one in the default
+     * (REQ-SERVER-OPEN-EDITOR): at a row, or without one at its first change.
+     */
+    open: onRows
+      .errors({
+        NO_DEFAULT_EDITOR: errors.NO_DEFAULT_EDITOR,
+        EDITOR_UNAVAILABLE: errors.EDITOR_UNAVAILABLE,
+      })
+      .input(z.object({ version, row: index.optional(), editor: editor.optional() })),
   },
   source: {
     /**

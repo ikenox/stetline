@@ -1,11 +1,11 @@
-import { GitFixture, lines } from '@stetline/git/test-support';
+import { EditorFixture, GitFixture, lines } from '@stetline/git/test-support';
 import { startAppServer } from '@stetline/server';
 import type { AppServer, PullRequest } from '@stetline/server';
 import { chmodSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { chromium } from 'playwright';
 import type { Browser, Locator, Page } from 'playwright';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 
 // The Web UI's requirements, checked in a real browser against a real app server.
 
@@ -1235,6 +1235,116 @@ describe('Web UI', { timeout: 30_000 }, () => {
     await page.getByRole('link', { name: 'Pull request #12, open' }).click();
     await page.locator('.error').waitFor();
     expect(page.url()).toBe(shown);
+  });
+
+  describe('opening in the editor', () => {
+    let editor: EditorFixture;
+    beforeEach(() => {
+      editor = new EditorFixture();
+      editor.command('code');
+      editor.command('zed');
+      vi.stubEnv('PATH', editor.path);
+      vi.stubEnv('GIT_CONFIG_GLOBAL', '/dev/null');
+    });
+    afterEach(() => {
+      vi.unstubAllEnvs();
+      editor.dispose();
+    });
+    /** The places opened, each as the command and the path from the working tree, with its line. */
+    const places = () =>
+      editor.runs().map((run) => `${run[0]} ${(run.at(-1) ?? '').split('/').at(-1)}`);
+    const menu = () => page.getByRole('dialog', { name: 'Open in an editor' });
+    /** Shows the controls of a line by pointing at it, and returns the one that opens it. */
+    const controlOf = async (line: Locator): Promise<Locator> => {
+      await line.hover();
+      return line.getByRole('button', { name: 'Open this line in an editor' });
+    };
+    const shift = { modifiers: ['Shift' as const] };
+
+    test('REQ-WEB-EDITOR: the control of a line opens it in the editor chosen from the menu', async () => {
+      const open = async (clicked: Locator, name: string) => {
+        await clicked.click();
+        await menu().getByRole('button', { name, exact: true }).click();
+        await expect.poll(() => menu().count()).toBe(0);
+      };
+      await open(await controlOf(row('add', 'A2')), 'VS Code');
+      await expect.poll(places).toEqual(['code a.ts:2']);
+      await open(await controlOf(row('context', 'a4')), 'Zed');
+      await expect.poll(() => places().slice(1)).toEqual(['zed a.ts:4']);
+      // A deleted line: the one in its place.
+      await open(await controlOf(row('del', 'a2')), 'Zed');
+      await expect.poll(() => places().slice(2)).toEqual(['zed a.ts:2']);
+      const header = page.locator('.file-header', { hasText: 'b.ts' });
+      await open(header.getByRole('button', { name: 'Open in an editor' }), 'Zed');
+      await expect.poll(() => places().slice(3)).toEqual(['zed b.ts:1']);
+      // None of it toggled a line.
+      await expect(fileProgress('a.ts')).resolves.toBe('0/2');
+
+      // Another line's clicked while the menu is open moves the menu there; Escape closes it.
+      await (await controlOf(row('add', 'A2'))).click();
+      const before = await menu().boundingBox();
+      await (await controlOf(row('context', 'a1'))).click();
+      await expect.poll(async () => (await menu().boundingBox())?.y).not.toBe(before?.y);
+      await page.keyboard.press('Escape');
+      await expect.poll(() => menu().count()).toBe(0);
+      expect(places()).toHaveLength(4);
+    });
+
+    test('REQ-WEB-EDITOR-DEFAULT: the menu sets the default, which a click with Shift opens at once', async () => {
+      // Without a default, the icon stays, and the menu opens and tells how to have one.
+      await row('add', 'A2').hover();
+      await page.keyboard.down('Shift');
+      await expect(page.locator('.opens-at-once').count()).resolves.toBe(0);
+      await page.keyboard.up('Shift');
+      await (await controlOf(row('add', 'A2'))).click(shift);
+      await menu().getByText('Set a default to open it at once with Shift+click on').waitFor();
+      await menu().getByRole('button', { name: 'Set VS Code as default' }).click();
+      await menu()
+        .getByText(/^Shift\+click on\s+opens VS Code at once$/)
+        .waitFor();
+      expect(repo.git('config', '--local', 'stetline.editor')).toBe('vscode');
+      expect(places()).toEqual([]);
+      await page.keyboard.press('Escape');
+
+      // The icon tells what a click will do while Shift is held.
+      const control = await controlOf(row('add', 'A2'));
+      const icon = () =>
+        control.evaluate((element) => getComputedStyle(element, '::before').maskImage);
+      const resting = await icon();
+      await page.keyboard.down('Shift');
+      await expect.poll(icon).not.toBe(resting);
+      await page.keyboard.up('Shift');
+      await expect.poll(icon).toBe(resting);
+
+      await control.click(shift);
+      await expect.poll(places).toEqual(['code a.ts:2']);
+      await expect(menu().count()).resolves.toBe(0);
+      await expect(fileProgress('a.ts')).resolves.toBe('0/2');
+
+      // A click still shows the menu, where another can be made the default.
+      await (await controlOf(row('add', 'A2'))).click();
+      await menu().getByRole('button', { name: 'Set Zed as default' }).click();
+      await menu()
+        .getByText(/^Shift\+click on\s+opens Zed at once$/)
+        .waitFor();
+      await expect(menu().locator('.is-default').count()).resolves.toBe(1);
+      expect(repo.git('config', 'stetline.editor')).toBe('zed');
+    });
+
+    test('REQ-WEB-EDITOR: says when the editor cannot be opened, and is not offered for a branch or a deleted file', async () => {
+      editor.command('zed', 1);
+      repo.git('config', 'stetline.editor', 'zed');
+      await (await controlOf(row('add', 'A2'))).click(shift);
+      await page.locator('.error', { hasText: 'zed failed' }).waitFor();
+
+      const controls = page.getByRole('button', { name: 'Open in an editor', exact: true });
+      await expect(controls.count()).resolves.toBe(2);
+      repo.write({ 'a.ts': null });
+      await expect.poll(() => controls.count()).toBe(1);
+      await server.open({ target: { kind: 'branch', name: 'feature' } });
+      await expect.poll(() => controls.count()).toBe(0);
+      await expect(page.locator('.open-line').count()).resolves.toBe(0);
+    });
   });
 
   test('REQ-WEB-BASE: shows the base, the mainline when none was given', async () => {

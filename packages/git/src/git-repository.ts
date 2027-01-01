@@ -72,6 +72,7 @@ export const REPOSITORY_NAMESPACE = 'stetline';
 
 const INDEX_NAME = `${REPOSITORY_NAMESPACE}-index`;
 const MAINLINE_CONFIG = `${REPOSITORY_NAMESPACE}.mainline`;
+const EDITOR_CONFIG = `${REPOSITORY_NAMESPACE}.editor`;
 
 /**
  * How long a snapshot waits, in milliseconds between attempts, while another process holds the
@@ -133,6 +134,17 @@ export class GitRepository implements LocalRepository {
       });
       return kept;
     };
+  }
+
+  /** The default editor to open lines in, `stetline.editor` of the git configuration, or null when unset. */
+  async editor(): Promise<string | null> {
+    const { exitCode, stdout } = await this.#run(['config', '--get', EDITOR_CONFIG]);
+    return exitCode === 0 ? stdout.trim() : null;
+  }
+
+  /** Sets `stetline.editor` in the repository's configuration, which its working trees share. */
+  async setEditor(editor: string): Promise<void> {
+    await this.#git(['config', '--local', EDITOR_CONFIG, editor]);
   }
 
   async branch(): Promise<string | null> {

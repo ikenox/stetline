@@ -1,14 +1,14 @@
 import { createORPCClient } from '@orpc/client';
 import { RPCLink } from '@orpc/client/fetch';
 import type { ApiClient } from '@stetline/api';
-import { GitFixture, lines } from '@stetline/git/test-support';
+import { EditorFixture, GitFixture, lines } from '@stetline/git/test-support';
 import { startAppServer } from '@stetline/server';
 import type { AppServer } from '@stetline/server';
 import { statSync, utimesSync } from 'node:fs';
 import { request } from 'node:http';
 import { createServer } from 'node:net';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 /** The Web UI's package in this checkout. */
 const WEB_ROOT = join(import.meta.dirname, '../../web');
@@ -197,6 +197,67 @@ describe('server', () => {
       expect(opened).toEqual(['https://github.com/o/r/pull/1', 'http://example.com/docs']);
     } finally {
       await app.close();
+    }
+  });
+
+  test('REQ-SERVER-OPEN-EDITOR: opens a line of a file of the diff in the editor asked for or the default, with the working tree as its project', async () => {
+    const editor = new EditorFixture();
+    vi.stubEnv('PATH', editor.path);
+    vi.stubEnv('GIT_CONFIG_GLOBAL', '/dev/null');
+    try {
+      repo.setMainline(repo.commit('base', { 'a.ts': lines('a', 3), 'gone.ts': ['g'] }));
+      repo.git('checkout', '--quiet', '-b', 'feature');
+      repo.commit('change', { 'a.ts': ['a1', 'A2', 'a3'], 'gone.ts': null });
+      const api: ApiClient = createORPCClient(new RPCLink({ url: `${server.url}rpc` }));
+      const review = await api.review.get();
+      const root = review.target.kind === 'worktree' ? review.target.worktree : '';
+      const versionOf = (path: string) =>
+        review.files.find((file) => file.path === path)?.version ?? '';
+      const version = versionOf('a.ts');
+      const declared = (code: string) => ({ code, defined: true });
+
+      await expect(api.editor.getDefault()).resolves.toBeNull();
+      await expect(api.editor.open({ version })).rejects.toMatchObject(
+        declared('NO_DEFAULT_EDITOR'),
+      );
+
+      for (const [chosen, command] of [
+        ['vscode', 'code'],
+        ['cursor', 'cursor'],
+        ['zed', 'zed'],
+      ] as const) {
+        editor.command(command);
+        await api.editor.setDefault({ editor: chosen });
+        await expect(api.editor.getDefault()).resolves.toBe(chosen);
+        await api.editor.open({ version, row: 3 });
+      }
+      const at = join(root, 'a.ts:3');
+      expect(editor.runs()).toEqual([
+        ['code', root, '--goto', at],
+        ['cursor', root, '--goto', at],
+        ['zed', root, at],
+      ]);
+      await api.editor.open({ version, row: 3, editor: 'vscode' });
+      expect(editor.runs().at(-1)).toEqual(['code', root, '--goto', at]);
+
+      await expect(api.editor.open({ version: 'nothing' })).rejects.toMatchObject(
+        declared('STALE'),
+      );
+      await expect(api.editor.open({ version, row: 99 })).rejects.toMatchObject(
+        declared('OUT_OF_RANGE'),
+      );
+      await expect(api.editor.open({ version: versionOf('gone.ts') })).rejects.toMatchObject(
+        declared('OUT_OF_RANGE'),
+      );
+      editor.command('zed', 1);
+      await expect(api.editor.open({ version })).rejects.toMatchObject(
+        declared('EDITOR_UNAVAILABLE'),
+      );
+      await server.open({ target: { kind: 'branch', name: 'feature' } });
+      await expect(api.editor.open({ version })).rejects.toMatchObject(declared('OUT_OF_RANGE'));
+    } finally {
+      vi.unstubAllEnvs();
+      editor.dispose();
     }
   });
 

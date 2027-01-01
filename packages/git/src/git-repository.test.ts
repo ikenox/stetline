@@ -1,6 +1,6 @@
-import { rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 import { GitFixture, lines } from '../test-support/git-fixture';
 import { nodeRunner } from '../test-support/node-runner';
@@ -28,6 +28,26 @@ describe('GitRepository', () => {
     try {
       expect(await new GitRepository(nodeRunner, other).dataDirectory()).toBe(`${common}/stetline`);
     } finally {
+      repo.git('worktree', 'remove', '--force', other);
+    }
+  });
+
+  test('the editor is set for the repository, over the user configuration, for all its working trees', async () => {
+    repo.commit('one', { 'a.ts': ['a'] });
+    const user = join(repo.dir, 'user-config');
+    writeFileSync(user, '');
+    vi.stubEnv('GIT_CONFIG_GLOBAL', user);
+    const other = `${repo.dir}-worktree`;
+    repo.git('worktree', 'add', '--quiet', '-b', 'other', other);
+    try {
+      expect(await git.editor()).toBeNull();
+      writeFileSync(user, '[stetline]\n\teditor = zed\n');
+      expect(await git.editor()).toBe('zed');
+      await new GitRepository(nodeRunner, other).setEditor('vscode');
+      expect(await git.editor()).toBe('vscode');
+      expect(readFileSync(user, 'utf8')).toBe('[stetline]\n\teditor = zed\n');
+    } finally {
+      vi.unstubAllEnvs();
       repo.git('worktree', 'remove', '--force', other);
     }
   });

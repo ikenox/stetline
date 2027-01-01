@@ -443,6 +443,12 @@ button {
   padding: 6px 12px;
   border-bottom: 1px solid var(--error-border);
 }
+/* What an action failed with stays in view: the action may have been far down the page. */
+.error.failed {
+  position: sticky;
+  top: var(--toolbar-height);
+  z-index: 2;
+}
 .main {
   display: flex;
   align-items: flex-start;
@@ -808,8 +814,43 @@ td.comment-gutter button:hover {
   transform: scale(1.12);
 }
 tr:hover td.comment-gutter button,
-tr.composing td.comment-gutter button {
+tr.composing td.comment-gutter button:not(.open-line) {
   visibility: visible;
+}
+/*
+ * A button that opens an editor (REQ-WEB-EDITOR): angle brackets, or while Shift is held and a
+ * click goes straight to the default editor (REQ-WEB-EDITOR-DEFAULT), an arrow out of a box. The
+ * icon is a mask, so that each row of a diff holds no more than the button.
+ */
+.opens-editor {
+  --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 4 1.5 8 5 12M11 4l3.5 4-3.5 4M9.25 2.75l-2.5 10.5'/%3E%3C/svg%3E");
+}
+.opens-at-once .opens-editor {
+  --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6.5 3.5h-3v9h9v-3M9.5 2.5h4v4M13.5 2.5 7.5 8.5'/%3E%3C/svg%3E");
+}
+.opens-editor::before {
+  content: '';
+  display: block;
+  width: 15px;
+  height: 15px;
+  background: currentColor;
+  mask: var(--icon) center / contain no-repeat;
+}
+/* On a line, beside the comment button and quieter than it. */
+td.comment-gutter button.open-line {
+  left: 21px;
+  display: grid;
+  place-items: center;
+  box-shadow: 0 0 0 1px var(--button-border);
+  background: var(--button-bg);
+  color: var(--fg);
+}
+td.comment-gutter button.open-line:hover {
+  background: var(--button-hover);
+}
+.opens-at-once td.comment-gutter button.open-line {
+  background: var(--primary);
+  color: var(--on-primary);
 }
 /* The change lines a click toggles: the pointed row's block, or those of the pointed header's hunk. */
 tr.pointed td {
@@ -1503,6 +1544,95 @@ tr.flashing td,
 }
 .file-header .collapse:hover {
   color: var(--fg);
+}
+/* Opens the file in an editor, at the right end of its header (REQ-WEB-EDITOR). */
+.file-header .open-in-editor {
+  display: flex;
+  align-items: center;
+  margin-left: auto;
+  padding: 4px;
+  border: none;
+  background: none;
+  color: var(--muted);
+}
+.file-header .open-in-editor:hover {
+  color: var(--accent);
+}
+.editor-icon {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+/* The menu of editors, under what was clicked (REQ-WEB-EDITOR). */
+.editor-menu {
+  position: fixed;
+  inset: auto;
+  box-sizing: border-box;
+  width: 290px;
+  margin: 0;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg);
+  color: var(--fg);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 20%);
+  font-size: 13px;
+  outline: none;
+}
+.editor-menu .heading,
+.editor-menu .hint {
+  padding: 4px 8px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.editor-menu .hint {
+  margin-top: 6px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+.editor-menu .hint svg {
+  width: 13px;
+  height: 13px;
+  vertical-align: -2px;
+}
+.editor-menu kbd {
+  padding: 1px 4px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--subtle);
+  font: inherit;
+}
+.editor-menu .editor {
+  display: flex;
+  align-items: center;
+}
+.editor-menu button {
+  padding: 6px 8px;
+  border: none;
+  border-radius: 6px;
+  background: none;
+  color: var(--fg);
+  text-align: left;
+}
+.editor-menu button:hover {
+  background: var(--accent-tint);
+}
+.editor-menu .open {
+  flex: 1;
+}
+.editor-menu .set-default {
+  color: var(--muted);
+  font-size: 12px;
+}
+.editor-menu .is-default {
+  padding: 0 8px;
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 600;
 }
 /* The reviewed share of the change lines, clockwise from the top; a check mark once all are. */
 .progress .pie {

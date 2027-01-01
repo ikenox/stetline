@@ -2,6 +2,7 @@ import { EventPublisher, implement } from '@orpc/server';
 import { contract } from '@stetline/api';
 import type {
   Comment,
+  Editor,
   FileDiff,
   FileSummary,
   Group,
@@ -51,7 +52,9 @@ import type {
   Reviewed,
 } from '@stetline/review';
 import { createHash } from 'node:crypto';
+import { join } from 'node:path';
 
+import { EDITOR_COMMANDS, EditorUnavailableError, lineToOpen, openInEditor } from './editor';
 import type { Watcher } from './working-tree-watcher';
 
 /** The target opened when none was asked for: the working tree against the mainline. */
@@ -290,7 +293,15 @@ export type ReviewApiOptions = {
   readonly pullRequests?: PullRequests;
   /** Opens a URL in the user's default browser (REQ-SERVER-OPEN-LINK). */
   readonly openBrowser: (url: string) => void;
+  /** Where the default editor to open lines in is kept (REQ-WEB-EDITOR-DEFAULT). */
+  readonly editors: {
+    /** The one set, as it was written; null when none is. */
+    readonly default: () => Promise<string | null>;
+    readonly setDefault: (editor: Editor) => Promise<void>;
+  };
 };
+
+const isEditor = (name: string): name is Editor => Object.hasOwn(EDITOR_COMMANDS, name);
 
 /**
  * The API of one app server: one review at a time, of the repository the server was started in;
@@ -560,6 +571,12 @@ export const createReviewApi = (
     }
   };
 
+  /** The default editor; null also for a name Stetline does not know. */
+  const defaultEditor = async (): Promise<Editor | null> => {
+    const name = await options.editors.default();
+    return name !== null && isEditor(name) ? name : null;
+  };
+
   const router = os.router({
     review: {
       get: os.review.get.handler(({ errors }) =>
@@ -678,6 +695,39 @@ export const createReviewApi = (
     browser: {
       open: os.browser.open.handler(({ input }) => {
         options.openBrowser(input.url);
+      }),
+    },
+    editor: {
+      getDefault: os.editor.getDefault.handler(defaultEditor),
+      setDefault: os.editor.setDefault.handler(({ input }) =>
+        options.editors.setDefault(input.editor),
+      ),
+      open: os.editor.open.handler(async ({ input, errors }) => {
+        const place = await serially(async () => {
+          const { reviewing, file } = await fileOf(input.version, errors);
+          const { target } = reviewing;
+          if (target.kind !== 'worktree' || file.newPath === null) {
+            throw errors.OUT_OF_RANGE({ message: 'The file is not in a working tree shown.' });
+          }
+          return {
+            worktree: target.worktree,
+            path: join(target.worktree, file.newPath),
+            line: await inRange(errors, async () => lineToOpen(file, input.row)),
+          };
+        });
+        const editor = input.editor ?? (await defaultEditor());
+        if (editor === null) {
+          throw errors.NO_DEFAULT_EDITOR({ message: 'No default editor is set to open lines in.' });
+        }
+        // Apart from the calls on the review, which do not wait for the editor to start.
+        try {
+          await openInEditor(EDITOR_COMMANDS[editor], place);
+        } catch (error) {
+          if (error instanceof EditorUnavailableError) {
+            throw errors.EDITOR_UNAVAILABLE({ message: error.message });
+          }
+          throw error;
+        }
       }),
     },
     source: {

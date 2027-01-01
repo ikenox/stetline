@@ -69,6 +69,11 @@ type Props = ThreadActions & {
   readonly onCommentAdd: (pending: boolean) => void;
   readonly onCommentCancel: () => void;
   /**
+   * A click on what opens the file in an editor (REQ-WEB-EDITOR), at a row or at its first change;
+   * undefined when the file is not there to open.
+   */
+  readonly onOpenInEditor: ((clicked: MouseEvent, row?: number) => void) | undefined;
+  /**
    * In the grouped view, the part of the file shown under one group (REQ-WEB-GROUP): only the
    * hunks with its own lines, the other changed lines folded. Without it, the whole file.
    */
@@ -420,8 +425,11 @@ const Code = (props: {
   </Show>
 );
 
-/** Whether Shift is held, which widens a click on a row to its whole hunk. */
-const [shiftHeld, setShiftHeld] = createSignal(false);
+/**
+ * Whether Shift is held, which widens a click on a row to its whole hunk, and has one on a button
+ * that opens an editor open the default at once.
+ */
+export const [shiftHeld, setShiftHeld] = createSignal(false);
 const followShift = (event: KeyboardEvent) => setShiftHeld(event.shiftKey);
 window.addEventListener('keydown', followShift);
 window.addEventListener('keyup', followShift);
@@ -838,6 +846,20 @@ export const DiffView = (props: Props) => {
               >
                 +
               </button>
+              <Show when={props.onOpenInEditor}>
+                {(open) => (
+                  <button
+                    type="button"
+                    class="opens-editor open-line"
+                    aria-label="Open this line in an editor"
+                    title="Open in an editor"
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      open()(event, index());
+                    }}
+                  />
+                )}
+              </Show>
             </td>
             <td class="line">{row().oldLine ?? ''}</td>
             <td class="line">{row().newLine ?? ''}</td>
@@ -880,6 +902,17 @@ export const DiffView = (props: Props) => {
         <ModeChange file={props.file} />
         <LineStat additions={props.file.additions} deletions={props.file.deletions} />
         <Unresolved count={unresolved()} />
+        <Show when={props.onOpenInEditor}>
+          {(open) => (
+            <button
+              type="button"
+              class="opens-editor open-in-editor"
+              aria-label="Open in an editor"
+              title="Open in an editor"
+              onClick={(event) => open()(event)}
+            />
+          )}
+        </Show>
       </h2>
       {/* What a collapsed file hides: all of it but its header. */}
       <Show when={!props.collapsed}>
