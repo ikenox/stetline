@@ -1,5 +1,6 @@
 import type {
   Comment,
+  Editor,
   FileDiff,
   FileSummary,
   Group,
@@ -30,10 +31,12 @@ import type { Failure, Result } from './api';
 import { blockAt } from './block';
 import type { RowRange } from './block';
 import { CommentsPanel, isInDiff, openInList } from './comments-panel';
-import { DiffView, FilePath, Generated, isDone, LineStat, Progress } from './diff-view';
+import { DiffView, FilePath, Generated, isDone, LineStat, Progress, shiftHeld } from './diff-view';
 import type { Section } from './diff-view';
 import { draftOn, fileKey, placeDraft } from './draft';
 import type { Draft } from './draft';
+import { EditorMenu } from './editor';
+import type { EditorMenuPlace } from './editor';
 import { createFileTreeLayout } from './file-tree-layout';
 import { groupedEntries, ownRuns, placeKey, rowGroups } from './grouping';
 import type { GroupedEntry } from './grouping';
@@ -829,11 +832,62 @@ export const App = () => {
         return;
       case 'TARGET_UNAVAILABLE':
       case 'OUT_OF_RANGE':
+      case 'NO_DEFAULT_EDITOR':
+      case 'EDITOR_UNAVAILABLE':
         setError(error.message);
         return;
       case 'PULL_REQUEST_UNAVAILABLE':
         // The review is shown without the pull request (REQ-WEB-PULL-REQUEST).
         return;
+    }
+  };
+
+  /** The menu of editors, while it is open: where, and what it opens (REQ-WEB-EDITOR). */
+  const [editorMenu, setEditorMenu] = createSignal<EditorMenuPlace>();
+  /**
+   * The default editor (REQ-WEB-EDITOR-DEFAULT): read again each time the menu opens, as it can be
+   * set elsewhere too. None while it is not known.
+   */
+  const [readDefault, { mutate: putDefault, refetch: readDefaultAgain }] = createResource(
+    async () => (await api.editor.getDefault()).data ?? null,
+  );
+  const defaultEditor = () => readDefault.latest ?? null;
+  const setDefaultEditor = async (editor: Editor): Promise<void> => {
+    const result = await api.editor.setDefault({ editor });
+    if (result.isSuccess) {
+      putDefault(editor);
+    } else {
+      fail(result);
+    }
+  };
+  const showEditorMenu = (menu: EditorMenuPlace) => {
+    setEditorMenu(menu);
+    void readDefaultAgain();
+  };
+  /** Opens a file in an editor, or without one in the default. */
+  const openInEditor = async (menu: EditorMenuPlace, editor?: Editor): Promise<void> => {
+    const { version, row } = menu;
+    const result = await api.editor.open({ version, row, editor });
+    if (result.isSuccess) {
+      setError(undefined);
+    } else if (result.isDefined && result.error.code === 'NO_DEFAULT_EDITOR') {
+      showEditorMenu(menu);
+    } else {
+      fail(result);
+    }
+  };
+  /** A click opens the menu, and one with Shift the default editor at once, when there is one. */
+  const clickEditor = (event: MouseEvent, version: string, row?: number) => {
+    const at = event.currentTarget;
+    if (!(at instanceof Element)) {
+      return;
+    }
+    const { left, bottom } = at.getBoundingClientRect();
+    const menu = { left, top: bottom, version, row };
+    if (event.shiftKey) {
+      void openInEditor(menu);
+    } else {
+      showEditorMenu(menu);
     }
   };
 
@@ -1485,6 +1539,11 @@ export const App = () => {
               }
               onCommentAdd={(pending) => void addComment(pending)}
               onCommentCancel={() => setDraft(undefined)}
+              onOpenInEditor={
+                review()?.target.kind === 'worktree' && file().newPath !== null
+                  ? (event, row) => clickEditor(event, file().version, row)
+                  : undefined
+              }
               section={section()}
               {...threadActions}
             />
@@ -1535,7 +1594,13 @@ export const App = () => {
   })();
 
   return (
-    <div class="app">
+    <div
+      classList={{
+        app: true,
+        // What a click with Shift does now, which the buttons that open an editor show.
+        'opens-at-once': shiftHeld() && defaultEditor() !== null,
+      }}
+    >
       <header class="toolbar">
         {/* What the sidebar shows: each opens it on its view, or closes it when it shows that. */}
         <div class="sidebar-toggles">
@@ -1683,7 +1748,7 @@ export const App = () => {
           )}
         </Show>
       </header>
-      <Show when={error()}>{(message) => <div class="error">{message()}</div>}</Show>
+      <Show when={error()}>{(message) => <div class="error failed">{message()}</div>}</Show>
       <For each={review()?.errors ?? []}>{(message) => <div class="error">{message}</div>}</For>
       <div class="main">
         <Show when={layout.open()}>
@@ -1803,6 +1868,21 @@ export const App = () => {
           </Show>
         </div>
       </div>
+      {/* Another menu for each place, so that the last one closing does not close the next. */}
+      <Show when={editorMenu()} keyed>
+        {(menu) => (
+          <EditorMenu
+            place={menu}
+            onOpen={(editor) => {
+              setEditorMenu(undefined);
+              void openInEditor(menu, editor);
+            }}
+            defaultEditor={defaultEditor()}
+            onSetDefault={(editor) => void setDefaultEditor(editor)}
+            onClose={() => setEditorMenu((shown) => (shown === menu ? undefined : shown))}
+          />
+        )}
+      </Show>
       <Toasts notifications={notifications} onOpen={openThread} />
     </div>
   );

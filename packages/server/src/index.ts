@@ -200,6 +200,7 @@ export const startAppServer = async (options: ServerOptions): Promise<AppServer>
       log,
       pullRequests: options.pullRequests ?? new GhPullRequests(nodeCommandRunner, options.cwd),
       openBrowser: options.openBrowser,
+      editors: { default: () => local.editor(), setDefault: (editor) => local.setEditor(editor) },
     },
   );
   const rpc = new RPCHandler(api.router);

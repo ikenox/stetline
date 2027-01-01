@@ -1,6 +1,14 @@
 /// <reference types="node" />
 import { execFileSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 
@@ -100,3 +108,41 @@ export class GhFixture {
 /** `count` numbered lines with a prefix, e.g. `lines('a', 3)` is `a1, a2, a3`. */
 export const lines = (prefix: string, count: number): string[] =>
   Array.from({ length: count }, (_, index) => `${prefix}${index + 1}`);
+
+/**
+ * A directory with an editor's command that records the arguments it is run with, for tests of what
+ * opens an editor.
+ */
+export class EditorFixture {
+  readonly #dir = mkdtempSync(join(tmpdir(), 'stetline-editor-'));
+  readonly #log = join(this.#dir, 'log');
+
+  /** `PATH` with the commands made before any other. */
+  get path(): string {
+    return `${this.#dir}${delimiter}${process.env['PATH'] ?? ''}`;
+  }
+
+  /** Makes a command, which ends with `exitCode`. */
+  command(name: string, exitCode = 0): void {
+    const file = join(this.#dir, name);
+    writeFileSync(
+      file,
+      `#!/bin/sh\n{ printf '%s' ${name}; printf '|%s' "$@"; echo; } >> '${this.#log}'\nexit ${exitCode}\n`,
+    );
+    chmodSync(file, 0o755);
+  }
+
+  /** What was run, each as the command and its arguments. */
+  runs(): string[][] {
+    return existsSync(this.#log)
+      ? readFileSync(this.#log, 'utf8')
+          .trimEnd()
+          .split('\n')
+          .map((line) => line.split('|'))
+      : [];
+  }
+
+  dispose(): void {
+    rmSync(this.#dir, { recursive: true, force: true });
+  }
+}

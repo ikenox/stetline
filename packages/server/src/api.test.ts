@@ -313,6 +313,7 @@ describe('loading the review again', () => {
       undefined,
       {
         openBrowser: () => undefined,
+        editors: { default: () => Promise.resolve(null), setDefault: () => Promise.resolve() },
         watch: (onChange) => {
           changed = onChange;
           return { close: () => undefined, watching: () => [] };

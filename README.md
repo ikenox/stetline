@@ -66,6 +66,16 @@ Your comment arrives in the session, even while the agent is working. The agent 
 
 Press a button, and the agent groups the changes by purpose. Each group has a title and a summary. The main changes come first. The agent also notes on the lines what the diff does not show, such as where a new function is used. When it changes the code later, it brings the groups up to date.
 
+### ↗️ Jump to your editor
+
+Point at a line and press the `</>` button to open it in VS Code, Cursor or Zed. Set one as the default in the same menu, and Shift+click opens it right away. The default is kept per repository; to set one for all of them:
+
+```sh
+git config --global stetline.editor vscode # or cursor, zed
+```
+
+The editor's command (`code`, `cursor` or `zed`) must be on your PATH. On macOS, an app in `/Applications` works without it.
+
 ### 💻 Runs on your machine
 
 Stetline listens only on `127.0.0.1`. It does not change your index, branches or working tree.
